@@ -113,6 +113,38 @@ async function route(vlat, vlon, lat, lon) {
   return {};
 }
 
+function extractImages(html, base) {
+  const out = [], seen = new Set();
+  const add = (u) => {
+    if (!u) return;
+    u = decode(u).replace(/\\u002F/g, "/").replace(/\\\//g, "/");
+    try { u = new URL(u, base).href; } catch { return; }
+    if (!/^https:/.test(u) || /logo|icon|favicon|sprite|avatar|\.svg|\.gif|1x1|pixel|badge/i.test(u)) return;
+    const key = u.split("?")[0];
+    if (seen.has(key)) return;
+    seen.add(key); out.push(u);
+  };
+  // Photos d'annonces Abritel / Vrbo / Airbnb / Booking
+  for (const m of html.matchAll(/https?:(?:\\?\/){2}(?:media\.vrbo\.com|images\.trvl-media\.com|a0\.muscache\.com\/im\/pictures|cf\.bstatic\.com\/xdata\/images\/hotel)[^"'\s\\)<>]+/gi)) add(m[0]);
+  if (out.length < 3) for (const m of html.matchAll(/<img[^>]+(?:data-src|src)=["']([^"']+\.(?:jpe?g|webp)(?:\?[^"']*)?)["']/gi)) add(m[1]);
+  return out.slice(0, 40);
+}
+
+async function wikiImage(q) {
+  if (!q) return null;
+  for (const lang of ["fr", "en"]) {
+    try {
+      const u = `https://${lang}.wikipedia.org/w/api.php?action=query&format=json&generator=search&gsrlimit=1&gsrsearch=${encodeURIComponent(q)}&prop=pageimages&piprop=thumbnail&pithumbsize=900&origin=*`;
+      const r = await fetchWithTimeout(u, { headers: { "User-Agent": "vacances-mougins-2027/1.0 (site familial)" } }, 5000);
+      const d = await r.json();
+      const pages = d && d.query && d.query.pages;
+      if (pages) for (const k in pages) if (pages[k].thumbnail) return pages[k].thumbnail.source;
+    } catch {}
+  }
+  return null;
+}
+const looksLikeLogo = (u) => !u || /logo|icon|favicon|\.svg|brand/i.test(u);
+
 export async function handlePreview(req, json) {
   const p = new URL(req.url).searchParams;
   const link = p.get("url");
@@ -155,6 +187,8 @@ export async function handlePreview(req, json) {
       if (lat == null && mlat && mlon) { lat = Number(mlat); lon = Number(mlon); }
       if (lat == null && ld.lat) { lat = ld.lat; lon = ld.lon; }
       res.place = ld.address || meta(html, ["og:locality", "og:street-address"]) || null;
+      res.images = extractImages(html, target.href);
+      if (looksLikeLogo(res.image) && res.images.length) res.image = res.images[0];
       if (res.description && res.description.length > 400) res.description = res.description.slice(0, 397) + "…";
     } catch {
       res.fetchFailed = true;
@@ -167,6 +201,10 @@ export async function handlePreview(req, json) {
   }
   if (q && !res.place) res.place = q;
 
+  if (looksLikeLogo(res.image) && p.get("noimg") !== "1") {
+    const w = await wikiImage(p.get("title") || res.title || q);
+    if (w) { res.image = w; res.imageSource = "Wikipédia"; }
+  }
   if (lat != null && !isNaN(lat)) {
     res.lat = lat;
     res.lon = lon;
