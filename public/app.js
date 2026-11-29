@@ -112,7 +112,7 @@ async function remove(col, id) {
   catch (e) { if (e.message === "403") { toast("🔐 Réservé à l'admin"); load(true); } else toast("⚠️ Pas de réseau"); }
 }
 
-const ALL_COLS = ["families", "activities", "votes", "rsvp", "comments", "expenses", "shopping", "settings", "photos", "meals", "chores", "trips", "payments", "polls", "pollvotes", "points", "challenges", "messages", "bets", "betanswers"];
+const ALL_COLS = ["families", "activities", "votes", "rsvp", "comments", "expenses", "shopping", "settings", "photos", "meals", "chores", "trips", "payments", "polls", "pollvotes", "points", "challenges", "messages", "bets", "betanswers", "famitems"];
 const normalize = (d) => { ALL_COLS.forEach((c) => { if (!Array.isArray(d[c])) d[c] = []; }); return d; };
 // Relit les réglages sur le serveur juste avant de les modifier (évite d'écraser les changements d'une autre famille)
 async function freshSettings() {
@@ -272,6 +272,7 @@ function viewHome() {
   <div class="space-y-4">
     ${notVoted ? `<button onclick="APP.actTab('vote')" class="press flex w-full items-center gap-3 rounded-3xl bg-amber-100 p-4 text-left shadow-sm"><span class="text-3xl">🗳️</span><span class="flex-1"><span class="block font-black">${notVoted} activité${notVoted > 1 ? "s" : ""} à voter</span><span class="text-sm text-amber-800">Donne ton avis pour ta famille</span></span><span class="text-xl">›</span></button>` : ""}
     ${lastMsgCard()}
+    ${new Date() < END ? famSpaceCard() : ""}
     ${betsTodo() ? `<button onclick="APP.go('more','bets')" class="press flex w-full items-center gap-3 rounded-3xl bg-violet-100 p-4 text-left shadow-sm"><span class="text-3xl">🔮</span><span class="flex-1"><span class="block font-black">${betsTodo()} pronostic${betsTodo() > 1 ? "s" : ""} à faire</span><span class="text-sm text-violet-800">On vérifie à la fin des vacances !</span></span><span class="text-xl">›</span></button>` : ""}
     ${notifCard()}
     ${fams().length < 4 && new Date() < START ? inviteCard() : ""}
@@ -1015,13 +1016,14 @@ function submitExpense(ev) {
 
 // ---------- Plus ----------
 function viewMore() {
-  const subs = { shop: viewShop, villa: viewVilla, sos: viewSos, beach: viewBeach, fams: viewFams, album: viewAlbum, meals: viewMeals, chores: viewChores, trips: viewTrips, pay: viewPayments, polls: viewPolls, defis: viewDefis, msgs: viewMessages, trash: viewTrash, bets: viewBets };
+  const subs = { shop: viewShop, villa: viewVilla, sos: viewSos, beach: viewBeach, fams: viewFams, album: viewAlbum, meals: viewMeals, chores: viewChores, trips: viewTrips, pay: viewPayments, polls: viewPolls, defis: viewDefis, msgs: viewMessages, trash: viewTrash, bets: viewBets, famspace: viewFamSpace };
   if (S.sub && subs[S.sub]) return subs[S.sub]();
   const open = S.data.shopping.filter((x) => !x.done).length;
   const item = (sub, icon, title, desc) => `<button onclick="APP.go('more','${sub}')" class="press flex w-full items-center gap-4 rounded-3xl bg-white p-4 text-left shadow-sm"><span class="text-3xl">${icon}</span><span class="flex-1"><span class="block font-black">${title}</span><span class="text-sm text-slate-500">${desc}</span></span><span class="text-xl text-slate-300">›</span></button>`;
   const nMsg = S.data.messages.length;
   return `${header("Plus", "")}
   <div class="space-y-3">
+    ${famSpaceCard()}
     ${inviteCard()}
     ${item("msgs", "💬", "Messages", nMsg ? `${nMsg} message${nMsg > 1 ? "s" : ""}` : "Les infos rapides du groupe")}
     <div class="px-1 pt-1 text-xs font-black uppercase tracking-wider text-slate-400">Sur place</div>
@@ -1890,6 +1892,91 @@ function saveResult(e, bid) {
 }
 // =====================================================================
 
+// =====================================================================
+// ---------- Espace famille (privé) ----------
+const PACK_TEMPLATE = {
+  "🪪 Papiers": ["Cartes d'identité / passeports", "Carte d'assurance maladie européenne", "Permis de conduire", "Carte grise + assurance voiture", "Confirmation de réservation villa", "Cartes bancaires + un peu d'euros"],
+  "👕 Vêtements": ["T-shirts", "Shorts", "Sous-vêtements", "Pyjamas", "Pull léger pour le soir", "Tenue pour le resto", "Tongs / sandales", "Baskets"],
+  "🏖️ Plage & piscine": ["Maillots de bain", "Serviettes de plage", "Crème solaire", "Après-soleil", "Lunettes de soleil", "Chapeaux / casquettes", "Brassards / bouées enfants", "Masques & tubas", "Sac de plage"],
+  "🧴 Toilette": ["Brosses à dents + dentifrice", "Gel douche / shampoing", "Déodorant", "Rasoir", "Brosse à cheveux"],
+  "💊 Santé": ["Trousse à pharmacie", "Médicaments habituels", "Anti-moustiques", "Pansements", "Paracétamol"],
+  "🔌 Électronique": ["Chargeurs de téléphone", "Batterie externe", "Écouteurs", "Enceinte bluetooth", "Rallonge multiprise"],
+  "🎲 Jeux & loisirs": ["Jeux de société", "Jeu de cartes", "Livres", "Raquettes de ping-pong", "Ballon"],
+  "🧒 Enfants": ["Doudous", "Tablette + jeux", "Gourdes", "Chapeau anti-UV"],
+};
+const famItems = (list) => S.data.famitems.filter((x) => x.fam === S.me && x.list === list);
+function viewFamSpace() {
+  const tab = S.famTab || "valise";
+  const f = myFam();
+  const seg = (id, l, n) => `<button onclick="APP.famTab('${id}')" class="press flex-1 rounded-xl py-2.5 text-sm font-bold ${tab === id ? "bg-white shadow-sm" : "text-slate-500"}">${l}${n ? ` <span class="text-xs text-slate-400">${n}</span>` : ""}</button>`;
+  const v = famItems("valise"), a = famItems("achats");
+  return `${back(`${f.emoji} Espace ${esc(f.name)}`, "")}
+  <div class="-mt-3 mb-4 flex items-start gap-2 rounded-2xl bg-amber-50 p-3 text-sm text-amber-900"><span class="text-lg">🔒</span><span><b>Page personnelle de ${esc(f.name)}.</b> Les autres familles ne la voient pas dans l'appli. Tous les membres de votre famille peuvent la compléter.</span></div>
+  <div class="mb-4 flex gap-1 rounded-2xl bg-slate-200/70 p-1">${seg("valise", "🧳 Valises", `${v.filter((x) => x.done).length}/${v.length}`)}${seg("achats", "🛍️ Achats", a.filter((x) => !x.done).length ? `${a.filter((x) => !x.done).length}` : "")}</div>
+  ${tab === "valise" ? famPacking(v) : famShopping(a)}`;
+}
+function famPacking(items) {
+  const done = items.filter((x) => x.done).length, pct = items.length ? Math.round((done / items.length) * 100) : 0;
+  const cats = [...Object.keys(PACK_TEMPLATE), "📦 Autres"];
+  const groups = {}; items.forEach((x) => (groups[x.cat || "📦 Autres"] ||= []).push(x));
+  const members = myFam().members || [];
+  return `${items.length ? card(`<div class="flex items-center justify-between"><div class="font-black">${pct === 100 ? "🎉 Valises prêtes !" : "Préparation"}</div><div class="text-sm font-black text-orange-600">${done}/${items.length}</div></div><div class="mt-2 h-3 overflow-hidden rounded-full bg-slate-100"><div class="h-full rounded-full bg-gradient-to-r from-orange-400 to-emerald-500" style="width:${pct}%"></div></div>`, "mb-4") : ""}
+  <form onsubmit="APP.addFamItem(event,'valise')" class="mb-4 flex gap-2"><input name="t" placeholder="Ajouter à la valise…" autocomplete="off" class="min-w-0 flex-1 rounded-2xl bg-white px-4 py-3.5 shadow-sm outline-none focus:ring-2 focus:ring-orange-300">
+    <select name="cat" class="w-24 rounded-2xl bg-white px-2 text-sm shadow-sm">${cats.map((c) => `<option value="${c}" ${c === "📦 Autres" ? "selected" : ""}>${c.split(" ")[0]}</option>`).join("")}</select>
+    <button class="press rounded-2xl bg-orange-500 px-4 text-xl font-black text-white">＋</button></form>
+  ${!items.length ? card(`<div class="py-4 text-center"><div class="text-5xl">🧳</div><p class="mt-2 font-bold">Liste de valise vide</p><p class="text-sm text-slate-500">Partez d'une liste type (papiers, plage, santé…) puis adaptez-la.</p><div class="mt-4">${btn("✨ Remplir avec la liste type", "APP.fillPacking()", "bg-orange-500 text-white")}</div></div>`) : ""}
+  ${cats.filter((c) => groups[c]).map((c) => card(`<div class="mb-1 flex items-center justify-between"><div class="font-black">${c}</div><span class="text-xs font-bold text-slate-400">${groups[c].filter((x) => x.done).length}/${groups[c].length}</span></div>
+    ${groups[c].sort((a, b) => a.done - b.done || a.createdAt - b.createdAt).map((x) => `<div class="flex items-center gap-3 border-t border-slate-100 py-2 first:border-0">
+      <button onclick="APP.toggleFamItem('${x.id}')" class="press grid h-8 w-8 shrink-0 place-items-center rounded-lg border-2 ${x.done ? "border-emerald-500 bg-emerald-500 text-white" : "border-slate-300"}">${x.done ? "✓" : ""}</button>
+      <span class="flex-1 ${x.done ? "text-slate-400 line-through" : "font-semibold"}">${esc(x.text)}</span>
+      ${members.length ? `<button onclick="APP.assignFamItem('${x.id}')" class="shrink-0 rounded-full ${x.who ? "bg-orange-50 text-orange-700" : "bg-slate-100 text-slate-400"} px-2 py-0.5 text-[11px] font-bold">${x.who && person(x.who) ? esc(person(x.who).name) : "qui ?"}</button>` : ""}
+      <button onclick="APP.remove('famitems','${x.id}')" class="px-1 text-slate-300">✕</button></div>`).join("")}`, "mb-3")).join("")}
+  ${items.length && done ? `<button onclick="APP.resetPacking()" class="w-full py-2 text-xs font-bold text-slate-400">Tout décocher (pour le retour 🔁)</button>` : ""}`;
+}
+function famShopping(items) {
+  const todo = items.filter((x) => !x.done), done = items.filter((x) => x.done);
+  const spent = done.reduce((n, x) => n + (Number(x.price) || 0), 0);
+  return `<form onsubmit="APP.addFamItem(event,'achats')" class="mb-4 flex gap-2"><input name="t" placeholder="À acheter avant le départ…" autocomplete="off" class="min-w-0 flex-1 rounded-2xl bg-white px-4 py-3.5 shadow-sm outline-none focus:ring-2 focus:ring-orange-300"><button class="press rounded-2xl bg-orange-500 px-4 text-xl font-black text-white">＋</button></form>
+  ${card(`<div class="mb-1 font-black">🛍️ À acheter</div>${todo.map((x) => `<div class="flex items-center gap-3 border-t border-slate-100 py-2.5 first:border-0">
+      <button onclick="APP.buyFamItem('${x.id}')" class="press grid h-8 w-8 shrink-0 place-items-center rounded-lg border-2 border-slate-300"></button>
+      <span class="flex-1 font-semibold">${esc(x.text)}</span><button onclick="APP.remove('famitems','${x.id}')" class="px-1 text-slate-300">✕</button></div>`).join("") || `<p class="py-2 text-sm text-slate-400">Rien à acheter 👍 (ex : nouveaux maillots, crème solaire, gourdes…)</p>`}`, "mb-3")}
+  ${done.length ? card(`<div class="mb-1 flex items-center justify-between"><div class="font-black">✅ Achats effectués</div>${spent ? `<div class="text-sm font-black">${fmtMoney(spent, "CHF")}</div>` : ""}</div>${done.sort((a, b) => (b.doneAt || 0) - (a.doneAt || 0)).map((x) => `<div class="flex items-center gap-3 border-t border-slate-100 py-2 first:border-0">
+      <button onclick="APP.toggleFamItem('${x.id}')" class="press grid h-8 w-8 shrink-0 place-items-center rounded-lg border-2 border-emerald-500 bg-emerald-500 text-white">✓</button>
+      <span class="flex-1 text-slate-500">${esc(x.text)}${x.who && person(x.who) ? ` <span class="text-xs">· ${esc(person(x.who).name)}</span>` : ""}</span>${x.price ? `<span class="text-sm font-bold">${fmtMoney(Number(x.price), "CHF")}</span>` : ""}</div>`).join("")}`) : ""}`;
+}
+function addFamItem(e, list) {
+  e.preventDefault(); const f = e.target; const text = f.t.value.trim(); if (!text) return;
+  text.split(/[\n,;]+/).map((t) => t.trim()).filter(Boolean).forEach((t) => save("famitems", { id: uid(), fam: S.me, list, text: t, cat: f.cat ? f.cat.value : "", done: false, by: betWho(), createdAt: Date.now() }, true));
+  setTimeout(() => { const i = document.querySelector("form [name=t]"); if (i) i.focus(); }, 30);
+}
+function fillPacking() {
+  const kids = famCounts(myFam()).kids > 0; let n = 0;
+  Object.entries(PACK_TEMPLATE).forEach(([cat, arr]) => { if (cat.includes("Enfants") && !kids) return; arr.forEach((t) => { if (!kids && /enfant/i.test(t)) return; save("famitems", { id: uid(), fam: S.me, list: "valise", text: t, cat, done: false, by: betWho(), createdAt: Date.now() + n++ }, true); }); });
+  toast(`🧳 ${n} éléments ajoutés`);
+}
+function toggleFamItem(id) { vibrate(); const x = S.data.famitems.find((i) => i.id === id); if (x) save("famitems", { ...x, done: !x.done, doneAt: Date.now() }, true); }
+function buyFamItem(id) {
+  const x = S.data.famitems.find((i) => i.id === id);
+  sheet(`<h2 class="text-xl font-black">✅ ${esc(x.text)}</h2><p class="text-sm text-slate-500">Acheté ! Combien ça a coûté ? (facultatif)</p>
+    <form onsubmit="APP.saveBuy(event,'${id}')" class="mt-4 space-y-3"><input name="p" inputmode="decimal" placeholder="Prix en CHF" class="w-full rounded-2xl bg-slate-100 px-4 py-4 text-center text-2xl font-black">
+    <button class="press w-full rounded-2xl bg-emerald-600 py-4 font-bold text-white">C'est acheté ✓</button></form>`);
+}
+function saveBuy(e, id) { e.preventDefault(); const x = S.data.famitems.find((i) => i.id === id); const price = parseFloat(String(e.target.p.value).replace(",", ".")) || 0; closeSheet(); save("famitems", { ...x, done: true, price, who: betWho(), doneAt: Date.now() }, true); toast("✅ Achat noté"); }
+function assignFamItem(id) {
+  const x = S.data.famitems.find((i) => i.id === id);
+  sheet(`<h2 class="text-xl font-black">Qui s'en occupe ?</h2><p class="text-sm text-slate-500">${esc(x.text)}</p>
+    <div class="mt-4 grid grid-cols-2 gap-2">${(myFam().members || []).map((m) => `<button onclick="APP.setFamWho('${id}','${m.id}')" class="press rounded-2xl bg-slate-100 p-3 text-left font-bold ${x.who === m.id ? "ring-2 ring-orange-400" : ""}">${m.type === "enfant" ? "🧒" : "🧑"} ${esc(m.name)}</button>`).join("")}
+    <button onclick="APP.setFamWho('${id}','')" class="press rounded-2xl bg-slate-50 p-3 text-left text-sm font-bold text-slate-400">Personne</button></div>`);
+}
+function setFamWho(id, who) { const x = S.data.famitems.find((i) => i.id === id); closeSheet(); save("famitems", { ...x, who }, true); }
+function resetPacking() { if (!confirm("Tout décocher pour refaire les valises au retour ?")) return; famItems("valise").filter((x) => x.done).forEach((x) => save("famitems", { ...x, done: false }, true)); }
+function famSpaceCard() {
+  const v = famItems("valise"), a = famItems("achats").filter((x) => !x.done);
+  const f = myFam();
+  return `<button onclick="APP.go('more','famspace')" class="press flex w-full items-center gap-4 rounded-3xl bg-white p-4 text-left shadow-sm" style="border-left:6px solid ${f.color}"><span class="text-3xl">${f.emoji}</span><span class="flex-1"><span class="block font-black">Espace ${esc(f.name)} 🔒</span><span class="text-sm text-slate-500">🧳 ${v.length ? `${v.filter((x) => x.done).length}/${v.length} prêts` : "Valises à préparer"}${a.length ? ` · 🛍️ ${a.length} à acheter` : ""}</span></span><span class="text-xl text-slate-300">›</span></button>`;
+}
+// =====================================================================
+
 // ---------- Feuille (bottom sheet) ----------
 function sheet(html) {
   $("#modal").innerHTML = `<div class="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/50" onclick="if(event.target===this)APP.closeSheet()">
@@ -1920,7 +2007,7 @@ function installTip(forNotif) {
 }
 
 // ---------- Démarrage ----------
-window.APP = { newBet, saveBet, addBetIdea, answerBet, saveAnswer, revealBet, saveResult, setKind: (k) => { S.kind = k; S.actTab = null; S.actFilter = "all"; renderView(); }, toggleShare, pickVis, pickLvl, shareInvite, expenseFromAct, enableNotifs, disableNotifs, sendMsg, delMsg, restore, adminSheet, adminLogin, delFamily, autoChores, takeChore, startOnboarding, onbNext, onbAdd, onbDel, onbMe, onbBack, onbCancel, onbFinish, onbDone, pickPersonScreen, pickPerson, shopType, shopSubmit, addShopItem, lpStart, lpEnd, tileTap, editShop, saveShopSpec, pickDur, editMeal, saveMeal, autoMeals, choreDay: (d) => { S.choreDay = d; renderView(); }, toggleChore, swapChore, setChore, editTrip, saveTrip, addPayment, savePayment, editVillaPrice, saveVillaPrice, newPoll, savePoll, votePoll, delPoll, newDefi, addDefi, givePoints, savePoints, planMode: (m) => { S.planMode = m; renderView(); }, actTab: (t) => { S.tab = "acts"; S.actTab = t; renderView(); window.scrollTo({ top: 0 }); }, deckVote, deckSkip, unskip, openIdea, showDetails, pickCat, pasteLink, go, login, pick, switchFam, filter: (f) => { S.actFilter = f; renderView(); }, vote, openPropose, fetchPreview, calcRoute, submitAct, proposeIdea,
+window.APP = { famTab: (t) => { S.famTab = t; renderView(); }, addFamItem, fillPacking, toggleFamItem, buyFamItem, saveBuy, assignFamItem, setFamWho, resetPacking, newBet, saveBet, addBetIdea, answerBet, saveAnswer, revealBet, saveResult, setKind: (k) => { S.kind = k; S.actTab = null; S.actFilter = "all"; renderView(); }, toggleShare, pickVis, pickLvl, shareInvite, expenseFromAct, enableNotifs, disableNotifs, sendMsg, delMsg, restore, adminSheet, adminLogin, delFamily, autoChores, takeChore, startOnboarding, onbNext, onbAdd, onbDel, onbMe, onbBack, onbCancel, onbFinish, onbDone, pickPersonScreen, pickPerson, shopType, shopSubmit, addShopItem, lpStart, lpEnd, tileTap, editShop, saveShopSpec, pickDur, editMeal, saveMeal, autoMeals, choreDay: (d) => { S.choreDay = d; renderView(); }, toggleChore, swapChore, setChore, editTrip, saveTrip, addPayment, savePayment, editVillaPrice, saveVillaPrice, newPoll, savePoll, votePoll, delPoll, newDefi, addDefi, givePoints, savePoints, planMode: (m) => { S.planMode = m; renderView(); }, actTab: (t) => { S.tab = "acts"; S.actTab = t; renderView(); window.scrollTo({ top: 0 }); }, deckVote, deckSkip, unskip, openIdea, showDetails, pickCat, pasteLink, go, login, pick, switchFam, filter: (f) => { S.actFilter = f; renderView(); }, vote, openPropose, fetchPreview, calcRoute, submitAct, proposeIdea,
   openAct, editAct, delAct, rsvp, addCom, delCom, openSchedule, submitSchedule, unschedule, pickForSlot, exportIcs, openExpense, submitExpense,
   toggleShop, clearShop, editVilla, saveVilla, editFam, saveFam, editMember, saveMember, delMember, uploadPhotos, viewPhoto, closeViewer, setCover, delPhoto, viewUrl, fetchListingPhotos, closeSheet, remove, installTip };
 
