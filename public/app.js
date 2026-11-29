@@ -115,7 +115,7 @@ async function remove(col, id) {
   catch (e) { if (e.message === "403") { toast("🔐 Réservé à l'admin"); load(true); } else toast("⚠️ Pas de réseau"); }
 }
 
-const ALL_COLS = ["families", "activities", "votes", "rsvp", "comments", "expenses", "shopping", "settings", "photos", "meals", "chores", "trips", "payments", "polls", "pollvotes", "points", "challenges", "messages", "bets", "betanswers", "famitems"];
+const ALL_COLS = ["families", "activities", "votes", "rsvp", "comments", "expenses", "shopping", "settings", "photos", "meals", "chores", "trips", "payments", "polls", "pollvotes", "points", "challenges", "messages", "bets", "betanswers", "famitems", "rounds", "roundorders"];
 const normalize = (d) => { ALL_COLS.forEach((c) => { if (!Array.isArray(d[c])) d[c] = []; }); return d; };
 // Relit les réglages sur le serveur juste avant de les modifier (évite d'écraser les changements d'une autre famille)
 async function freshSettings() {
@@ -274,6 +274,7 @@ function viewHome() {
   </div></div>
   <div class="space-y-4">
     ${notVoted ? `<button onclick="APP.actTab('vote')" class="press flex w-full items-center gap-3 rounded-3xl bg-amber-100 p-4 text-left shadow-sm"><span class="text-3xl">🗳️</span><span class="flex-1"><span class="block font-black">${notVoted} activité${notVoted > 1 ? "s" : ""} à voter</span><span class="text-sm text-amber-800">Donne ton avis pour ta famille</span></span><span class="text-xl">›</span></button>` : ""}
+    ${tourneeCard()}
     ${installCard()}
     ${lastMsgCard()}
     ${new Date() < END ? famSpaceCard() : ""}
@@ -2032,6 +2033,94 @@ function famSpaceCard() {
 }
 // =====================================================================
 
+// =====================================================================
+// ---------- 🍹 Tournée ----------
+const DRINKS = [["🍷", "Vin rouge"], ["🥂", "Vin blanc"], ["🌸", "Rosé"], ["🥃", "Pastis"], ["🍺", "Bière"], ["🍹", "Cocktail"], ["🥤", "Soft"], ["💧", "Eau"], ["☕", "Café"]];
+const TOURNEE_LIVE = new Date("2027-08-05T00:00:00+02:00");
+const tourneeDemo = () => new Date() < TOURNEE_LIVE;
+const activeRound = () => S.data.rounds.filter((r) => r.status === "open" && Date.now() - r.createdAt < 4 * 3600000).sort((a, b) => b.createdAt - a.createdAt)[0];
+const roundOrders = (rid) => S.data.roundorders.filter((o) => o.roundId === rid);
+const meWho = () => (S.mePerson && S.mePerson !== "skip" ? S.mePerson : S.me);
+const whoName2 = (w) => person(w)?.name || fam(w)?.name || "?";
+const drinkEmoji = (d) => (DRINKS.find((x) => x[1] === d) || ["🥂"])[0];
+async function myEndpoint() { try { const reg = await navigator.serviceWorker.ready; const sub = await reg.pushManager.getSubscription(); return sub ? sub.endpoint : null; } catch { return null; } }
+async function notifyTournee(title, body) { api("POST", { title, body, fam: S.me, tournee: true, endpoint: await myEndpoint() }, "", "/api/push/notify").catch(() => {}); }
+
+function tourneeCard() {
+  const r = activeRound();
+  if (!r) return `<button onclick="APP.newRound()" class="press flex w-full items-center gap-4 rounded-3xl bg-gradient-to-r from-amber-400 to-orange-500 p-4 text-left text-white shadow-md shadow-orange-500/20"><span class="text-4xl">🍹</span><span class="flex-1"><span class="block text-lg font-black">Préparer une tournée</span><span class="text-sm text-white/85">Chacun choisit sa boisson depuis son téléphone</span></span><span class="text-2xl">›</span></button>`;
+  const ords = roundOrders(r.id), mine = ords.find((o) => o.who === meWho());
+  const drinks = ords.filter((o) => o.drink);
+  return `<button onclick="APP.openRound('${r.id}')" class="press block w-full rounded-3xl bg-gradient-to-r from-amber-400 to-orange-500 p-4 text-left text-white shadow-md shadow-orange-500/20">
+    <div class="flex items-center gap-3"><span class="text-4xl animate-bounce">🍹</span><span class="flex-1"><span class="block text-lg font-black">Tournée en cours !</span><span class="text-sm text-white/90">par ${esc(whoName2(r.by))}${r.helper ? ` · 🙋 ${esc(whoName2(r.helper))}` : ""}</span></span><span class="rounded-full bg-white/25 px-2.5 py-1 text-sm font-black">${drinks.length} 🥂</span></div>
+    <div class="mt-3 rounded-2xl bg-white/20 px-3 py-2 text-sm font-bold backdrop-blur">${mine?.drink ? `✓ Ta boisson : ${drinkEmoji(mine.drink)} ${esc(mine.drink)}` : "👉 Touche pour choisir ta boisson"}</div></button>`;
+}
+function newRound() {
+  const ps = people().filter((p) => p.id !== meWho());
+  sheet(`<div class="text-center text-6xl">🍹</div><h2 class="mt-2 text-center text-2xl font-black">Préparer une tournée</h2>
+    <p class="text-center text-sm text-slate-500">Les autres reçoivent une notification et choisissent leur boisson.</p>
+    ${tourneeDemo() ? `<div class="mt-3 rounded-2xl bg-sky-50 p-3 text-xs text-sky-900">🧪 <b>Mode démo</b> jusqu'au 5 août 2027 : seule <b>ta famille</b> reçoit la notification. Tout le groupe la recevra 2 jours avant les vacances.</div>` : ""}
+    <form onsubmit="APP.startRound(event)" class="mt-4 space-y-4">
+      ${field("note", "Où et quand ?", "", "Ex : Apéro sur la terrasse, 19h")}
+      <div><div class="mb-2 text-sm font-bold text-slate-600">🙋 Inviter quelqu'un à m'aider (facultatif)</div>
+        <div class="flex flex-wrap gap-2"><label class="cursor-pointer"><input type="radio" name="helper" value="" checked class="peer hidden"><span class="block rounded-full bg-slate-100 px-3 py-2 text-sm font-bold peer-checked:bg-slate-900 peer-checked:text-white">Personne</span></label>
+        ${ps.map((p) => `<label class="cursor-pointer"><input type="radio" name="helper" value="${p.id}" class="peer hidden"><span class="block rounded-full bg-slate-100 px-3 py-2 text-sm font-bold peer-checked:bg-orange-500 peer-checked:text-white">${fam(p.fam).emoji || "🙂"} ${esc(p.name)}</span></label>`).join("")}</div></div>
+      <button class="press w-full rounded-2xl bg-orange-500 py-4 text-lg font-black text-white shadow-lg shadow-orange-500/30">🔔 Lancer la tournée</button></form>`);
+}
+async function startRound(e) {
+  e.preventDefault(); const f = e.target;
+  const helper = (f.querySelector("[name=helper]:checked") || {}).value || "";
+  const note = f.note.value.trim();
+  const r = { id: uid(), by: meWho(), fam: S.me, helper, note, status: "open", createdAt: Date.now() };
+  closeSheet();
+  await save("rounds", r, true);
+  const me = whoName2(r.by);
+  notifyTournee(`🍹 ${me} prépare une tournée !`, `${note ? note + " · " : ""}Choisis ta boisson dans l'appli${helper ? ` · ${whoName2(helper)}, tu es invité(e) à l'aider 🙋` : ""}`);
+  toast(tourneeDemo() ? "🍹 Tournée lancée (démo : ta famille notifiée)" : "🍹 Tournée lancée, tout le monde est notifié");
+  openRound(r.id);
+}
+function openRound(rid) {
+  const r = S.data.rounds.find((x) => x.id === rid); if (!r) return;
+  const ords = roundOrders(rid), mine = ords.find((o) => o.who === meWho());
+  const isBoss = r.by === meWho() || r.helper === meWho();
+  const counts = {}; ords.filter((o) => o.drink).forEach((o) => { (counts[o.drink] ||= []).push(o.who); });
+  const helpers = [...new Set([r.helper, ...ords.filter((o) => o.helping).map((o) => o.who)].filter(Boolean))];
+  const customs = [...new Set(S.data.roundorders.map((o) => o.drink).filter((d) => d && !DRINKS.some((x) => x[1] === d)))].slice(0, 6);
+  const served = r.status === "served";
+  sheet(`<div class="text-center text-5xl">🍹</div><h2 class="mt-1 text-center text-2xl font-black">${served ? "Tournée servie ✓" : "Tournée !"}</h2>
+    <p class="text-center text-sm text-slate-500">par ${esc(whoName2(r.by))}${r.note ? ` · ${esc(r.note)}` : ""}</p>
+    ${helpers.length ? `<p class="mt-1 text-center text-sm font-bold text-orange-600">🙋 Aide : ${helpers.map((h) => esc(whoName2(h))).join(", ")}</p>` : ""}
+    ${served ? "" : `<div class="mt-4"><div class="mb-2 text-sm font-bold text-slate-600">Ta boisson ${mine?.drink ? `: <span class="text-orange-600">${drinkEmoji(mine.drink)} ${esc(mine.drink)}</span>` : ""}</div>
+      <div class="grid grid-cols-3 gap-2">${[...DRINKS, ...customs.map((c) => ["🥂", c])].map(([e, d]) => `<button onclick="APP.orderDrink('${rid}','${esc(d).replace(/'/g, "\\'")}')" class="press flex flex-col items-center rounded-2xl py-3 text-sm font-bold ${mine?.drink === d ? "bg-orange-500 text-white shadow-md" : "bg-slate-100"}"><span class="text-3xl">${e}</span>${esc(d)}</button>`).join("")}</div>
+      <form onsubmit="event.preventDefault();APP.orderDrink('${rid}',this.d.value.trim())" class="mt-2 flex gap-2"><input name="d" placeholder="Autre boisson…" class="min-w-0 flex-1 rounded-2xl bg-slate-100 px-4 py-3"><button class="press rounded-2xl bg-slate-900 px-4 font-bold text-white">OK</button></form>
+      <div class="mt-2 grid grid-cols-2 gap-2">
+        ${mine?.drink ? `<button onclick="APP.orderDrink('${rid}','')" class="press rounded-2xl bg-slate-100 py-3 text-sm font-bold">🙅 Rien pour moi</button>` : `<span></span>`}
+        ${r.by !== meWho() ? `<button onclick="APP.helpRound('${rid}')" class="press rounded-2xl py-3 text-sm font-bold ${mine?.helping ? "bg-emerald-500 text-white" : "bg-emerald-50 text-emerald-700"}">${mine?.helping ? "✓ Je viens t'aider" : "🙋 Je viens t'aider"}</button>` : ""}
+      </div></div>`}
+    <div class="mt-5 rounded-3xl bg-slate-50 p-4"><div class="mb-2 flex items-center justify-between"><div class="font-black">📋 La commande</div><span class="text-sm font-black text-orange-600">${ords.filter((o) => o.drink).length} boisson${ords.filter((o) => o.drink).length > 1 ? "s" : ""}</span></div>
+      ${Object.entries(counts).sort((a, b) => b[1].length - a[1].length).map(([d, ws]) => `<div class="flex items-start gap-3 border-t border-slate-200 py-2 first:border-0"><span class="text-2xl">${drinkEmoji(d)}</span><div class="flex-1"><div class="font-bold">${ws.length} × ${esc(d)}</div><div class="text-xs text-slate-500">${ws.map((w) => esc(whoName2(w))).join(", ")}</div></div></div>`).join("") || `<p class="text-sm text-slate-400">En attente des réponses… ⏳</p>`}</div>
+    ${isBoss && !served ? `<button onclick="APP.serveRound('${rid}')" class="press mt-4 w-full rounded-2xl bg-emerald-600 py-4 text-lg font-black text-white">✅ Servi ! Santé 🥂</button>` : ""}
+    ${r.by === meWho() ? `<button onclick="if(confirm('Annuler la tournée ?')){APP.closeSheet();APP.remove('rounds','${rid}')}" class="mt-2 w-full py-2 text-sm font-bold text-rose-600">Annuler la tournée</button>` : ""}`);
+}
+function orderDrink(rid, drink) {
+  vibrate();
+  const id = `${rid}__${meWho()}`; const cur = S.data.roundorders.find((o) => o.id === id) || { id, roundId: rid, who: meWho() };
+  save("roundorders", { ...cur, drink: drink || "", at: Date.now() }, true).then(() => openRound(rid));
+  if (drink) toast(`${drinkEmoji(drink)} ${drink} noté !`);
+}
+function helpRound(rid) {
+  const id = `${rid}__${meWho()}`; const cur = S.data.roundorders.find((o) => o.id === id) || { id, roundId: rid, who: meWho() };
+  const helping = !cur.helping;
+  save("roundorders", { ...cur, helping }, true).then(() => openRound(rid));
+  if (helping) { const r = S.data.rounds.find((x) => x.id === rid); notifyTournee(`🙋 ${whoName2(meWho())} vient aider pour la tournée`, `Tournée de ${whoName2(r.by)}`); toast("🙋 Merci !"); }
+}
+function serveRound(rid) {
+  const r = S.data.rounds.find((x) => x.id === rid); closeSheet();
+  save("rounds", { ...r, status: "served", servedAt: Date.now() }, true);
+  toast("🥂 Santé !");
+}
+// =====================================================================
+
 // ---------- Feuille (bottom sheet) ----------
 function sheet(html) {
   $("#modal").innerHTML = `<div class="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/50" onclick="if(event.target===this)APP.closeSheet()">
@@ -2077,7 +2166,7 @@ const installCard = () => isStandalone() || ls.get("vac_install_dismiss") ? "" :
   <div class="mt-3 grid grid-cols-3 gap-2"><button onclick="APP.installTip()" class="press col-span-2 rounded-xl bg-orange-500 py-2.5 text-sm font-bold">Comment faire ?</button><button onclick="localStorage.setItem('vac_install_dismiss','1');APP.go('home')" class="rounded-xl bg-white/10 py-2.5 text-xs font-bold">C'est fait</button></div></div>`;
 
 // ---------- Démarrage ----------
-window.APP = { addSelf, onbStep, famType, famPick, installTip, famTab: (t) => { S.famTab = t; renderView(); }, addFamItem, fillPacking, toggleFamItem, buyFamItem, saveBuy, assignFamItem, setFamWho, resetPacking, newBet, saveBet, addBetIdea, answerBet, saveAnswer, revealBet, saveResult, setKind: (k) => { S.kind = k; S.actTab = null; S.actFilter = "all"; renderView(); }, toggleShare, pickVis, pickLvl, shareInvite, expenseFromAct, enableNotifs, disableNotifs, sendMsg, delMsg, restore, adminSheet, adminLogin, delFamily, autoChores, takeChore, startOnboarding, onbNext, onbAdd, onbDel, onbMe, onbBack, onbCancel, onbFinish, onbDone, pickPersonScreen, pickPerson, shopType, shopSubmit, addShopItem, lpStart, lpEnd, tileTap, editShop, saveShopSpec, pickDur, editMeal, saveMeal, autoMeals, choreDay: (d) => { S.choreDay = d; renderView(); }, toggleChore, swapChore, setChore, editTrip, saveTrip, addPayment, savePayment, editVillaPrice, saveVillaPrice, newPoll, savePoll, votePoll, delPoll, newDefi, addDefi, givePoints, savePoints, planMode: (m) => { S.planMode = m; renderView(); }, actTab: (t) => { S.tab = "acts"; S.actTab = t; renderView(); window.scrollTo({ top: 0 }); }, deckVote, deckSkip, unskip, openIdea, showDetails, pickCat, pasteLink, go, login, pick, switchFam, filter: (f) => { S.actFilter = f; renderView(); }, vote, openPropose, fetchPreview, calcRoute, submitAct, proposeIdea,
+window.APP = { newRound, startRound, openRound, orderDrink, helpRound, serveRound, addSelf, onbStep, famType, famPick, installTip, famTab: (t) => { S.famTab = t; renderView(); }, addFamItem, fillPacking, toggleFamItem, buyFamItem, saveBuy, assignFamItem, setFamWho, resetPacking, newBet, saveBet, addBetIdea, answerBet, saveAnswer, revealBet, saveResult, setKind: (k) => { S.kind = k; S.actTab = null; S.actFilter = "all"; renderView(); }, toggleShare, pickVis, pickLvl, shareInvite, expenseFromAct, enableNotifs, disableNotifs, sendMsg, delMsg, restore, adminSheet, adminLogin, delFamily, autoChores, takeChore, startOnboarding, onbNext, onbAdd, onbDel, onbMe, onbBack, onbCancel, onbFinish, onbDone, pickPersonScreen, pickPerson, shopType, shopSubmit, addShopItem, lpStart, lpEnd, tileTap, editShop, saveShopSpec, pickDur, editMeal, saveMeal, autoMeals, choreDay: (d) => { S.choreDay = d; renderView(); }, toggleChore, swapChore, setChore, editTrip, saveTrip, addPayment, savePayment, editVillaPrice, saveVillaPrice, newPoll, savePoll, votePoll, delPoll, newDefi, addDefi, givePoints, savePoints, planMode: (m) => { S.planMode = m; renderView(); }, actTab: (t) => { S.tab = "acts"; S.actTab = t; renderView(); window.scrollTo({ top: 0 }); }, deckVote, deckSkip, unskip, openIdea, showDetails, pickCat, pasteLink, go, login, pick, switchFam, filter: (f) => { S.actFilter = f; renderView(); }, vote, openPropose, fetchPreview, calcRoute, submitAct, proposeIdea,
   openAct, editAct, delAct, rsvp, addCom, delCom, openSchedule, submitSchedule, unschedule, pickForSlot, exportIcs, openExpense, submitExpense,
   toggleShop, clearShop, editVilla, saveVilla, editFam, saveFam, editMember, saveMember, delMember, uploadPhotos, viewPhoto, closeViewer, setCover, delPhoto, viewUrl, fetchListingPhotos, closeSheet, remove, installTip };
 
