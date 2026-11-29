@@ -1034,7 +1034,7 @@ function viewMore() {
     <div class="px-1 pt-1 text-xs font-black uppercase tracking-wider text-slate-400">Sur place</div>
     ${item("shop", "🛒", "Liste de courses", open ? `${open} article${open > 1 ? "s" : ""} à acheter` : "Partagée en direct")}
     ${item("meals", "🍝", "Repas", "Qui cuisine quel soir")}
-    ${item("chores", "🧹", "Tâches en tournus", "Vaisselle, poubelles, piscine")}
+    ${item("chores", "🧹", "Tâches en tournus", "Petit-déj, vaisselle, poubelles, piscine")}
     ${item("polls", "📊", "Sondages", S.data.polls.length ? `${S.data.polls.length} sondage${S.data.polls.length > 1 ? "s" : ""}` : "Une question rapide au groupe")}
     ${item("defis", "🏆", "Défis entre familles", "Classement et points")}
     ${item("bets", "🔮", "Pronostics", betsTodo() ? `${betsTodo()} à faire` : "On parie, on vérifie à la fin")}
@@ -1445,6 +1445,8 @@ function autoMeals() {
 
 // ---------- Tâches en tournus ----------
 const CHORES = [
+  { id: "petitdej-prep", label: "Préparer le petit-déjeuner", icon: "🥐" },
+  { id: "petitdej-range", label: "Ranger le petit-déjeuner", icon: "☕" },
   { id: "vaisselle-midi", label: "Vaisselle de midi", icon: "🍽️" },
   { id: "vaisselle-soir", label: "Vaisselle du soir", icon: "🧽" },
   { id: "table", label: "Mettre & débarrasser la table", icon: "🍴" },
