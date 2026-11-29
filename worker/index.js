@@ -1,7 +1,7 @@
 // Worker Cloudflare : API des familles (D1) + lecture de liens. Le reste = fichiers de /public.
 import { handlePreview } from "./preview.js";
 
-const COLS = ["activities", "votes", "rsvp", "comments", "expenses", "shopping", "settings"];
+const COLS = ["activities", "votes", "rsvp", "comments", "expenses", "shopping", "settings", "photos"];
 const ID_RE = /^[A-Za-z0-9_-]{1,100}$/;
 
 const json = (data, status = 200) =>
@@ -16,7 +16,7 @@ async function authed(req, env) {
     const row = await env.DB.prepare("SELECT v FROM config WHERE k = 'group_code'").first();
     codeCache = { v: row ? String(row.v).toLowerCase().trim() : null, at: Date.now() };
   }
-  const given = (req.headers.get("x-group-code") || "").toLowerCase().trim();
+  const given = (req.headers.get("x-group-code") || new URL(req.url).searchParams.get("c") || "").toLowerCase().trim();
   return !!codeCache.v && given === codeCache.v;
 }
 
@@ -62,6 +62,47 @@ async function handleData(req, env) {
   return json({ error: "Méthode non gérée" }, 405);
 }
 
+async function handlePhoto(req, env) {
+  const url = new URL(req.url);
+  if (req.method === "GET") {
+    const id = url.searchParams.get("id");
+    if (!ID_RE.test(String(id || ""))) return json({ error: "Requête invalide" }, 400);
+    const col = url.searchParams.get("size") === "thumb" ? "thumb" : "full";
+    const row = await env.DB.prepare(`SELECT ${col} AS d FROM photos WHERE id = ?1`).bind(id).first();
+    if (!row) return json({ error: "Introuvable" }, 404);
+    const m = String(row.d).match(/^data:(image\/[a-z]+);base64,(.*)$/);
+    if (!m) return json({ error: "Format" }, 500);
+    const bin = Uint8Array.from(atob(m[2]), (c) => c.charCodeAt(0));
+    return new Response(bin, { headers: { "content-type": m[1], "cache-control": "private, max-age=31536000, immutable" } });
+  }
+  if (req.method === "POST") {
+    let body;
+    try { body = await req.json(); } catch { return json({ error: "JSON invalide" }, 400); }
+    const { meta, full, thumb } = body || {};
+    if (!meta || !ID_RE.test(String(meta.id || "")) || !/^data:image\//.test(full || "") || !/^data:image\//.test(thumb || ""))
+      return json({ error: "Requête invalide" }, 400);
+    if (full.length > 1_500_000 || thumb.length > 200_000) return json({ error: "Photo trop lourde" }, 413);
+    meta.updatedAt = Date.now();
+    await env.DB.batch([
+      env.DB.prepare("INSERT OR REPLACE INTO photos (id, full, thumb, created) VALUES (?1, ?2, ?3, ?4)").bind(meta.id, full, thumb, meta.updatedAt),
+      env.DB.prepare("INSERT OR REPLACE INTO items (col, id, data, updated) VALUES ('photos', ?1, ?2, ?3)").bind(meta.id, JSON.stringify(meta), meta.updatedAt),
+      env.DB.prepare("UPDATE meta SET v = v + 1 WHERE k = 'version'"),
+    ]);
+    return json({ ok: true, item: meta });
+  }
+  if (req.method === "DELETE") {
+    const id = url.searchParams.get("id");
+    if (!ID_RE.test(String(id || ""))) return json({ error: "Requête invalide" }, 400);
+    await env.DB.batch([
+      env.DB.prepare("DELETE FROM photos WHERE id = ?1").bind(id),
+      env.DB.prepare("DELETE FROM items WHERE col = 'photos' AND id = ?1").bind(id),
+      env.DB.prepare("UPDATE meta SET v = v + 1 WHERE k = 'version'"),
+    ]);
+    return json({ ok: true });
+  }
+  return json({ error: "Méthode non gérée" }, 405);
+}
+
 export default {
   async fetch(req, env) {
     const { pathname } = new URL(req.url);
@@ -69,6 +110,7 @@ export default {
       try {
         if (!(await authed(req, env))) return json({ error: "Code de groupe incorrect" }, 401);
         if (pathname === "/api/data") return await handleData(req, env);
+        if (pathname === "/api/photo") return await handlePhoto(req, env);
         if (pathname === "/api/preview") return await handlePreview(req, json);
         return json({ error: "Introuvable" }, 404);
       } catch (e) {

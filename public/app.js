@@ -70,7 +70,7 @@ async function load(force) {
   try {
     const d = await api("GET", null, force || !S.data ? "" : `?v=${S.ver ?? ""}`);
     if (d.same) return;
-    S.ver = d.v; delete d.v;
+    S.ver = d.v; delete d.v; d.photos ||= [];
     const j = JSON.stringify(d);
     if (!force && j === S.lastJSON) return;
     S.lastJSON = j;
@@ -105,7 +105,7 @@ function settings() {
   const s = (S.data?.settings || []).find((x) => x.id === "main") || {};
   const families = s.families && s.families.length ? s.families
     : [1,2,3,4,5,6].map((n) => ({ id: "f" + n, name: "Famille " + n, emoji: EMOJIS[n - 1], color: COLORS[n - 1], adults: 0, kids: 0, members: [] }));
-  return { id: "main", families, villa: { ...DEFAULT_VILLA, ...(s.villa || {}) } };
+  return { id: "main", families, villa: { ...DEFAULT_VILLA, ...(s.villa || {}) }, cover: s.cover || null };
 }
 const fams = () => settings().families;
 const fam = (id) => fams().find((f) => f.id === id) || { id, name: "?", emoji: "❔", color: "#94a3b8", adults: 0, kids: 0 };
@@ -186,7 +186,7 @@ async function login(e) {
   const code = $("#code").value.trim();
   if (!code) return;
   S.code = code;
-  try { const d = await api("GET"); S.ver = d.v; delete d.v; S.data = d; S.lastJSON = JSON.stringify(d); ls.set("vac_code", code); render(); }
+  try { const d = await api("GET"); S.ver = d.v; delete d.v; d.photos ||= []; S.data = d; S.lastJSON = JSON.stringify(d); ls.set("vac_code", code); render(); }
   catch { S.code = ""; render(); setTimeout(() => { const el = $("#loginErr"); if (el) el.textContent = "Code incorrect 🙈"; }, 0); }
 }
 
@@ -218,18 +218,19 @@ function viewHome() {
   const todayActs = DAYS.includes(today) ? S.data.activities.filter((a) => a.date === today) : [];
 
   return `
-  <div class="-mx-4 mb-4 rounded-b-[36px] bg-gradient-to-br from-orange-500 via-rose-500 to-sky-600 px-5 pb-6 pt-6 text-white shadow-lg">
+  ${(() => { const c = coverId(); return c ? `<div class="-mx-4 mb-4 overflow-hidden rounded-b-[36px] bg-cover bg-center text-white shadow-lg" style="background-image:url('${photoUrl(c)}')"><div class="bg-gradient-to-b from-black/50 via-black/10 to-black/70 px-5 pb-6 pt-6">` : `<div class="-mx-4 mb-4 rounded-b-[36px] bg-gradient-to-br from-orange-500 via-rose-500 to-sky-600 text-white shadow-lg"><div class="px-5 pb-6 pt-6">`; })()}
     <div class="flex items-center justify-between">
       <div class="text-xs font-bold uppercase tracking-[0.2em] text-white/80">La Californian · Mougins</div>
       <button onclick="APP.switchFam()" class="press rounded-full bg-white/20 px-3 py-1 text-sm font-bold">${myFam().emoji} ${esc(myFam().name)}</button>
     </div>
     <div class="mt-5">${countdown}</div>
     <div class="mt-4 flex gap-2 overflow-x-auto no-scrollbar text-sm">
-      <span class="shrink-0 rounded-full bg-white/20 px-3 py-1.5 font-semibold">📅 7 → 14 août 2027</span>
-      <span class="shrink-0 rounded-full bg-white/20 px-3 py-1.5 font-semibold">🔑 dès 17h30</span>
-      <span class="shrink-0 rounded-full bg-white/20 px-3 py-1.5 font-semibold">👨‍👩‍👧‍👦 ${fams().length} familles</span>
+      <span class="shrink-0 rounded-full bg-white/20 backdrop-blur px-3 py-1.5 font-semibold">📅 7 → 14 août 2027</span>
+      <span class="shrink-0 rounded-full bg-white/20 backdrop-blur px-3 py-1.5 font-semibold">🔑 dès 17h30</span>
+      <span class="shrink-0 rounded-full bg-white/20 backdrop-blur px-3 py-1.5 font-semibold">👨‍👩‍👧‍👦 ${fams().length} familles</span>
     </div>
-  </div>
+    ${coverId() ? `<div class="h-24"></div>` : ""}
+  </div></div>
   <div class="space-y-4">
     ${notVoted ? `<button onclick="APP.go('acts','vote')" class="press flex w-full items-center gap-3 rounded-3xl bg-amber-100 p-4 text-left shadow-sm"><span class="text-3xl">🗳️</span><span class="flex-1"><span class="block font-black">${notVoted} activité${notVoted > 1 ? "s" : ""} à voter</span><span class="text-sm text-amber-800">Donne ton avis pour ta famille</span></span><span class="text-xl">›</span></button>` : ""}
     ${birthdaysInHoliday().map((b) => `<div class="flex items-center gap-3 rounded-3xl bg-pink-100 p-4 shadow-sm"><span class="text-3xl">🎂</span><div><div class="font-black">${esc(b.m.name)} fête ses ${b.age} ans</div><div class="text-sm text-pink-800">${dayLabel(b.day, true)} · ${b.f.emoji} ${esc(b.f.name)}</div></div></div>`).join("")}
@@ -254,6 +255,88 @@ function actRow(a) {
     <span class="shrink-0 rounded-full bg-emerald-50 px-2 py-1 text-xs font-black text-emerald-700">👍 ${v.up}</span></button>`;
 }
 const partOf = (id) => PARTS.find((p) => p.id === id) || PARTS[0];
+
+// ---------- Photos ----------
+const photoUrl = (id, size) => `/api/photo?id=${encodeURIComponent(id)}${size === "thumb" ? "&size=thumb" : ""}&c=${encodeURIComponent(S.code)}`;
+const photosOf = (album) => (S.data.photos || []).filter((p) => p.album === album).sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
+function coverId() {
+  const c = settings().cover;
+  if (c && (S.data.photos || []).some((p) => p.id === c)) return c;
+  const v = photosOf("villa");
+  return v.length ? v[0].id : null;
+}
+function resizeImage(file, max, quality) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    const url = URL.createObjectURL(file);
+    img.onload = () => {
+      const r = Math.min(1, max / Math.max(img.width, img.height));
+      const c = document.createElement("canvas");
+      c.width = Math.round(img.width * r); c.height = Math.round(img.height * r);
+      c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+      URL.revokeObjectURL(url);
+      resolve(c.toDataURL("image/jpeg", quality));
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error("image")); };
+    img.src = url;
+  });
+}
+async function uploadPhotos(input, album) {
+  const files = [...(input.files || [])].filter((f) => /^image\//.test(f.type) || /\.(heic|jpe?g|png|webp)$/i.test(f.name));
+  input.value = "";
+  if (!files.length) return;
+  let ok = 0;
+  for (let i = 0; i < files.length; i++) {
+    toast(`📤 Envoi ${i + 1}/${files.length}…`);
+    try {
+      const full = await resizeImage(files[i], 1600, 0.82);
+      const thumb = await resizeImage(files[i], 420, 0.72);
+      const meta = { id: uid(), album, by: S.me, createdAt: Date.now(), caption: "" };
+      await api("POST", { meta, full, thumb }, "", "/api/photo");
+      (S.data.photos ||= []).push(meta); ok++;
+      renderView();
+    } catch { toast("⚠️ Une photo n'a pas pu être envoyée"); }
+  }
+  if (ok) toast(`${ok} photo${ok > 1 ? "s" : ""} ajoutée${ok > 1 ? "s" : ""} 📸`);
+}
+function gallery(album, emptyText) {
+  const list = photosOf(album);
+  return `<div class="grid grid-cols-3 gap-1.5">
+    ${list.map((p) => `<button onclick="APP.viewPhoto('${p.id}','${album}')" class="press relative aspect-square overflow-hidden rounded-xl bg-slate-200"><img src="${photoUrl(p.id, "thumb")}" loading="lazy" class="h-full w-full object-cover">${settings().cover === p.id ? `<span class="absolute left-1 top-1 rounded-full bg-white/90 px-1.5 text-xs">⭐</span>` : ""}</button>`).join("")}
+    <label class="press grid aspect-square cursor-pointer place-items-center rounded-xl border-2 border-dashed border-slate-300 bg-white text-center text-xs font-bold text-slate-500"><span><span class="block text-3xl">📷</span>Ajouter</span>
+      <input type="file" accept="image/*" multiple class="hidden" onchange="APP.uploadPhotos(this,'${album}')"></label>
+  </div>${list.length ? "" : `<p class="mt-2 text-sm text-slate-400">${emptyText}</p>`}`;
+}
+function viewPhoto(id, album) {
+  const list = photosOf(album);
+  const i = list.findIndex((p) => p.id === id);
+  if (i < 0) return closeViewer();
+  const p = list[i];
+  const prev = list[(i - 1 + list.length) % list.length], next = list[(i + 1) % list.length];
+  $("#modal").innerHTML = `<div id="viewer" class="fixed inset-0 z-50 flex flex-col bg-black text-white">
+    <div class="flex items-center justify-between px-4 pb-2 pt-4 safe-t"><span class="text-sm font-semibold text-white/70">${i + 1} / ${list.length} · ${fam(p.by).emoji} ${esc(fam(p.by).name)}</span>
+      <button onclick="APP.closeViewer()" class="grid h-10 w-10 place-items-center rounded-full bg-white/15 text-lg">✕</button></div>
+    <div class="relative flex flex-1 items-center justify-center overflow-hidden">
+      <img src="${photoUrl(p.id)}" class="max-h-full max-w-full object-contain">
+      ${list.length > 1 ? `<button onclick="APP.viewPhoto('${prev.id}','${album}')" class="absolute left-2 grid h-11 w-11 place-items-center rounded-full bg-white/15 text-2xl">‹</button><button onclick="APP.viewPhoto('${next.id}','${album}')" class="absolute right-2 grid h-11 w-11 place-items-center rounded-full bg-white/15 text-2xl">›</button>` : ""}
+    </div>
+    <div class="grid grid-cols-2 gap-2 p-4 safe-b">
+      ${album === "villa" ? `<button onclick="APP.setCover('${p.id}')" class="press rounded-2xl bg-white/15 py-3 text-sm font-bold">${settings().cover === p.id ? "⭐ Photo d'accueil" : "☆ Mettre en accueil"}</button>` : `<a href="${photoUrl(p.id)}" download="photo-mougins.jpg" class="press rounded-2xl bg-white/15 py-3 text-center text-sm font-bold">⬇️ Enregistrer</a>`}
+      <button onclick="APP.delPhoto('${p.id}','${album}')" class="press rounded-2xl bg-rose-500/80 py-3 text-sm font-bold">🗑️ Supprimer</button>
+    </div></div>`;
+  document.body.style.overflow = "hidden";
+  const v = $("#viewer"); let x0 = null;
+  v.addEventListener("touchstart", (e) => { x0 = e.touches[0].clientX; }, { passive: true });
+  v.addEventListener("touchend", (e) => { if (x0 == null || list.length < 2) return; const dx = e.changedTouches[0].clientX - x0; if (Math.abs(dx) > 50) viewPhoto((dx < 0 ? next : prev).id, album); x0 = null; });
+}
+function closeViewer() { closeSheet(); }
+async function setCover(id) { const s = settings(); s.cover = id; await save("settings", s, true); toast("Photo d'accueil choisie ⭐"); viewPhoto(id, "villa"); }
+async function delPhoto(id, album) {
+  if (!confirm("Supprimer cette photo ?")) return;
+  S.data.photos = (S.data.photos || []).filter((p) => p.id !== id);
+  closeSheet(); renderView();
+  try { await api("DELETE", null, `?id=${encodeURIComponent(id)}`, "/api/photo"); } catch { toast("⚠️ Pas de réseau"); }
+}
 
 async function loadWeather() {
   const el = $("#weather");
@@ -655,14 +738,15 @@ function submitExpense(ev) {
 
 // ---------- Plus ----------
 function viewMore() {
-  const subs = { shop: viewShop, villa: viewVilla, sos: viewSos, beach: viewBeach, fams: viewFams };
+  const subs = { shop: viewShop, villa: viewVilla, sos: viewSos, beach: viewBeach, fams: viewFams, album: viewAlbum };
   if (S.sub && subs[S.sub]) return subs[S.sub]();
   const open = S.data.shopping.filter((x) => !x.done).length;
   const item = (sub, icon, title, desc) => `<button onclick="APP.go('more','${sub}')" class="press flex w-full items-center gap-4 rounded-3xl bg-white p-4 text-left shadow-sm"><span class="text-3xl">${icon}</span><span class="flex-1"><span class="block font-black">${title}</span><span class="text-sm text-slate-500">${desc}</span></span><span class="text-xl text-slate-300">›</span></button>`;
   return `${header("Plus", "")}
   <div class="space-y-3">
     ${item("shop", "🛒", "Liste de courses", open ? `${open} article${open > 1 ? "s" : ""} à acheter` : "Partagée en direct")}
-    ${item("villa", "🏡", "La villa", "Équipements, règles, horaires")}
+    ${item("villa", "🏡", "La villa", "Photos, équipements, règles")}
+    ${item("album", "📸", "Album souvenirs", `${photosOf("souvenirs").length} photo${photosOf("souvenirs").length > 1 ? "s" : ""} partagée${photosOf("souvenirs").length > 1 ? "s" : ""}`)}
     ${item("beach", "🏖️", "Plages & marchés", "Les meilleurs coins autour")}
     ${item("sos", "🚑", "Urgences", "Hôpitaux, numéros utiles")}
     ${item("fams", "👨‍👩‍👧‍👦", "Les familles", "Noms, nombre de personnes")}
@@ -692,10 +776,16 @@ function addShop(e) {
 function toggleShop(id) { vibrate(); const x = S.data.shopping.find((s) => s.id === id); save("shopping", { ...x, done: !x.done }, true); }
 function clearShop() { S.data.shopping.filter((x) => x.done).forEach((x) => remove("shopping", x.id)); }
 
+function viewAlbum() {
+  return `${back("Album souvenirs", "Les photos de tout le monde")}${card(gallery("souvenirs", "Partagez vos plus belles photos des vacances ☀️"))}`;
+}
 function viewVilla() {
   const V = window.VILLA_INFO, v = settings().villa;
+  const cov = coverId();
   return `${back("La villa", V.name + " · " + V.town)}
   <div class="space-y-4">
+    ${cov ? `<button onclick="APP.viewPhoto('${cov}','villa')" class="press -mx-4 block w-[calc(100%+2rem)]"><img src="${photoUrl(cov)}" class="h-64 w-full object-cover sm:rounded-3xl"></button>` : ""}
+    ${card(`<div class="mb-3 flex items-center justify-between"><div class="font-black">📸 Photos de la villa</div><span class="text-xs text-slate-400">${photosOf("villa").length} photo${photosOf("villa").length > 1 ? "s" : ""}</span></div>${gallery("villa", "Ajoute les photos de l'annonce ou celles de la propriétaire. Touche une photo puis ⭐ pour la mettre en page d'accueil.")}`)}
     ${card(`<div class="grid grid-cols-2 gap-2 text-sm"><div class="rounded-2xl bg-sky-50 p-3"><div class="text-slate-500">Arrivée</div><div class="font-black">Sam. 7 août · 17h30</div></div><div class="rounded-2xl bg-amber-50 p-3"><div class="text-slate-500">Départ</div><div class="font-black">Sam. 14 août · 10h</div></div></div>
       <div class="mt-3 text-sm text-slate-600">📍 ${esc(v.address)}</div>
       <div class="mt-3 grid grid-cols-2 gap-2"><a href="${dirUrl(v.lat, v.lon)}" target="_blank" class="press rounded-2xl bg-slate-900 py-3 text-center text-sm font-bold text-white">🧭 Itinéraire</a><a href="${V.link}" target="_blank" class="press rounded-2xl bg-slate-100 py-3 text-center text-sm font-bold">🔗 Annonce</a></div>
@@ -828,7 +918,7 @@ function installTip() {
 // ---------- Démarrage ----------
 window.APP = { go, login, pick, switchFam, filter: (f) => { S.actFilter = f; renderView(); }, vote, openPropose, fetchPreview, calcRoute, submitAct, proposeIdea,
   openAct, editAct, delAct, rsvp, addCom, delCom, openSchedule, submitSchedule, unschedule, pickForSlot, exportIcs, openExpense, submitExpense,
-  addShop, toggleShop, clearShop, editVilla, saveVilla, editFam, saveFam, addFam, editMember, saveMember, delMember, closeSheet, remove, installTip };
+  addShop, toggleShop, clearShop, editVilla, saveVilla, editFam, saveFam, addFam, editMember, saveMember, delMember, uploadPhotos, viewPhoto, closeViewer, setCover, delPhoto, closeSheet, remove, installTip };
 
 render();
 setInterval(() => { if (document.visibilityState === "visible") load(); }, 15000);
