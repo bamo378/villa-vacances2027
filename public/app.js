@@ -70,7 +70,7 @@ async function load(force) {
   try {
     const d = await api("GET", null, force || !S.data ? "" : `?v=${S.ver ?? ""}`);
     if (d.same) return;
-    S.ver = d.v; delete d.v; d.photos ||= [];
+    S.ver = d.v; delete d.v; d.photos = d.photos || [];
     const j = JSON.stringify(d);
     if (!force && j === S.lastJSON) return;
     S.lastJSON = j;
@@ -174,7 +174,7 @@ function renderLogin(app) {
       <h1 class="mt-4 text-3xl font-black">Mougins 2027</h1>
       <p class="mt-2 text-slate-600">L'appli des familles pour la villa, du 7 au 14 août.</p>
       <form onsubmit="APP.login(event)" class="mt-10 space-y-3">
-        <input id="code" autocomplete="off" autocapitalize="none" placeholder="Code du groupe" class="w-full rounded-2xl border-0 bg-white px-5 py-4 text-center text-lg font-bold shadow-lg outline-none focus:ring-4 focus:ring-orange-300" />
+        <input id="code" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="Code du groupe" class="w-full rounded-2xl border-0 bg-white px-5 py-4 text-center text-lg font-bold shadow-lg outline-none focus:ring-4 focus:ring-orange-300" />
         <button class="press w-full rounded-2xl bg-slate-900 py-4 text-lg font-bold text-white shadow-xl">Entrer</button>
         <p id="loginErr" class="text-sm font-semibold text-rose-600"></p>
       </form>
@@ -183,11 +183,18 @@ function renderLogin(app) {
 }
 async function login(e) {
   e.preventDefault();
-  const code = $("#code").value.trim();
+  const code = $("#code").value.replace(/\s+/g, "").toLowerCase();
   if (!code) return;
-  S.code = code;
-  try { const d = await api("GET"); S.ver = d.v; delete d.v; d.photos ||= []; S.data = d; S.lastJSON = JSON.stringify(d); ls.set("vac_code", code); render(); }
-  catch { S.code = ""; render(); setTimeout(() => { const el = $("#loginErr"); if (el) el.textContent = "Code incorrect 🙈"; }, 0); }
+  const err = (m) => { const el = $("#loginErr"); if (el) el.textContent = m; };
+  err("⏳ Connexion…");
+  let r;
+  try { r = await fetch("/api/data", { headers: { "x-group-code": code }, cache: "no-store" }); }
+  catch { return err("Pas de connexion internet, réessaie 📶"); }
+  if (r.status === 401) return err("Code incorrect 🙈 (le code est : mougins + l'année, sans espace)");
+  if (!r.ok) return err("Le serveur ne répond pas, réessaie dans un instant");
+  const d = await r.json();
+  S.code = code; S.ver = d.v; delete d.v; d.photos = d.photos || []; S.data = d; S.lastJSON = JSON.stringify(d);
+  ls.set("vac_code", code); render();
 }
 
 function renderPickFamily(app) {
@@ -293,7 +300,7 @@ async function uploadPhotos(input, album) {
       const thumb = await resizeImage(files[i], 420, 0.72);
       const meta = { id: uid(), album, by: S.me, createdAt: Date.now(), caption: "" };
       await api("POST", { meta, full, thumb }, "", "/api/photo");
-      (S.data.photos ||= []).push(meta); ok++;
+      (S.data.photos = S.data.photos || []).push(meta); ok++;
       renderView();
     } catch { toast("⚠️ Une photo n'a pas pu être envoyée"); }
   }

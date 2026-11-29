@@ -16,7 +16,7 @@ async function authed(req, env) {
     const row = await env.DB.prepare("SELECT v FROM config WHERE k = 'group_code'").first();
     codeCache = { v: row ? String(row.v).toLowerCase().trim() : null, at: Date.now() };
   }
-  const given = (req.headers.get("x-group-code") || new URL(req.url).searchParams.get("c") || "").toLowerCase().trim();
+  const given = (req.headers.get("x-group-code") || new URL(req.url).searchParams.get("c") || "").replace(/\s+/g, "").toLowerCase();
   return !!codeCache.v && given === codeCache.v;
 }
 
