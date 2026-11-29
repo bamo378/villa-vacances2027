@@ -1,0 +1,17 @@
+{
+  "name": "villa-vacances2027",
+  "main": "worker/index.js",
+  "compatibility_date": "2026-11-01",
+  "assets": {
+    "directory": "./public",
+    "binding": "ASSETS"
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "vacances-mougins-2027",
+      "database_id": "64b161d8-0b70-45a2-ba7d-aacc96efb1a3"
+    }
+  ],
+  "observability": { "enabled": true }
+}

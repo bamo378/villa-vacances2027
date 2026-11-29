@@ -68,7 +68,9 @@ async function api(method, body, qs = "", path = "/api/data") {
 async function load(force) {
   if (!S.code) return;
   try {
-    const d = await api("GET");
+    const d = await api("GET", null, force || !S.data ? "" : `?v=${S.ver ?? ""}`);
+    if (d.same) return;
+    S.ver = d.v; delete d.v;
     const j = JSON.stringify(d);
     if (!force && j === S.lastJSON) return;
     S.lastJSON = j;
@@ -184,7 +186,7 @@ async function login(e) {
   const code = $("#code").value.trim();
   if (!code) return;
   S.code = code;
-  try { const d = await api("GET"); S.data = d; S.lastJSON = JSON.stringify(d); ls.set("vac_code", code); render(); }
+  try { const d = await api("GET"); S.ver = d.v; delete d.v; S.data = d; S.lastJSON = JSON.stringify(d); ls.set("vac_code", code); render(); }
   catch { S.code = ""; render(); setTimeout(() => { const el = $("#loginErr"); if (el) el.textContent = "Code incorrect 🙈"; }, 0); }
 }
 

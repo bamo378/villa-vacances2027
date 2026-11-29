@@ -2,18 +2,6 @@
 const UA =
   "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1";
 
-const json = (data, status = 200) =>
-  new Response(JSON.stringify(data), {
-    status,
-    headers: { "content-type": "application/json", "cache-control": "no-store" },
-  });
-
-function authed(req) {
-  const expected = (process.env.GROUP_CODE || "mougins2027").toLowerCase().trim();
-  const given = (req.headers.get("x-group-code") || "").toLowerCase().trim();
-  return given && given === expected;
-}
-
 async function fetchWithTimeout(url, opts = {}, ms = 8000) {
   const ctrl = new AbortController();
   const t = setTimeout(() => ctrl.abort(), ms);
@@ -125,8 +113,7 @@ async function route(vlat, vlon, lat, lon) {
   return {};
 }
 
-export default async (req) => {
-  if (!authed(req)) return json({ error: "Code de groupe incorrect" }, 401);
+export async function handlePreview(req, json) {
   const p = new URL(req.url).searchParams;
   const link = p.get("url");
   const q = p.get("q");
@@ -186,6 +173,4 @@ export default async (req) => {
     Object.assign(res, await route(vlat, vlon, lat, lon));
   }
   return json(res);
-};
-
-export const config = { path: "/api/preview" };
+}
