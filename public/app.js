@@ -461,11 +461,11 @@ function viewActs() {
   const nMine = myList().filter((a) => !isPublic(a)).length;
   const tab = (id, label, badge) => `<button onclick="APP.actTab('${id}')" class="press relative flex-1 whitespace-nowrap rounded-xl py-2.5 text-[12px] font-bold ${t === id ? "bg-white text-slate-900 shadow-sm" : "text-slate-500"}">${label}${badge ? `<span class="ml-0.5 rounded-full ${t === id ? "bg-orange-500 text-white" : "bg-slate-300 text-slate-700"} px-1.5 text-[10px]">${badge}</span>` : ""}</button>`;
   const body = t === "vote" ? viewDeck(toVote) : t === "ideas" ? viewIdeas() : t === "map" ? viewMap() : t === "mine" ? viewMine() : viewRanking();
-  const sub = t === "vote" ? "Glisse la carte ou touche ❤️ / 👎" : t === "top" ? "Le classement du groupe" : t === "map" ? "Autour de la villa" : t === "mine" ? "Votre liste · vous décidez quoi partager" : "Repérés autour de Mougins";
+  const sub = t === "vote" ? "Glisse la carte ou touche ❤️ / 👎" : t === "top" ? "La liste commune, classée par votes" : t === "map" ? "Autour de la villa" : t === "mine" ? "Votre liste perso · envoyez dans la commune ce que vous voulez" : "Repérés autour de Mougins";
   const kindBtn = (k, l) => `<button onclick="APP.setKind('${k}')" class="press flex-1 rounded-full py-2 text-sm font-black ${curKind() === k ? "bg-slate-900 text-white" : "text-slate-500"}">${l}</button>`;
   return `${header(R ? "Restos" : "Activités", sub, `<button onclick="APP.openPropose()" class="press flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full bg-orange-500 px-4 py-2.5 text-sm font-black text-white shadow-lg shadow-orange-500/30">＋ ${t === "mine" ? "Ajouter" : "Proposer"}</button>`)}
   <div class="-mt-2 mb-2 flex gap-1 rounded-full bg-white p-1 shadow-sm">${kindBtn("activity", "🎯 Activités")}${kindBtn("resto", "🍽️ Restos")}</div>
-  <div class="mb-4 flex gap-1 rounded-2xl bg-slate-200/70 p-1">${tab("vote", "🗳️ Voter", toVote.length)}${tab("top", "🏆 Top", "")}${tab("mine", "🔒 Nous", nMine)}${tab("map", "🗺️", "")}${tab("ideas", "💡", nIdeas)}</div>
+  <div class="mb-4 flex gap-1 rounded-2xl bg-slate-200/70 p-1">${tab("mine", "🔒 Perso", nMine)}${tab("top", "🌍 Commune", "")}${tab("vote", "🗳️ Voter", toVote.length)}${tab("map", "🗺️", "")}${tab("ideas", "💡", nIdeas)}</div>
   ${body}`;
 }
 const voteDeck = () => kindActs().filter((a) => !votesOf(a.id).mine && !(S.skipped || []).includes(a.id)).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
@@ -473,19 +473,19 @@ const ideasList = () => (curKind() === "resto" ? window.RESTO_IDEAS : window.IDE
 const remainingIdeas = () => { const t = new Set(S.data.activities.map((a) => a.title.toLowerCase())); return ideasList().map((x, i) => ({ ...x, i })).filter((x) => !t.has(x.title.toLowerCase())); };
 function viewMine() {
   const list = myList(), R = curKind() === "resto";
-  return `<div class="mb-3 rounded-2xl bg-white p-3 text-sm text-slate-600 shadow-sm">🔒 <b>Privé</b> = visible seulement par ${esc(myFam().name)}. 🌍 <b>Partagé</b> = tout le groupe peut voter.</div>
+  return `<div class="mb-3 rounded-2xl bg-white p-3 text-sm text-slate-600 shadow-sm">🔒 <b>Perso</b> = visible seulement par ${esc(myFam().name)}. 🌍 <b>Commune</b> = tout le groupe la voit et vote.</div>
   <div class="space-y-2">${list.map((a) => `<div class="flex items-center gap-3 rounded-2xl bg-white p-2.5 shadow-sm">
     <button onclick="APP.openAct('${a.id}')" class="flex min-w-0 flex-1 items-center gap-3 text-left">
       <div class="h-14 w-14 shrink-0 overflow-hidden rounded-xl bg-gradient-to-br ${catBg[a.category] || catBg.Autre}">${a.image ? `<img src="${esc(a.image)}" referrerpolicy="no-referrer" class="h-full w-full object-cover" onerror="this.remove()">` : `<div class="grid h-full place-items-center text-2xl">${CATS[a.category] || "✨"}</div>`}</div>
       <div class="min-w-0 flex-1"><div class="truncate font-bold">${esc(a.title)}</div><div class="mt-1">${quickInfo(a)}</div></div></button>
-    <button onclick="APP.toggleShare('${a.id}')" class="press shrink-0 rounded-xl px-2.5 py-2 text-xs font-black ${isPublic(a) ? "bg-emerald-50 text-emerald-700" : "bg-orange-500 text-white"}">${isPublic(a) ? "🌍 Partagé" : "🌍 Partager"}</button></div>`).join("") || card(`<div class="py-6 text-center"><div class="text-4xl">${R ? "🍽️" : "📝"}</div><p class="mt-2 font-bold">Votre liste est vide</p><p class="text-sm text-slate-500">Ajoutez vos envies en privé, puis partagez celles que vous voulez proposer au groupe.</p><div class="mt-4">${btn("＋ Ajouter", "APP.openPropose()")}</div></div>`)}</div>`;
+    <button onclick="APP.toggleShare('${a.id}')" class="press shrink-0 rounded-xl px-2.5 py-2 text-xs font-black ${isPublic(a) ? "bg-emerald-50 text-emerald-700" : "bg-orange-500 text-white"}">${isPublic(a) ? "🌍 Dans la commune" : "→ 🌍 Commune"}</button></div>`).join("") || card(`<div class="py-6 text-center"><div class="text-4xl">${R ? "🍽️" : "📝"}</div><p class="mt-2 font-bold">Votre liste est vide</p><p class="text-sm text-slate-500">Ajoutez vos envies en privé, puis partagez celles que vous voulez proposer au groupe.</p><div class="mt-4">${btn("＋ Ajouter", "APP.openPropose()")}</div></div>`)}</div>`;
 }
 async function toggleShare(id) {
   const a = S.data.activities.find((x) => x.id === id); if (!a || a.by !== S.me) return;
   const pub = !isPublic(a);
   await save("activities", { ...a, visibility: pub ? "public" : "private" }, true);
-  if (pub) { toast("🌍 Partagé avec le groupe"); notify(`${isResto(a) ? "🍽️" : "🎯"} ${myFam().name} propose ${isResto(a) ? "un resto" : "une activité"}`, `${a.title} — viens voter !`); if (!votesOf(a.id).mine) save("votes", { id: `${a.id}__${S.me}`, activityId: a.id, familyId: S.me, value: 1 }, true); }
-  else toast("🔒 Retiré du groupe (privé)");
+  if (pub) { toast("🌍 Ajouté à la liste commune"); notify(`${isResto(a) ? "🍽️" : "🎯"} ${myFam().name} propose ${isResto(a) ? "un resto" : "une activité"}`, `${a.title} — viens voter !`); if (!votesOf(a.id).mine) save("votes", { id: `${a.id}__${S.me}`, activityId: a.id, familyId: S.me, value: 1 }, true); }
+  else toast("🔒 Remis dans votre liste perso");
   if ($("#modal").innerHTML) openAct(id);
 }
 const catBg = { Plage: "from-sky-400 to-cyan-300", Aquatique: "from-cyan-500 to-blue-400", Excursion: "from-indigo-500 to-sky-400", Culture: "from-amber-500 to-orange-400", Nature: "from-emerald-500 to-lime-400", Sport: "from-rose-500 to-orange-400", Gourmand: "from-orange-500 to-yellow-400", Soirée: "from-violet-600 to-fuchsia-500", Autre: "from-slate-600 to-slate-400", Provençal: "from-lime-500 to-amber-400", Poisson: "from-sky-500 to-indigo-400", Pizza: "from-red-500 to-amber-400", Italien: "from-green-600 to-red-400", "Resto plage": "from-cyan-400 to-amber-300", Brasserie: "from-amber-600 to-yellow-400", Burger: "from-orange-600 to-amber-400", Asiatique: "from-rose-600 to-red-400", Gastronomique: "from-slate-800 to-amber-500", Resto: "from-orange-400 to-rose-400" };
@@ -557,7 +557,7 @@ function viewRanking() {
   if (S.actFilter === "kids") list = list.filter((a) => a.kids);
   if (S.actFilter === "todo") list = list.filter((a) => !a.date);
   const chip = (id, label) => `<button onclick="APP.filter('${id}')" class="press shrink-0 rounded-full px-3.5 py-1.5 text-xs font-bold ${S.actFilter === id ? "bg-slate-900 text-white" : "bg-white text-slate-600 shadow-sm"}">${label}</button>`;
-  if (!kindActs().length) return card(`<div class="py-6 text-center"><div class="text-5xl">${curKind() === "resto" ? "🍽️" : "🏖️"}</div><p class="mt-2 font-bold">Rien de partagé pour l'instant</p><p class="text-sm text-slate-500">Propose la première ou pioche dans les idées.</p><div class="mt-4">${btn("💡 Voir les idées", "APP.actTab('ideas')", "bg-orange-50 text-orange-700")}</div></div>`);
+  if (!kindActs().length) return card(`<div class="py-6 text-center"><div class="text-5xl">${curKind() === "resto" ? "🍽️" : "🏖️"}</div><p class="mt-2 font-bold">La liste commune est vide</p><p class="text-sm text-slate-500">Envoyez-y des idées depuis votre liste perso, ou piochez dans les idées.</p><div class="mt-4">${btn("💡 Voir les idées", "APP.actTab('ideas')", "bg-orange-50 text-orange-700")}</div></div>`);
   const maxV = Math.max(1, ...kindActs().map((a) => votesOf(a.id).up));
   return `<div class="-mx-4 mb-3 flex gap-2 overflow-x-auto px-4 no-scrollbar">${chip("all", "Toutes")}${chip("todo", "À planifier")}${chip("kids", "👶 Enfants")}</div>
   <div class="space-y-2">${list.map((a, i) => {
@@ -586,7 +586,7 @@ function viewIdeas() {
   return `<div class="grid grid-cols-2 gap-3">${ideas.map((x) => `<div class="flex flex-col overflow-hidden rounded-3xl bg-white shadow-sm">
     <button onclick="APP.openIdea(${x.i})" class="press block text-left"><div class="grid h-24 place-items-center bg-gradient-to-br ${catBg[x.category] || catBg.Autre} text-5xl">${CATS[x.category]}</div>
     <div class="p-3 pb-1"><div class="font-bold leading-tight">${esc(x.title)}</div><div class="mt-1 text-xs text-slate-500">${x.priceLevel ? x.priceLevel + " · " : ""}${x.kids ? "👶 · " : ""}${x.groups ? "👥 · " : ""}${esc(x.category)}</div></div></button>
-    <div class="mt-auto grid grid-cols-2 gap-1 p-3 pt-2"><button onclick="APP.proposeIdea(${x.i},true)" class="press rounded-xl bg-slate-100 py-2 text-xs font-bold">🔒 Nous</button><button onclick="APP.proposeIdea(${x.i})" class="press rounded-xl bg-orange-500 py-2 text-xs font-bold text-white">🌍 Groupe</button></div></div>`).join("")}</div>
+    <div class="mt-auto grid grid-cols-2 gap-1 p-3 pt-2"><button onclick="APP.proposeIdea(${x.i},true)" class="press rounded-xl bg-slate-100 py-2 text-xs font-bold">🔒 Perso</button><button onclick="APP.proposeIdea(${x.i})" class="press rounded-xl bg-orange-500 py-2 text-xs font-bold text-white">🌍 Commune</button></div></div>`).join("")}</div>
   ${R ? `<p class="mt-3 px-2 text-xs text-slate-400">👥 = accepte les grands groupes. Infos des offices de tourisme : réservez à l'avance pour ~30 personnes.</p>` : ""}`;
 }
 function openIdea(i) {
@@ -596,7 +596,7 @@ function openIdea(i) {
     <div class="mt-2 space-y-1 text-sm text-slate-600"><div>📍 ${esc(x.place)}</div>${x.price ? `<div>💶 ${esc(x.price)}</div>` : ""}${x.priceLevel ? `<div>💶 ${x.priceLevel}</div>` : ""}${x.groups ? `<div>👥 Accepte les grands groupes</div>` : ""}</div>
     <p class="mt-3 text-[15px] text-slate-700">${esc(x.description)}</p>
     ${x.url ? `<a href="${esc(x.url)}" target="_blank" class="mt-3 block text-sm font-bold text-sky-700">🔗 Site officiel ↗</a>` : ""}
-    <div class="mt-5 grid grid-cols-2 gap-2"><button onclick="APP.closeSheet();APP.proposeIdea(${i},true)" class="press rounded-2xl bg-slate-100 py-4 font-bold">🔒 Dans notre liste</button><button onclick="APP.closeSheet();APP.proposeIdea(${i})" class="press rounded-2xl bg-orange-500 py-4 font-bold text-white">🌍 Au groupe</button></div>`);
+    <div class="mt-5 grid grid-cols-2 gap-2"><button onclick="APP.closeSheet();APP.proposeIdea(${i},true)" class="press rounded-2xl bg-slate-100 py-4 font-bold">🔒 Liste perso</button><button onclick="APP.closeSheet();APP.proposeIdea(${i})" class="press rounded-2xl bg-orange-500 py-4 font-bold text-white">🌍 Liste commune</button></div>`);
 }
 
 
@@ -633,7 +633,7 @@ function openPropose(prefill) {
       <input type="hidden" name="lat" value="${esc(p.lat ?? "")}"><input type="hidden" name="lon" value="${esc(p.lon ?? "")}">
       <input type="hidden" name="driveMin" value="${esc(p.driveMin ?? "")}"><input type="hidden" name="driveKm" value="${esc(p.driveKm ?? "")}">
       <input type="hidden" name="category" value="${esc(cat)}"><input type="hidden" name="kind" value="${kind}"><input type="hidden" name="visibility" value="${vis}">
-      <div class="grid grid-cols-2 gap-1 rounded-2xl bg-slate-100 p-1" id="pvis">${[["public", "🌍 Tout le groupe"], ["private", "🔒 Seulement nous"]].map(([v, l]) => `<button type="button" data-v="${v}" onclick="APP.pickVis('${v}')" class="press rounded-xl py-2.5 text-sm font-bold ${v === vis ? "bg-white shadow-sm" : "text-slate-500"}">${l}</button>`).join("")}</div>
+      <div class="grid grid-cols-2 gap-1 rounded-2xl bg-slate-100 p-1" id="pvis">${[["private", "🔒 Liste perso"], ["public", "🌍 Liste commune"]].map(([v, l]) => `<button type="button" data-v="${v}" onclick="APP.pickVis('${v}')" class="press rounded-xl py-2.5 text-sm font-bold ${v === vis ? "bg-white shadow-sm" : "text-slate-500"}">${l}</button>`).join("")}</div>
       <div id="pstep1" class="${edit ? "hidden" : ""}">
         <div class="rounded-3xl bg-orange-50 p-4">
           <div class="font-bold">🔗 Colle le lien ${R ? "du restaurant" : "de l'activité"}</div>
@@ -663,7 +663,7 @@ function openPropose(prefill) {
         <label class="block"><span class="text-sm font-bold text-slate-600">Pourquoi c'est sympa ?</span>
           <textarea name="description" rows="3" class="mt-1 w-full rounded-2xl bg-slate-100 px-4 py-3 outline-none focus:ring-2 focus:ring-orange-300" placeholder="Infos utiles, horaires, conseils…">${esc(p.description || "")}</textarea></label>
         ${edit ? `<input type="hidden" name="url_edit" value="1">${field("url2", "🔗 Lien", p.url, "https://…")}` : ""}
-        <button class="press w-full rounded-2xl bg-orange-500 py-4 text-lg font-black text-white shadow-lg shadow-orange-500/30" id="psubmit">${edit ? "Enregistrer" : vis === "private" ? "🔒 Ajouter à notre liste" : "Proposer au groupe 🚀"}</button>
+        <button class="press w-full rounded-2xl bg-orange-500 py-4 text-lg font-black text-white shadow-lg shadow-orange-500/30" id="psubmit">${edit ? "Enregistrer" : vis === "private" ? "🔒 Ajouter à ma liste perso" : "🌍 Ajouter à la liste commune"}</button>
       </div>
     </form>`);
   const u = $("#purl");
@@ -672,7 +672,7 @@ function openPropose(prefill) {
 function pickVis(v) {
   const f = $("#pform"); if (!f) return; f.visibility.value = v;
   document.querySelectorAll("#pvis [data-v]").forEach((b) => { const on = b.dataset.v === v; b.classList.toggle("bg-white", on); b.classList.toggle("shadow-sm", on); b.classList.toggle("text-slate-500", !on); });
-  const sb = $("#psubmit"); if (sb && !f.id.value) sb.textContent = v === "private" ? "🔒 Ajouter à notre liste" : "Proposer au groupe 🚀";
+  const sb = $("#psubmit"); if (sb && !f.id.value) sb.textContent = v === "private" ? "🔒 Ajouter à ma liste perso" : "🌍 Ajouter à la liste commune";
 }
 function pickLvl(l) {
   const f = $("#pform"); if (!f) return; f.priceLevel.value = f.priceLevel.value === l ? "" : l;
@@ -763,7 +763,7 @@ async function proposeIdea(i, priv) {
     item.driveMin = d.driveMin ?? null; item.driveKm = d.driveKm ?? null; if (d.image) item.image = d.image;
   } catch {}
   await save("activities", item, true);
-  if (priv) { toast("🔒 Ajouté à votre liste"); return; }
+  if (priv) { toast("🔒 Ajouté à votre liste perso"); return; }
   save("votes", { id: `${item.id}__${S.me}`, activityId: item.id, familyId: S.me, value: 1 }, true);
   notify(`${isResto(item) ? "🍽️" : "🎯"} ${myFam().name} propose ${isResto(item) ? "un resto" : "une activité"}`, `${item.title} — viens voter !`);
   toast("Proposé au groupe 🚀");
@@ -780,7 +780,7 @@ function openAct(id) {
     <div class="text-xs font-bold text-slate-500">${CATS[a.category] || "✨"} ${esc(a.category || "")} ${a.kids ? "· 👶 enfants" : ""}</div>
     <h2 class="text-2xl font-black leading-tight">${esc(a.title)}</h2>
     <div class="mt-1 text-sm text-slate-500">${a.place ? `📍 ${esc(a.place)} · ` : ""}par ${famChip(a.by, true)}</div>
-    ${a.by === S.me ? `<button onclick="APP.toggleShare('${a.id}')" class="press mt-3 flex w-full items-center justify-between rounded-2xl ${isPublic(a) ? "bg-emerald-50 text-emerald-800" : "bg-orange-50 text-orange-800"} px-4 py-3 text-sm font-bold"><span>${isPublic(a) ? "🌍 Partagé avec le groupe" : "🔒 Privé : seulement votre famille"}</span><span class="underline">${isPublic(a) ? "Rendre privé" : "Partager"}</span></button>` : ""}
+    ${a.by === S.me ? `<button onclick="APP.toggleShare('${a.id}')" class="press mt-3 flex w-full items-center justify-between rounded-2xl ${isPublic(a) ? "bg-emerald-50 text-emerald-800" : "bg-orange-50 text-orange-800"} px-4 py-3 text-sm font-bold"><span>${isPublic(a) ? "🌍 Dans la liste commune" : "🔒 Dans votre liste perso"}</span><span class="underline">${isPublic(a) ? "Remettre en perso" : "Mettre dans la commune"}</span></button>` : ""}
     ${infoTiles(a)}
     ${costBlock(a)}
     ${a.description ? `<p class="mt-3 whitespace-pre-line text-[15px] text-slate-700">${esc(a.description)}</p>` : ""}
@@ -1328,13 +1328,13 @@ function quickInfo(a, dark) {
     a.kids ? ["👶", "menu"] : null,
     a.groups ? ["👥", "groupe"] : null,
     a.booking ? ["📞", "résa"] : null,
-    !isPublic(a) ? ["🔒", "privé"] : null,
+    !isPublic(a) ? ["🔒", "perso"] : null,
   ].filter(Boolean) : [
     a.driveMin ? ["🚗", `${a.driveMin} min`] : null,
     ["💶", shortPrice(a.price) || "Prix ?"],
     a.duration ? ["⏱️", a.duration] : null,
     a.kids ? ["👶", "OK"] : null,
-    !isPublic(a) ? ["🔒", "privé"] : null,
+    !isPublic(a) ? ["🔒", "perso"] : null,
   ].filter(Boolean);
   const cls = dark ? "bg-white/20 text-white backdrop-blur" : "bg-slate-100 text-slate-700";
   return `<span class="flex flex-wrap gap-1">${it.map(([i, t]) => `<span class="inline-flex items-center gap-0.5 rounded-full ${cls} px-2 py-0.5 text-[11px] font-bold">${i} ${esc(t)}</span>`).join("")}</span>`;
