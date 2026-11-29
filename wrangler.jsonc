@@ -15,5 +15,6 @@
       "database_id": "64b161d8-0b70-45a2-ba7d-aacc96efb1a3"
     }
   ],
+  "triggers": { "crons": ["30 5 * * *", "0 16 * * *"] },
   "observability": { "enabled": true }
 }

@@ -1,0 +1,80 @@
+// Notifications Web Push sans contenu chiffré : le téléphone reçoit un "réveil",
+// puis le service worker va chercher le dernier message sur /api/push/latest.
+const b64u = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+const b64uStr = (s) => b64u(new TextEncoder().encode(s));
+
+async function cfg(env, k) {
+  const r = await env.DB.prepare("SELECT v FROM config WHERE k = ?1").bind(k).first();
+  return r ? r.v : null;
+}
+
+async function vapidHeader(env, endpoint) {
+  const jwk = JSON.parse(await cfg(env, "vapid_jwk"));
+  const pub = await cfg(env, "vapid_pub");
+  const key = await crypto.subtle.importKey("jwk", { ...jwk, ext: true }, { name: "ECDSA", namedCurve: "P-256" }, false, ["sign"]);
+  const aud = new URL(endpoint).origin;
+  const head = b64uStr(JSON.stringify({ typ: "JWT", alg: "ES256" }));
+  const body = b64uStr(JSON.stringify({ aud, exp: Math.floor(Date.now() / 1000) + 12 * 3600, sub: "mailto:vacances@example.com" }));
+  const sig = await crypto.subtle.sign({ name: "ECDSA", hash: "SHA-256" }, key, new TextEncoder().encode(`${head}.${body}`));
+  return `vapid t=${head}.${body}.${b64u(sig)}, k=${pub}`;
+}
+
+export async function broadcast(env, msg, exceptFam) {
+  msg = { title: String(msg.title || "Mougins 2027").slice(0, 80), body: String(msg.body || "").slice(0, 240), url: msg.url || "/", at: Date.now() };
+  await env.DB.prepare("INSERT OR REPLACE INTO config (k, v) VALUES ('last_notif', ?1)").bind(JSON.stringify(msg)).run();
+  const { results } = await env.DB.prepare("SELECT endpoint, fam FROM push_subs").all();
+  let sent = 0;
+  await Promise.all(results.filter((r) => !exceptFam || r.fam !== exceptFam).map(async (r) => {
+    try {
+      const res = await fetch(r.endpoint, { method: "POST", headers: { TTL: "43200", Urgency: "normal", Authorization: await vapidHeader(env, r.endpoint), "Content-Length": "0" } });
+      if (res.status === 404 || res.status === 410) await env.DB.prepare("DELETE FROM push_subs WHERE endpoint = ?1").bind(r.endpoint).run();
+      else if (res.ok) sent++;
+    } catch {}
+  }));
+  return sent;
+}
+
+export async function handlePush(req, env, json, ctx) {
+  const url = new URL(req.url);
+  const p = url.pathname;
+  if (p === "/api/push/key") return json({ key: await cfg(env, "vapid_pub") });
+  if (p === "/api/push/latest") { const m = await cfg(env, "last_notif"); return json(m ? JSON.parse(m) : { title: "Mougins 2027", body: "Du nouveau dans l'appli !" }); }
+  if (p === "/api/push/subscribe" && req.method === "POST") {
+    const { sub, fam, person } = await req.json();
+    if (!sub || !/^https:\/\//.test(sub.endpoint || "")) return json({ error: "Abonnement invalide" }, 400);
+    await env.DB.prepare("INSERT OR REPLACE INTO push_subs (endpoint, data, fam, person, created) VALUES (?1, ?2, ?3, ?4, ?5)").bind(sub.endpoint, JSON.stringify(sub), fam || null, person || null, Date.now()).run();
+    return json({ ok: true });
+  }
+  if (p === "/api/push/unsubscribe" && req.method === "POST") {
+    const { endpoint } = await req.json();
+    await env.DB.prepare("DELETE FROM push_subs WHERE endpoint = ?1").bind(String(endpoint || "")).run();
+    return json({ ok: true });
+  }
+  if (p === "/api/push/notify" && req.method === "POST") {
+    const { title, body, fam } = await req.json();
+    ctx.waitUntil(broadcast(env, { title, body }, fam));
+    return json({ ok: true });
+  }
+  return json({ error: "Introuvable" }, 404);
+}
+
+// Rappels automatiques pendant le séjour (heure de Paris)
+export async function scheduled(env) {
+  const now = new Date();
+  const paris = new Date(now.toLocaleString("en-US", { timeZone: "Europe/Paris" }));
+  const day = `${paris.getFullYear()}-${String(paris.getMonth() + 1).padStart(2, "0")}-${String(paris.getDate()).padStart(2, "0")}`;
+  const tomorrowD = new Date(paris.getTime() + 86400000);
+  const tomorrow = `${tomorrowD.getFullYear()}-${String(tomorrowD.getMonth() + 1).padStart(2, "0")}-${String(tomorrowD.getDate()).padStart(2, "0")}`;
+  if (day < "2027-08-06" || day > "2027-08-14") return;
+  const { results } = await env.DB.prepare("SELECT data FROM items WHERE col = 'activities'").all();
+  const acts = results.map((r) => { try { return JSON.parse(r.data); } catch { return null; } }).filter(Boolean);
+  const order = { matin: 0, aprem: 1, soir: 2 };
+  const fmt = (list) => list.sort((a, b) => (order[a.part] ?? 9) - (order[b.part] ?? 9)).map((a) => `${a.part === "matin" ? "🌅" : a.part === "soir" ? "🌙" : "☀️"} ${a.title}`).join(" · ");
+  if (paris.getHours() < 12) {
+    const today = acts.filter((a) => a.date === day);
+    await broadcast(env, { title: "☀️ Bonjour la villa !", body: (today.length ? `Aujourd'hui : ${fmt(today)}. ` : "") + "Pensez à vos tâches du jour 🧹" });
+  } else {
+    const tm = acts.filter((a) => a.date === tomorrow);
+    if (tm.length) await broadcast(env, { title: "📅 Demain au programme", body: `${fmt(tm)} — dites si vous venez !` });
+  }
+}

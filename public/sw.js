@@ -1,0 +1,65 @@
+// Service worker : mode hors-ligne + notifications
+const CACHE = "mougins-v1";
+
+self.addEventListener("install", () => self.skipWaiting());
+self.addEventListener("activate", (e) => e.waitUntil(self.clients.claim()));
+
+async function getCode() {
+  try { const r = await (await caches.open("cfg")).match("/__code"); return r ? await r.text() : ""; } catch { return ""; }
+}
+
+self.addEventListener("fetch", (e) => {
+  const req = e.request;
+  if (req.method !== "GET") return;
+  const url = new URL(req.url);
+  if (url.origin !== location.origin) return;
+
+  // Photos : cache d'abord (elles ne changent jamais)
+  if (url.pathname === "/api/photo") {
+    e.respondWith(caches.open(CACHE).then(async (c) => {
+      const hit = await c.match(req); if (hit) return hit;
+      const res = await fetch(req); if (res.ok) c.put(req, res.clone()); return res;
+    }));
+    return;
+  }
+  // Données : réseau d'abord, dernière copie si hors-ligne
+  if (url.pathname === "/api/data") {
+    e.respondWith((async () => {
+      const c = await caches.open(CACHE);
+      try {
+        const res = await fetch(req);
+        if (res.ok) { const j = await res.clone().json().catch(() => null); if (j && !j.same) c.put("/api/data", res.clone()); }
+        return res;
+      } catch {
+        const hit = await c.match("/api/data");
+        if (hit) { const j = await hit.json(); j.offline = true; return new Response(JSON.stringify(j), { headers: { "content-type": "application/json" } }); }
+        throw new Error("offline");
+      }
+    })());
+    return;
+  }
+  if (url.pathname.startsWith("/api/")) return;
+  // Fichiers du site : réseau d'abord, cache si hors-ligne
+  e.respondWith((async () => {
+    const c = await caches.open(CACHE);
+    try { const res = await fetch(req); if (res.ok) c.put(req, res.clone()); return res; }
+    catch { return (await c.match(req)) || (await c.match("/")) || Response.error(); }
+  })());
+});
+
+self.addEventListener("push", (e) => {
+  e.waitUntil((async () => {
+    let m = { title: "Mougins 2027", body: "Du nouveau dans l'appli !" };
+    try { const code = await getCode(); const r = await fetch("/api/push/latest?c=" + encodeURIComponent(code)); if (r.ok) m = await r.json(); } catch {}
+    await self.registration.showNotification(m.title, { body: m.body, icon: "/icon-192.png", badge: "/icon-192.png", data: { url: m.url || "/" }, tag: "mougins" });
+  })());
+});
+
+self.addEventListener("notificationclick", (e) => {
+  e.notification.close();
+  e.waitUntil((async () => {
+    const all = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+    if (all.length) { all[0].focus(); return; }
+    await self.clients.openWindow(e.notification.data?.url || "/");
+  })());
+});

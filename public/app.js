@@ -58,10 +58,11 @@ function toast(msg) {
 async function api(method, body, qs = "", path = "/api/data") {
   const r = await fetch(path + qs, {
     method,
-    headers: { "content-type": "application/json", "x-group-code": S.code },
+    headers: { "content-type": "application/json", "x-group-code": S.code, ...(ls.get("vac_admin") ? { "x-admin-code": ls.get("vac_admin") } : {}) },
     body: body ? JSON.stringify(body) : undefined,
   });
   if (r.status === 401) { S.code = ""; ls.del("vac_code"); render(); throw new Error("code"); }
+  if (r.status === 403) throw new Error("403");
   if (!r.ok) throw new Error("http " + r.status);
   return r.json();
 }
@@ -70,7 +71,9 @@ async function load(force) {
   if (!S.code) return;
   try {
     const d = await api("GET", null, force || !S.data ? "" : `?v=${S.ver ?? ""}`);
-    if (d.same) return;
+    if (d.same) { S.offline = false; return; }
+    if (d.offline && !S.offline) toast("📴 Hors-ligne : dernières données enregistrées");
+    S.offline = !!d.offline; delete d.offline;
     S.ver = d.v; delete d.v; normalize(d);
     const j = JSON.stringify(d);
     if (!force && j === S.lastJSON) return;
@@ -94,17 +97,18 @@ async function save(col, item, silent) {
   if (i >= 0) list[i] = item; else list.push(item);
   renderView();
   try { await api("PUT", { col, item }); if (!silent) toast("Enregistré ✓"); }
-  catch { toast("⚠️ Pas de réseau, réessaie"); }
+  catch (e) { if (e.message === "403") { toast("🔐 Réservé à l'admin"); load(true); } else toast(S.offline ? "📴 Hors-ligne : pas enregistré" : "⚠️ Pas de réseau, réessaie"); }
   return item;
 }
 
 async function remove(col, id) {
   S.data[col] = S.data[col].filter((x) => x.id !== id);
   renderView();
-  try { await api("DELETE", null, `?col=${col}&id=${encodeURIComponent(id)}`); } catch { toast("⚠️ Pas de réseau"); }
+  try { await api("DELETE", null, `?col=${col}&id=${encodeURIComponent(id)}&by=${encodeURIComponent(S.me)}`); }
+  catch (e) { if (e.message === "403") { toast("🔐 Réservé à l'admin"); load(true); } else toast("⚠️ Pas de réseau"); }
 }
 
-const ALL_COLS = ["families", "activities", "votes", "rsvp", "comments", "expenses", "shopping", "settings", "photos", "meals", "chores", "trips", "payments", "polls", "pollvotes", "points", "challenges"];
+const ALL_COLS = ["families", "activities", "votes", "rsvp", "comments", "expenses", "shopping", "settings", "photos", "meals", "chores", "trips", "payments", "polls", "pollvotes", "points", "challenges", "messages"];
 const normalize = (d) => { ALL_COLS.forEach((c) => { if (!Array.isArray(d[c])) d[c] = []; }); return d; };
 // Relit les réglages sur le serveur juste avant de les modifier (évite d'écraser les changements d'une autre famille)
 async function freshSettings() {
@@ -173,6 +177,7 @@ function renderView() {
   const views = { home: viewHome, acts: viewActs, plan: viewPlan, money: viewMoney, more: viewMore };
   v.innerHTML = views[S.tab]();
   if (S.tab === "home") loadWeather();
+  if (S.tab === "plan" && !S.weather) fetchWeather().then(() => { if (S.tab === "plan" && S.weather) renderView(); });
   if (S.tab === "acts") { attachDeck(); if (S.actTab === "map") initMap(); }
   if (!listingPhotos().length) fetchListingPhotos();
 }
@@ -213,7 +218,7 @@ async function login(e) {
   if (!r.ok) return err("Le serveur ne répond pas, réessaie dans un instant");
   const d = await r.json();
   S.code = code; S.ver = d.v; delete d.v; normalize(d); S.data = d; S.lastJSON = JSON.stringify(d);
-  ls.set("vac_code", code); render();
+  ls.set("vac_code", code); storeCodeForSW(); render();
 }
 
 function renderPickFamily(app) {
@@ -261,6 +266,9 @@ function viewHome() {
   </div></div>
   <div class="space-y-4">
     ${notVoted ? `<button onclick="APP.actTab('vote')" class="press flex w-full items-center gap-3 rounded-3xl bg-amber-100 p-4 text-left shadow-sm"><span class="text-3xl">🗳️</span><span class="flex-1"><span class="block font-black">${notVoted} activité${notVoted > 1 ? "s" : ""} à voter</span><span class="text-sm text-amber-800">Donne ton avis pour ta famille</span></span><span class="text-xl">›</span></button>` : ""}
+    ${lastMsgCard()}
+    ${notifCard()}
+    ${fams().length < 4 && new Date() < START ? inviteCard() : ""}
     ${birthdaysInHoliday().map((b) => `<div class="flex items-center gap-3 rounded-3xl bg-pink-100 p-4 shadow-sm"><span class="text-3xl">🎂</span><div><div class="font-black">${esc(b.m.name)} fête ses ${b.age} ans</div><div class="text-sm text-pink-800">${dayLabel(b.day, true)} · ${b.f.emoji} ${esc(b.f.name)}</div></div></div>`).join("")}
     ${(() => { const ch = myChoresToday(); return ch.length ? card(`<div class="mb-1 flex items-center justify-between"><div class="font-black">🧹 Vos tâches aujourd'hui</div><button onclick="APP.go('more','chores')" class="text-sm font-bold text-orange-600">Tout</button></div>${ch.map((c) => `<button onclick="APP.toggleChore('${c.day}','${c.id}')" class="press flex w-full items-center gap-3 py-2 text-left"><span class="grid h-8 w-8 place-items-center rounded-lg border-2 ${c.done ? "border-emerald-500 bg-emerald-500 text-white" : "border-slate-300"}">${c.done ? "✓" : c.icon}</span><span class="${c.done ? "text-slate-400 line-through" : "font-semibold"}">${c.label}</span></button>`).join("")}`) : ""; })()}
     ${(() => { const p = [...S.data.polls].sort((a, b) => b.createdAt - a.createdAt).find((x) => !S.data.pollvotes.some((v) => v.pollId === x.id && v.fam === S.me)); return p ? pollCard(p, true) : ""; })()}
@@ -404,16 +412,8 @@ async function loadWeather() {
   const el = $("#weather");
   if (!el) return;
   const v = settings().villa;
-  if (!S.weather) {
-    try {
-      const [r, m] = await Promise.all([
-        fetch(`https://api.open-meteo.com/v1/forecast?latitude=${v.lat}&longitude=${v.lon}&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,wind_speed_10m_max,wind_gusts_10m_max,wind_direction_10m_dominant&current=temperature_2m,wind_speed_10m,wind_direction_10m&wind_speed_unit=kmh&timezone=Europe%2FParis&forecast_days=7`).then((x) => x.json()),
-        // Mer : baie de Cannes (plus proche point marin de la villa)
-        fetch(`https://marine-api.open-meteo.com/v1/marine?latitude=43.53&longitude=7.03&hourly=sea_surface_temperature&current=sea_surface_temperature,wave_height&timezone=Europe%2FParis&forecast_days=7`).then((x) => x.json()).catch(() => null),
-      ]);
-      S.weather = r; S.marine = m;
-    } catch { el.textContent = "Météo indisponible"; return; }
-  }
+  await fetchWeather();
+  if (!S.weather) { el.textContent = "Météo indisponible"; return; }
   const d = S.weather.daily;
   if (!d) { el.textContent = "Météo indisponible"; return; }
   const ico = (c) => c === 0 ? "☀️" : c <= 2 ? "🌤️" : c === 3 ? "☁️" : c <= 48 ? "🌫️" : c <= 67 ? "🌧️" : c <= 77 ? "🌨️" : c <= 82 ? "🌦️" : "⛈️";
@@ -691,7 +691,7 @@ async function submitAct(e) {
   };
   closeSheet();
   await save("activities", item);
-  if (!old.id) { S.tab = "acts"; S.actTab = "top"; S.actFilter = "all"; renderView(); save("votes", { id: `${item.id}__${S.me}`, activityId: item.id, familyId: S.me, value: 1 }, true); }
+  if (!old.id) { notify(`🎯 ${myFam().name} propose une activité`, `${item.title} — viens voter !`); S.tab = "acts"; S.actTab = "top"; S.actFilter = "all"; renderView(); save("votes", { id: `${item.id}__${S.me}`, activityId: item.id, familyId: S.me, value: 1 }, true); }
 }
 async function proposeIdea(i) {
   const idea = window.IDEAS[i];
@@ -719,6 +719,7 @@ function openAct(id) {
     <h2 class="text-2xl font-black leading-tight">${esc(a.title)}</h2>
     <div class="mt-1 text-sm text-slate-500">${a.place ? `📍 ${esc(a.place)} · ` : ""}par ${famChip(a.by, true)}</div>
     ${infoTiles(a)}
+    ${costBlock(a)}
     ${a.description ? `<p class="mt-3 whitespace-pre-line text-[15px] text-slate-700">${esc(a.description)}</p>` : ""}
     <div class="mt-4 grid grid-cols-2 gap-2">
       ${safeUrl(a.url) ? `<a href="${esc(safeUrl(a.url))}" target="_blank" rel="noopener" class="press rounded-2xl bg-slate-900 py-3 text-center text-sm font-bold text-white">🔗 Ouvrir le lien</a>` : `<a href="https://www.google.com/search?q=${encodeURIComponent(a.title + " " + (a.place || ""))}" target="_blank" class="press rounded-2xl bg-slate-900 py-3 text-center text-sm font-bold text-white">🔎 Rechercher</a>`}
@@ -740,7 +741,8 @@ function openAct(id) {
       <div class="space-y-2">${coms.map((c) => `<div class="rounded-2xl bg-slate-50 p-3 text-sm"><div class="mb-1 flex items-center justify-between">${famChip(c.familyId, true)}${c.familyId === S.me ? `<button onclick="APP.delCom('${c.id}','${id}')" class="text-xs text-slate-400">supprimer</button>` : ""}</div>${esc(c.text)}</div>`).join("") || `<p class="text-sm text-slate-400">Pas encore de commentaire.</p>`}</div>
       <form onsubmit="APP.addCom(event,'${id}')" class="mt-2 flex gap-2"><input name="t" placeholder="Ton avis, une question…" class="min-w-0 flex-1 rounded-2xl bg-slate-100 px-4 py-3 outline-none"><button class="press rounded-2xl bg-orange-500 px-4 font-bold text-white">➤</button></form>
     </div>
-    <div class="mt-5 grid grid-cols-2 gap-2 border-t border-slate-100 pt-4">
+    <button onclick="APP.expenseFromAct('${id}')" class="press mt-5 w-full rounded-2xl bg-amber-50 py-3 text-sm font-bold text-amber-800">💶 Ajouter aux dépenses</button>
+    <div class="mt-3 grid grid-cols-2 gap-2 border-t border-slate-100 pt-4">
       <button onclick="APP.editAct('${id}')" class="press rounded-2xl bg-slate-100 py-3 text-sm font-bold">✏️ Modifier</button>
       <button onclick="APP.delAct('${id}')" class="press rounded-2xl bg-rose-50 py-3 text-sm font-bold text-rose-600">🗑️ Supprimer</button>
     </div>`);
@@ -813,7 +815,7 @@ function planGrid(acts, today) {
   const unplanned = sortedActs().filter((a) => !a.date && votesOf(a.id).up > 0).slice(0, 8);
   return `<div class="-mx-4 overflow-x-auto px-4 pb-2 no-scrollbar">
     <div class="grid gap-1.5" style="grid-template-columns:44px repeat(${DAYS.length},112px)">
-      <div></div>${DAYS.map((d) => `<div class="rounded-xl py-1.5 text-center text-xs font-black capitalize ${d === today ? "bg-orange-500 text-white" : "bg-white text-slate-700"}">${dayLabel(d)}</div>`).join("")}
+      <div></div>${DAYS.map((d) => { const w = dayWeather(d); return `<div class="rounded-xl py-1.5 text-center text-xs font-black capitalize ${d === today ? "bg-orange-500 text-white" : "bg-white text-slate-700"}">${dayLabel(d)}${w ? `<div class="text-[11px] font-bold ${d === today ? "text-white/90" : "text-slate-500"}">${w.icon} ${w.max}°${w.wind >= 30 ? " 💨" : ""}</div>` : ""}</div>`; }).join("")}
       ${PARTS.map((p) => `<div class="grid place-items-center rounded-xl bg-white text-xl" title="${p.label}">${p.icon}</div>${DAYS.map((d, i) => {
         if (!slotOk(i, p.id)) return `<div class="grid min-h-[96px] place-items-center rounded-xl bg-slate-200/60 p-1 text-center text-[11px] font-semibold text-slate-400">${i === 0 ? "🚗 Route" : "🧳 Retour"}</div>`;
         const list = acts.filter((a) => a.date === d && a.part === p.id);
@@ -922,8 +924,8 @@ function viewMoney() {
       <span class="font-black">${fmtMoney(Number(e.amount), e.currency)}</span></button>`).join("")}`) : ""}
   </div>`;
 }
-function openExpense(id) {
-  const e = S.data.expenses.find((x) => x.id === id) || { paidBy: S.me, split: fams().map((f) => f.id), currency: "EUR", mode: "familles", category: "Courses", date: localDate() };
+function openExpense(id, pre) {
+  const e = S.data.expenses.find((x) => x.id === id) || { paidBy: S.me, split: fams().map((f) => f.id), currency: "EUR", mode: "familles", category: "Courses", date: localDate(), ...(pre || {}) };
   sheet(`<h2 class="text-xl font-black">${id ? "Modifier la dépense" : "Nouvelle dépense"}</h2>
   <form onsubmit="APP.submitExpense(event)" class="mt-4 space-y-3">
     <input type="hidden" name="id" value="${esc(e.id || "")}">
@@ -940,7 +942,7 @@ function openExpense(id) {
     <button class="press w-full rounded-2xl bg-slate-900 py-4 text-lg font-bold text-white">Enregistrer</button>
     ${id ? `<button type="button" onclick="if(confirm('Supprimer ?')){APP.closeSheet();APP.remove('expenses','${id}')}" class="w-full py-2 text-sm font-bold text-rose-600">Supprimer la dépense</button>` : ""}
   </form>`);
-  if (!id) setTimeout(() => document.querySelector("[name=amount]")?.focus(), 250);
+  if (!id && !(pre && pre.amount)) setTimeout(() => document.querySelector("[name=amount]")?.focus(), 250);
 }
 function submitExpense(ev) {
   ev.preventDefault(); const f = ev.target;
@@ -956,12 +958,15 @@ function submitExpense(ev) {
 
 // ---------- Plus ----------
 function viewMore() {
-  const subs = { shop: viewShop, villa: viewVilla, sos: viewSos, beach: viewBeach, fams: viewFams, album: viewAlbum, meals: viewMeals, chores: viewChores, trips: viewTrips, pay: viewPayments, polls: viewPolls, defis: viewDefis };
+  const subs = { shop: viewShop, villa: viewVilla, sos: viewSos, beach: viewBeach, fams: viewFams, album: viewAlbum, meals: viewMeals, chores: viewChores, trips: viewTrips, pay: viewPayments, polls: viewPolls, defis: viewDefis, msgs: viewMessages, trash: viewTrash };
   if (S.sub && subs[S.sub]) return subs[S.sub]();
   const open = S.data.shopping.filter((x) => !x.done).length;
   const item = (sub, icon, title, desc) => `<button onclick="APP.go('more','${sub}')" class="press flex w-full items-center gap-4 rounded-3xl bg-white p-4 text-left shadow-sm"><span class="text-3xl">${icon}</span><span class="flex-1"><span class="block font-black">${title}</span><span class="text-sm text-slate-500">${desc}</span></span><span class="text-xl text-slate-300">›</span></button>`;
+  const nMsg = S.data.messages.length;
   return `${header("Plus", "")}
   <div class="space-y-3">
+    ${inviteCard()}
+    ${item("msgs", "💬", "Messages", nMsg ? `${nMsg} message${nMsg > 1 ? "s" : ""}` : "Les infos rapides du groupe")}
     <div class="px-1 pt-1 text-xs font-black uppercase tracking-wider text-slate-400">Sur place</div>
     ${item("shop", "🛒", "Liste de courses", open ? `${open} article${open > 1 ? "s" : ""} à acheter` : "Partagée en direct")}
     ${item("meals", "🍝", "Repas", "Qui cuisine quel soir")}
@@ -978,6 +983,10 @@ function viewMore() {
     ${item("sos", "🚑", "Urgences", "Hôpitaux, numéros utiles")}
     ${item("fams", "👨‍👩‍👧‍👦", "Les familles", "Noms, nombre de personnes")}
     <a href="/comparatif.html" class="press flex w-full items-center gap-4 rounded-3xl bg-white p-4 shadow-sm"><span class="text-3xl">🗂️</span><span class="flex-1"><span class="block font-black">Ancien comparatif des villas</span><span class="text-sm text-slate-500">Les 16 villas étudiées</span></span><span class="text-xl text-slate-300">›</span></a>
+    <div class="px-1 pt-3 text-xs font-black uppercase tracking-wider text-slate-400">Réglages</div>
+    <button onclick="${notifsOn() ? "APP.disableNotifs()" : "APP.enableNotifs()"}" class="press flex w-full items-center gap-4 rounded-3xl bg-white p-4 text-left shadow-sm"><span class="text-3xl">🔔</span><span class="flex-1"><span class="block font-black">Notifications</span><span class="text-sm text-slate-500">${notifsOn() ? "Activées · toucher pour désactiver" : "Désactivées · toucher pour activer"}</span></span><span class="rounded-full ${notifsOn() ? "bg-emerald-500" : "bg-slate-300"} px-2 py-0.5 text-xs font-bold text-white">${notifsOn() ? "ON" : "OFF"}</span></button>
+    ${item("trash", "🗑️", "Corbeille", "Restaurer un élément supprimé")}
+    <button onclick="APP.adminSheet()" class="press flex w-full items-center gap-4 rounded-3xl bg-white p-4 text-left shadow-sm"><span class="text-3xl">🔐</span><span class="flex-1"><span class="block font-black">Mode admin</span><span class="text-sm text-slate-500">${isAdminMode() ? "Actif" : "Réservé à l'organisateur"}</span></span><span class="text-xl text-slate-300">›</span></button>
     <div class="pt-2">${btn(`${myFam().emoji} Changer de famille`, "APP.switchFam()", "w-full bg-slate-200 text-slate-800")}</div>
     <button onclick="APP.installTip()" class="w-full py-3 text-sm font-bold text-orange-600">📱 Installer l'appli sur l'écran d'accueil</button>
   </div>`;
@@ -1144,6 +1153,7 @@ function editFam(id) {
       <div class="min-w-0 flex-1"><div class="font-bold">${esc(x.name)}${x.id === S.mePerson ? ` <span class="text-xs text-orange-600">⭐ toi</span>` : ""}</div><div class="text-xs text-slate-500">${x.type === "enfant" ? "Enfant" : "Adulte"}${x.birth ? ` · ${new Date(x.birth + "T12:00").toLocaleDateString("fr-CH")} · ${a} ans en août 2027` : ""}</div></div>
       <button onclick="APP.editMember('${id}','${x.id}')" class="px-2 text-slate-400">✏️</button><button onclick="APP.delMember('${id}','${x.id}')" class="px-2 text-slate-400">✕</button></div>`; }).join("") || `<p class="text-sm text-slate-400">Aucun membre pour l'instant.</p>`}</div>
     <button onclick="APP.editMember('${id}')" class="press mt-3 w-full rounded-2xl bg-orange-500 py-3 font-bold text-white">＋ Ajouter un membre</button>
+    ${isAdminMode() ? `<button onclick="APP.delFamily('${id}')" class="mt-4 w-full rounded-2xl bg-rose-50 py-3 text-sm font-bold text-rose-600">🔐 Supprimer cette famille</button>` : ""}
     ${id === S.me && m.length ? `<button onclick="APP.closeSheet();APP.pickPersonScreen()" class="mt-2 w-full py-2 text-sm font-bold text-slate-500">Ce n'est pas moi ⭐ → choisir qui je suis</button>` : ""}</div>`);
 }
 function memberForm(x, action) {
@@ -1484,7 +1494,7 @@ function newPoll() {
     <label class="block"><span class="text-sm font-bold text-slate-600">Réponses (une par ligne)</span><textarea name="opts" rows="4" required class="mt-1 w-full rounded-2xl bg-slate-100 px-4 py-3">🍕 Pizza\n🔥 Barbecue</textarea></label>
     <button class="press w-full rounded-2xl bg-slate-900 py-4 font-bold text-white">Lancer le sondage</button></form>`);
 }
-function savePoll(e) { e.preventDefault(); const f = e.target; const options = f.opts.value.split("\n").map((x) => x.trim()).filter(Boolean).slice(0, 8); if (options.length < 2) return toast("Il faut au moins 2 réponses"); closeSheet(); save("polls", { id: uid(), question: f.q.value.trim(), options, by: S.me, createdAt: Date.now() }); }
+function savePoll(e) { e.preventDefault(); const f = e.target; const options = f.opts.value.split("\n").map((x) => x.trim()).filter(Boolean).slice(0, 8); if (options.length < 2) return toast("Il faut au moins 2 réponses"); closeSheet(); const question = f.q.value.trim(); save("polls", { id: uid(), question, options, by: S.me, createdAt: Date.now() }); notify(`📊 Nouveau sondage de ${myFam().name}`, question); }
 function votePoll(pid, i) { vibrate(); const id = `${pid}__${S.me}`; const cur = S.data.pollvotes.find((v) => v.id === id); if (cur && cur.choice === i) return remove("pollvotes", id); save("pollvotes", { id, pollId: pid, fam: S.me, choice: i }, true); }
 function delPoll(pid) { remove("polls", pid); S.data.pollvotes.filter((v) => v.pollId === pid).forEach((v) => remove("pollvotes", v.id)); }
 
@@ -1515,6 +1525,163 @@ function givePoints(cid) {
 function savePoints(e, cid) { e.preventDefault(); const f = e.target; const fid = (f.querySelector("[name=fam]:checked") || {}).value; if (!fid) return; closeSheet(); save("points", { id: uid(), challengeId: cid, fam: fid, pts: Number(f.querySelector("[name=pts]:checked").value), by: S.me, at: Date.now() }); toast("Points donnés 🏆"); }
 // =====================================================================
 
+// =====================================================================
+// ---------- 1. Invitation ----------
+const inviteLink = () => `${location.origin}/?c=${encodeURIComponent(S.code)}`;
+async function shareInvite() {
+  const url = inviteLink();
+  const text = `☀️ Vacances à Mougins (7–14 août 2027) : voici notre appli pour tout organiser ! Ouvre le lien et crée ta famille 👇`;
+  try { if (navigator.share) { await navigator.share({ title: "Mougins 2027", text, url }); return; } } catch { return; }
+  try { await navigator.clipboard.writeText(`${text}\n${url}`); toast("Lien copié 📋 colle-le dans WhatsApp"); }
+  catch { sheet(`<h2 class="text-xl font-black">Lien d'invitation</h2><p class="mt-2 break-all rounded-2xl bg-slate-100 p-3 text-sm">${esc(url)}</p>`); }
+}
+const inviteCard = () => `<button onclick="APP.shareInvite()" class="press flex w-full items-center gap-4 rounded-3xl bg-gradient-to-r from-orange-500 to-rose-500 p-4 text-left text-white shadow-md"><span class="text-3xl">📨</span><span class="flex-1"><span class="block font-black">Inviter une famille</span><span class="text-sm text-white/80">Envoie le lien sur WhatsApp, sans code à taper</span></span><span class="text-xl">›</span></button>`;
+
+// ---------- 2. Coût estimé ----------
+function priceNum(p) {
+  if (!p) return null; const t = String(p);
+  if (/gratuit|free/i.test(t)) return 0;
+  const m = t.replace(",", ".").match(/(\d+(?:\.\d+)?)/); return m ? Number(m[1]) : null;
+}
+const priceCur = (p) => (/chf|fr\b/i.test(String(p || "")) ? "CHF" : "EUR");
+function costBlock(a) {
+  const n = priceNum(a.price); if (n == null) return "";
+  if (n === 0) return `<div class="mt-2 rounded-2xl bg-emerald-50 p-3 text-sm font-bold text-emerald-700">🎉 Gratuit</div>`;
+  const r = rsvpOf(a.id), cur = priceCur(a.price);
+  const mine = r.mine ? r.mine.count : famSize(myFam()) || 1;
+  return `<div class="mt-2 grid grid-cols-2 gap-2">
+    <div class="rounded-2xl bg-amber-50 p-3"><div class="text-[11px] font-bold uppercase tracking-wide text-amber-700">💶 Ta famille</div><div class="font-black">≈ ${fmtMoney(n * mine, cur)}</div><div class="text-xs text-amber-700">${mine} pers. × ${fmtMoney(n, cur)}</div></div>
+    <div class="rounded-2xl bg-amber-50 p-3"><div class="text-[11px] font-bold uppercase tracking-wide text-amber-700">👥 Tout le groupe</div><div class="font-black">${r.people ? `≈ ${fmtMoney(n * r.people, cur)}` : "—"}</div><div class="text-xs text-amber-700">${r.people ? `${r.people} inscrits` : "personne d'inscrit"}</div></div>
+  </div><p class="mt-1 text-[11px] text-slate-400">Estimation au prix adulte, à vérifier (tarifs enfants souvent plus bas).</p>`;
+}
+
+// ---------- 3. Météo partagée (accueil + planning) ----------
+let weatherP = null;
+function fetchWeather() {
+  if (S.weather) return Promise.resolve();
+  if (weatherP) return weatherP;
+  const v = settings().villa;
+  weatherP = Promise.all([
+    fetch(`https://api.open-meteo.com/v1/forecast?latitude=${v.lat}&longitude=${v.lon}&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,wind_speed_10m_max,wind_gusts_10m_max,wind_direction_10m_dominant&current=temperature_2m,wind_speed_10m,wind_direction_10m&wind_speed_unit=kmh&timezone=Europe%2FParis&forecast_days=16`).then((x) => x.json()),
+    fetch(`https://marine-api.open-meteo.com/v1/marine?latitude=43.53&longitude=7.03&hourly=sea_surface_temperature&current=sea_surface_temperature,wave_height&timezone=Europe%2FParis&forecast_days=8`).then((x) => x.json()).catch(() => null),
+  ]).then(([r, m]) => { S.weather = r; S.marine = m; }).catch(() => { weatherP = null; });
+  return weatherP;
+}
+const wIcon = (c) => c === 0 ? "☀️" : c <= 2 ? "🌤️" : c === 3 ? "☁️" : c <= 48 ? "🌫️" : c <= 67 ? "🌧️" : c <= 77 ? "🌨️" : c <= 82 ? "🌦️" : "⛈️";
+function dayWeather(d) {
+  const w = S.weather && S.weather.daily; if (!w || !w.time) return null;
+  const i = w.time.indexOf(d); if (i < 0) return null;
+  return { icon: wIcon(w.weather_code[i]), max: Math.round(w.temperature_2m_max[i]), wind: Math.round(w.wind_speed_10m_max[i]) };
+}
+
+// ---------- 4. Dépense depuis une activité ----------
+function expenseFromAct(id) {
+  const a = S.data.activities.find((x) => x.id === id); if (!a) return;
+  const r = rsvpOf(a.id), n = priceNum(a.price);
+  const split = r.list.length ? r.list.map((x) => x.familyId) : fams().map((f) => f.id);
+  closeSheet();
+  openExpense(null, { label: a.title, category: "Activité", split, mode: "personnes", currency: priceCur(a.price), amount: n && r.people ? Math.round(n * r.people * 100) / 100 : "" });
+}
+
+// ---------- 5. Notifications ----------
+const pushSupported = () => "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
+const isStandalone = () => window.matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
+const isIOS = () => /iphone|ipad|ipod/i.test(navigator.userAgent);
+function u8(b64) { const p = "=".repeat((4 - (b64.length % 4)) % 4); const s = atob((b64 + p).replace(/-/g, "+").replace(/_/g, "/")); return Uint8Array.from(s, (c) => c.charCodeAt(0)); }
+async function storeCodeForSW() { try { const c = await caches.open("cfg"); await c.put("/__code", new Response(S.code)); } catch {} }
+async function enableNotifs() {
+  if (isIOS() && !isStandalone()) { installTip(true); return; }
+  if (!pushSupported()) return toast("Ton navigateur ne gère pas les notifications");
+  const perm = await Notification.requestPermission();
+  if (perm !== "granted") return toast("Notifications refusées (réglages du téléphone)");
+  try {
+    const reg = await navigator.serviceWorker.ready;
+    const { key } = await api("GET", null, "", "/api/push/key");
+    const sub = (await reg.pushManager.getSubscription()) || (await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: u8(key) }));
+    await storeCodeForSW();
+    await api("POST", { sub: sub.toJSON(), fam: S.me, person: S.mePerson }, "", "/api/push/subscribe");
+    ls.set("vac_push", "1"); toast("🔔 Notifications activées"); renderView();
+  } catch (e) { console.warn(e); toast("Impossible d'activer les notifications"); }
+}
+async function disableNotifs() {
+  try { const reg = await navigator.serviceWorker.ready; const sub = await reg.pushManager.getSubscription(); if (sub) { await api("POST", { endpoint: sub.endpoint }, "", "/api/push/unsubscribe"); await sub.unsubscribe(); } } catch {}
+  ls.del("vac_push"); toast("Notifications désactivées"); renderView();
+}
+const notifsOn = () => ls.get("vac_push") === "1" && pushSupported() && Notification.permission === "granted";
+function notify(title, body) { api("POST", { title, body, fam: S.me }, "", "/api/push/notify").catch(() => {}); }
+const notifCard = () => notifsOn() || ls.get("vac_push_dismiss") ? "" : `<div class="flex items-center gap-3 rounded-3xl bg-sky-50 p-4 shadow-sm"><span class="text-3xl">🔔</span><span class="flex-1"><span class="block font-black">Recevoir les notifications</span><span class="text-sm text-sky-800">Nouveaux sondages, messages, programme du lendemain</span></span>
+  <span class="flex flex-col gap-1"><button onclick="APP.enableNotifs()" class="press rounded-xl bg-sky-600 px-3 py-2 text-xs font-bold text-white">Activer</button><button onclick="localStorage.setItem('vac_push_dismiss','1');APP.go('home')" class="text-[11px] font-bold text-sky-700">Plus tard</button></span></div>`;
+
+// ---------- 7. Messages ----------
+function viewMessages() {
+  const list = [...S.data.messages].sort((a, b) => a.at - b.at).slice(-150);
+  setTimeout(() => { const el = $("#msgEnd"); if (el) el.scrollIntoView(); }, 30);
+  let lastDay = "";
+  return `${back("Messages", "Les infos rapides du groupe")}
+  <div class="space-y-2 pb-36">${list.map((m) => { const mine = m.fam === S.me; const p = person(m.person); const day = new Date(m.at).toLocaleDateString("fr-CH", { weekday: "long", day: "numeric", month: "long" }); const sep = day !== lastDay ? `<div class="py-2 text-center text-[11px] font-bold capitalize text-slate-400">${day}</div>` : ""; lastDay = day; return `${sep}<div class="flex ${mine ? "justify-end" : ""}"><div class="max-w-[80%] rounded-2xl px-3 py-2 shadow-sm ${mine ? "rounded-br-md bg-orange-500 text-white" : "rounded-bl-md bg-white"}">
+    ${mine ? "" : `<div class="text-[11px] font-bold" style="color:${fam(m.fam).color}">${fam(m.fam).emoji} ${esc(p ? p.name : fam(m.fam).name)}</div>`}
+    <div class="whitespace-pre-line text-[15px]">${m.important ? "📢 " : ""}${esc(m.text)}</div>
+    <div class="mt-0.5 flex items-center justify-end gap-2 text-[10px] ${mine ? "text-white/70" : "text-slate-400"}">${new Date(m.at).toLocaleTimeString("fr-CH", { hour: "2-digit", minute: "2-digit" })}${mine ? `<button onclick="APP.delMsg('${m.id}')">✕</button>` : ""}</div></div></div>`; }).join("") || card(`<p class="py-4 text-center text-slate-500">Pas encore de message. Lance la discussion 👋</p>`)}<div id="msgEnd"></div></div>
+  <form onsubmit="APP.sendMsg(event)" class="fixed inset-x-0 bottom-[68px] z-30 border-t border-slate-200 bg-white/95 px-3 py-2 backdrop-blur safe-b">
+    <div class="mx-auto flex max-w-xl items-end gap-2"><label class="flex shrink-0 cursor-pointer flex-col items-center text-[10px] font-bold text-slate-500"><input type="checkbox" name="imp" class="peer hidden"><span class="grid h-11 w-11 place-items-center rounded-full bg-slate-100 text-lg peer-checked:bg-amber-300">📢</span>notifier</label>
+    <textarea name="t" rows="1" placeholder="Écris un message…" oninput="this.style.height='auto';this.style.height=Math.min(this.scrollHeight,120)+'px'" class="min-w-0 flex-1 resize-none rounded-2xl bg-slate-100 px-4 py-3 outline-none"></textarea>
+    <button class="press grid h-11 w-11 shrink-0 place-items-center rounded-full bg-orange-500 text-lg text-white">➤</button></div></form>`;
+}
+function sendMsg(e) {
+  e.preventDefault(); const f = e.target; const text = f.t.value.trim(); if (!text) return;
+  const important = f.imp.checked;
+  save("messages", { id: uid(), text, fam: S.me, person: S.mePerson && S.mePerson !== "skip" ? S.mePerson : "", at: Date.now(), important }, true);
+  if (important) { const p = person(S.mePerson); notify(`📢 ${p ? p.name : myFam().name}`, text); }
+  setTimeout(() => { const t = document.querySelector("textarea[name=t]"); if (t) t.focus(); }, 30);
+}
+function delMsg(id) { if (confirm("Supprimer ce message ?")) remove("messages", id); }
+function lastMsgCard() {
+  const m = [...S.data.messages].sort((a, b) => b.at - a.at)[0];
+  if (!m || Date.now() - m.at > 3 * 86400000) return "";
+  const p = person(m.person);
+  return `<button onclick="APP.go('more','msgs')" class="press flex w-full items-center gap-3 rounded-3xl bg-white p-4 text-left shadow-sm"><span class="text-3xl">💬</span><span class="min-w-0 flex-1"><span class="block text-xs font-bold" style="color:${fam(m.fam).color}">${fam(m.fam).emoji} ${esc(p ? p.name : fam(m.fam).name)}</span><span class="block truncate font-semibold">${m.important ? "📢 " : ""}${esc(m.text)}</span></span><span class="text-slate-300">›</span></button>`;
+}
+
+// ---------- 8. Corbeille & admin ----------
+const isAdminMode = () => !!ls.get("vac_admin");
+async function viewTrashLoad() {
+  try { S.trash = await api("GET", null, "", "/api/trash"); } catch { S.trash = []; }
+  if (S.tab === "more" && S.sub === "trash") renderView();
+}
+const COL_LABEL = { activities: "🎯 Activité", expenses: "💶 Dépense", shopping: "🛒 Course", comments: "💬 Commentaire", messages: "💬 Message", polls: "📊 Sondage", photos: "📸 Photo", meals: "🍝 Repas", payments: "💳 Paiement", families: "👨‍👩‍👧‍👦 Famille", challenges: "🏆 Défi", points: "🏆 Points", trips: "🚗 Trajet", chores: "🧹 Tâche" };
+function trashTitle(t) { const x = t.item || {}; return x.title || x.label || x.text || x.question || x.name || x.menu || (x.amount ? fmtMoney(Number(x.amount), x.currency || "CHF") : "") || "élément"; }
+function viewTrash() {
+  if (!S.trash) { viewTrashLoad(); return `${back("Corbeille", "")}<p class="py-8 text-center text-slate-400">Chargement…</p>`; }
+  return `${back("Corbeille", "Restaure ce qui a été supprimé par erreur")}
+  <div class="space-y-2">${S.trash.map((t) => `<div class="flex items-center gap-3 rounded-2xl bg-white p-3 shadow-sm"><div class="min-w-0 flex-1"><div class="text-[11px] font-bold text-slate-400">${COL_LABEL[t.col] || t.col} · ${new Date(t.deleted).toLocaleString("fr-CH", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}${t.by ? ` · ${fam(t.by).emoji}` : ""}</div><div class="truncate font-bold">${esc(trashTitle(t))}</div></div>
+    <button onclick="APP.restore('${t.col}','${t.id}')" class="press shrink-0 rounded-xl bg-emerald-500 px-3 py-2 text-xs font-bold text-white">↩︎ Restaurer</button></div>`).join("") || card(`<p class="py-4 text-center text-slate-500">La corbeille est vide ✨</p>`)}</div>`;
+}
+async function restore(col, id) {
+  try { await api("POST", { col, id }, "", "/api/trash"); S.trash = S.trash.filter((t) => !(t.col === col && t.id === id)); toast("Restauré ↩︎"); await load(true); renderView(); } catch { toast("⚠️ Impossible de restaurer"); }
+}
+function adminSheet() {
+  if (isAdminMode()) {
+    sheet(`<h2 class="text-xl font-black">🔐 Mode admin actif</h2><p class="mt-2 text-sm text-slate-500">Tu peux modifier le prix de la villa, supprimer une famille ou un paiement.</p>
+      <button onclick="localStorage.removeItem('vac_admin');APP.closeSheet();APP.go('more')" class="press mt-4 w-full rounded-2xl bg-slate-200 py-3 font-bold">Quitter le mode admin</button>`);
+    return;
+  }
+  sheet(`<h2 class="text-xl font-black">🔐 Mode admin</h2><p class="mt-1 text-sm text-slate-500">Réservé à l'organisateur : prix de la villa, suppression d'une famille ou d'un paiement.</p>
+    <form onsubmit="APP.adminLogin(event)" class="mt-4 space-y-3"><input name="pin" inputmode="numeric" autocomplete="off" placeholder="Code admin" class="w-full rounded-2xl bg-slate-100 px-4 py-4 text-center text-2xl font-black tracking-widest">
+    <button class="press w-full rounded-2xl bg-slate-900 py-4 font-bold text-white">Valider</button></form>`);
+}
+async function adminLogin(e) {
+  e.preventDefault(); const pin = e.target.pin.value.trim();
+  ls.set("vac_admin", pin);
+  try { const r = await api("GET", null, "", "/api/admin/check"); if (r.admin) { closeSheet(); toast("🔐 Mode admin activé"); renderView(); return; } } catch {}
+  ls.del("vac_admin"); toast("Code admin incorrect");
+}
+async function delFamily(id) {
+  if (!isAdminMode()) return toast("🔐 Réservé à l'admin");
+  if (!confirm(`Supprimer ${fam(id).name} ? (restaurable depuis la corbeille)`)) return;
+  closeSheet(); await remove("families", id);
+}
+// =====================================================================
+
 // ---------- Feuille (bottom sheet) ----------
 function sheet(html) {
   $("#modal").innerHTML = `<div class="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/50" onclick="if(event.target===this)APP.closeSheet()">
@@ -1529,24 +1696,28 @@ function closeSheet() { $("#modal").innerHTML = ""; document.body.style.overflow
 // ---------- Navigation ----------
 function go(tab, sub) {
   vibrate();
+  if (sub === "trash") S.trash = null;
   
   S.tab = tab; S.sub = sub || null;
   renderView(); window.scrollTo({ top: 0 });
 }
 function switchFam() { S.me = ""; S.mePerson = ""; ls.del("vac_family"); ls.del("vac_person"); render(); }
 function pick(id) { S.me = id; ls.set("vac_family", id); S.tab = "home"; if (!(fam(id).members || []).some((m) => m.id === S.mePerson)) { S.mePerson = ""; ls.del("vac_person"); } render(); }
-function installTip() {
+function installTip(forNotif) {
   const ios = /iphone|ipad/i.test(navigator.userAgent);
   sheet(`<h2 class="text-xl font-black">📱 Installer l'appli</h2><ol class="mt-4 list-decimal space-y-3 pl-5 text-[15px]">
     ${ios ? `<li>Ouvre ce site dans <b>Safari</b></li><li>Touche le bouton <b>Partager</b> (carré avec flèche)</li><li>Choisis <b>« Sur l'écran d'accueil »</b></li>` : `<li>Ouvre ce site dans <b>Chrome</b></li><li>Touche le menu <b>⋮</b> en haut à droite</li><li>Choisis <b>« Ajouter à l'écran d'accueil »</b></li>`}</ol>
-    <p class="mt-4 text-sm text-slate-500">L'icône s'ouvre ensuite comme une vraie appli, en plein écran.</p>`);
+    <p class="mt-4 text-sm text-slate-500">L'icône s'ouvre ensuite comme une vraie appli, en plein écran.${forNotif ? " <b>Sur iPhone, les notifications ne marchent qu'une fois l'appli installée ainsi</b> : ouvre-la depuis l'écran d'accueil puis réactive les notifications dans Plus." : ""}</p>`);
 }
 
 // ---------- Démarrage ----------
-window.APP = { autoChores, takeChore, startOnboarding, onbNext, onbAdd, onbDel, onbMe, onbBack, onbCancel, onbFinish, onbDone, pickPersonScreen, pickPerson, shopType, shopSubmit, addShopItem, lpStart, lpEnd, tileTap, editShop, saveShopSpec, pickDur, editMeal, saveMeal, autoMeals, choreDay: (d) => { S.choreDay = d; renderView(); }, toggleChore, swapChore, setChore, editTrip, saveTrip, addPayment, savePayment, editVillaPrice, saveVillaPrice, newPoll, savePoll, votePoll, delPoll, newDefi, addDefi, givePoints, savePoints, planMode: (m) => { S.planMode = m; renderView(); }, actTab: (t) => { S.tab = "acts"; S.actTab = t; renderView(); window.scrollTo({ top: 0 }); }, deckVote, deckSkip, unskip, openIdea, showDetails, pickCat, pasteLink, go, login, pick, switchFam, filter: (f) => { S.actFilter = f; renderView(); }, vote, openPropose, fetchPreview, calcRoute, submitAct, proposeIdea,
+window.APP = { shareInvite, expenseFromAct, enableNotifs, disableNotifs, sendMsg, delMsg, restore, adminSheet, adminLogin, delFamily, autoChores, takeChore, startOnboarding, onbNext, onbAdd, onbDel, onbMe, onbBack, onbCancel, onbFinish, onbDone, pickPersonScreen, pickPerson, shopType, shopSubmit, addShopItem, lpStart, lpEnd, tileTap, editShop, saveShopSpec, pickDur, editMeal, saveMeal, autoMeals, choreDay: (d) => { S.choreDay = d; renderView(); }, toggleChore, swapChore, setChore, editTrip, saveTrip, addPayment, savePayment, editVillaPrice, saveVillaPrice, newPoll, savePoll, votePoll, delPoll, newDefi, addDefi, givePoints, savePoints, planMode: (m) => { S.planMode = m; renderView(); }, actTab: (t) => { S.tab = "acts"; S.actTab = t; renderView(); window.scrollTo({ top: 0 }); }, deckVote, deckSkip, unskip, openIdea, showDetails, pickCat, pasteLink, go, login, pick, switchFam, filter: (f) => { S.actFilter = f; renderView(); }, vote, openPropose, fetchPreview, calcRoute, submitAct, proposeIdea,
   openAct, editAct, delAct, rsvp, addCom, delCom, openSchedule, submitSchedule, unschedule, pickForSlot, exportIcs, openExpense, submitExpense,
   toggleShop, clearShop, editVilla, saveVilla, editFam, saveFam, editMember, saveMember, delMember, uploadPhotos, viewPhoto, closeViewer, setCover, delPhoto, viewUrl, fetchListingPhotos, closeSheet, remove, installTip };
 
+// Lien d'invitation : ?c=code
+(() => { try { const q = new URLSearchParams(location.search); const c = q.get("c"); if (c) { const code = c.replace(/\s+/g, "").toLowerCase(); if (code !== S.code) { S.code = code; ls.set("vac_code", code); } history.replaceState(null, "", location.pathname); } } catch {} })();
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").then(() => { if (S.code) storeCodeForSW(); }).catch(() => {});
 render();
 setInterval(() => { if (document.visibilityState === "visible") load(); }, 15000);
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") load(); });

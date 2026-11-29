@@ -1,7 +1,8 @@
 // Worker Cloudflare : API des familles (D1) + lecture de liens. Le reste = fichiers de /public.
 import { handlePreview } from "./preview.js";
+import { handlePush, scheduled, broadcast } from "./push.js";
 
-const COLS = ["families", "activities", "votes", "rsvp", "comments", "expenses", "shopping", "settings", "photos", "meals", "chores", "trips", "payments", "polls", "pollvotes", "points", "challenges"];
+const COLS = ["families", "activities", "votes", "rsvp", "comments", "expenses", "shopping", "settings", "photos", "meals", "chores", "trips", "payments", "polls", "pollvotes", "points", "challenges", "messages"];
 const ID_RE = /^[A-Za-z0-9_-]{1,100}$/;
 
 const json = (data, status = 200) =>
@@ -19,6 +20,13 @@ async function authed(req, env) {
   const given = (req.headers.get("x-group-code") || new URL(req.url).searchParams.get("c") || "").replace(/\s+/g, "").toLowerCase();
   return !!codeCache.v && given === codeCache.v;
 }
+
+async function isAdmin(req, env) {
+  const row = await env.DB.prepare("SELECT v FROM config WHERE k = 'admin_code'").first();
+  const given = (req.headers.get("x-admin-code") || "").trim();
+  return !!row && !!given && given === String(row.v);
+}
+const ADMIN_ONLY_DELETE = ["families", "payments"];
 
 async function handleData(req, env) {
   const url = new URL(req.url);
@@ -40,6 +48,12 @@ async function handleData(req, env) {
     try { body = await req.json(); } catch { return json({ error: "JSON invalide" }, 400); }
     const { col, item } = body || {};
     if (!COLS.includes(col) || !item || !ID_RE.test(String(item.id || ""))) return json({ error: "Requête invalide" }, 400);
+    if (col === "settings") {
+      const cur = await env.DB.prepare("SELECT data FROM items WHERE col = 'settings' AND id = ?1").bind(item.id).first();
+      const old = cur ? JSON.parse(cur.data) : {};
+      const changed = ["villaPrice", "villaCur", "villaSplit"].some((k) => (old[k] ?? null) !== (item[k] ?? null));
+      if (changed && !(await isAdmin(req, env))) return json({ error: "Réservé à l'admin" }, 403);
+    }
     item.updatedAt = Date.now();
     const raw = JSON.stringify(item);
     if (raw.length > 60000) return json({ error: "Élément trop grand" }, 413);
@@ -53,8 +67,29 @@ async function handleData(req, env) {
     const col = url.searchParams.get("col");
     const id = url.searchParams.get("id");
     if (!COLS.includes(col) || !ID_RE.test(String(id || ""))) return json({ error: "Requête invalide" }, 400);
+    if (ADMIN_ONLY_DELETE.includes(col) && !(await isAdmin(req, env))) return json({ error: "Réservé à l'admin" }, 403);
     await env.DB.batch([
+      env.DB.prepare("INSERT OR REPLACE INTO trash (col, id, data, deleted, by) SELECT col, id, data, ?3, ?4 FROM items WHERE col = ?1 AND id = ?2").bind(col, id, Date.now(), url.searchParams.get("by") || null),
       env.DB.prepare("DELETE FROM items WHERE col = ?1 AND id = ?2").bind(col, id),
+      env.DB.prepare("UPDATE meta SET v = v + 1 WHERE k = 'version'"),
+    ]);
+    return json({ ok: true });
+  }
+  return json({ error: "Méthode non gérée" }, 405);
+}
+
+async function handleTrash(req, env) {
+  const url = new URL(req.url);
+  if (req.method === "GET") {
+    const { results } = await env.DB.prepare("SELECT col, id, data, deleted, by FROM trash WHERE col NOT IN ('votes','rsvp','pollvotes') ORDER BY deleted DESC LIMIT 80").all();
+    return json(results.map((r) => ({ col: r.col, id: r.id, deleted: r.deleted, by: r.by, item: JSON.parse(r.data) })));
+  }
+  if (req.method === "POST") {
+    const { col, id } = await req.json();
+    if (!COLS.includes(col) || !ID_RE.test(String(id || ""))) return json({ error: "Requête invalide" }, 400);
+    await env.DB.batch([
+      env.DB.prepare("INSERT OR REPLACE INTO items (col, id, data, updated) SELECT col, id, data, ?3 FROM trash WHERE col = ?1 AND id = ?2").bind(col, id, Date.now()),
+      env.DB.prepare("DELETE FROM trash WHERE col = ?1 AND id = ?2").bind(col, id),
       env.DB.prepare("UPDATE meta SET v = v + 1 WHERE k = 'version'"),
     ]);
     return json({ ok: true });
@@ -94,7 +129,7 @@ async function handlePhoto(req, env) {
     const id = url.searchParams.get("id");
     if (!ID_RE.test(String(id || ""))) return json({ error: "Requête invalide" }, 400);
     await env.DB.batch([
-      env.DB.prepare("DELETE FROM photos WHERE id = ?1").bind(id),
+      env.DB.prepare("INSERT OR REPLACE INTO trash (col, id, data, deleted, by) SELECT col, id, data, ?2, NULL FROM items WHERE col = 'photos' AND id = ?1").bind(id, Date.now()),
       env.DB.prepare("DELETE FROM items WHERE col = 'photos' AND id = ?1").bind(id),
       env.DB.prepare("UPDATE meta SET v = v + 1 WHERE k = 'version'"),
     ]);
@@ -104,13 +139,16 @@ async function handlePhoto(req, env) {
 }
 
 export default {
-  async fetch(req, env) {
+  async fetch(req, env, ctx) {
     const { pathname } = new URL(req.url);
     if (pathname.startsWith("/api/")) {
       try {
         if (!(await authed(req, env))) return json({ error: "Code de groupe incorrect" }, 401);
         if (pathname === "/api/data") return await handleData(req, env);
         if (pathname === "/api/photo") return await handlePhoto(req, env);
+        if (pathname === "/api/trash") return await handleTrash(req, env);
+        if (pathname === "/api/admin/check") return json({ admin: await isAdmin(req, env) });
+        if (pathname.startsWith("/api/push/")) return await handlePush(req, env, json, ctx);
         if (pathname === "/api/preview") return await handlePreview(req, json);
         return json({ error: "Introuvable" }, 404);
       } catch (e) {
@@ -119,5 +157,8 @@ export default {
       }
     }
     return env.ASSETS.fetch(req);
+  },
+  async scheduled(event, env, ctx) {
+    ctx.waitUntil(scheduled(env));
   },
 };
