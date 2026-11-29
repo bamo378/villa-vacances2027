@@ -1,0 +1,14 @@
+{
+  "name": "villa-vacances2027",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@netlify/blobs": "^8.1.0"
+  },
+  "devDependencies": {
+    "tailwindcss": "^3.4.19"
+  },
+  "scripts": {
+    "build:css": "tailwindcss -c tailwind.config.cjs -i src/styles.css -o public/styles.css --minify"
+  }
+}

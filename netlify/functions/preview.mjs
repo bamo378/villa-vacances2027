@@ -1,0 +1,191 @@
+// Lit un lien (titre, photo, description, prix, lieu) et calcule le trajet depuis la villa.
+const UA =
+  "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1";
+
+const json = (data, status = 200) =>
+  new Response(JSON.stringify(data), {
+    status,
+    headers: { "content-type": "application/json", "cache-control": "no-store" },
+  });
+
+function authed(req) {
+  const expected = (process.env.GROUP_CODE || "mougins2027").toLowerCase().trim();
+  const given = (req.headers.get("x-group-code") || "").toLowerCase().trim();
+  return given && given === expected;
+}
+
+async function fetchWithTimeout(url, opts = {}, ms = 8000) {
+  const ctrl = new AbortController();
+  const t = setTimeout(() => ctrl.abort(), ms);
+  try {
+    return await fetch(url, { ...opts, signal: ctrl.signal });
+  } finally {
+    clearTimeout(t);
+  }
+}
+
+function decode(s) {
+  if (!s) return s;
+  return s
+    .replace(/&amp;/g, "&")
+    .replace(/&quot;/g, '"')
+    .replace(/&#0?39;|&apos;/g, "'")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&nbsp;/g, " ")
+    .replace(/&#(\d+);/g, (_, n) => String.fromCharCode(Number(n)))
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function meta(html, names) {
+  for (const n of names) {
+    const re1 = new RegExp(`<meta[^>]+(?:property|name|itemprop)=["']${n}["'][^>]*content=["']([^"']*)["']`, "i");
+    const re2 = new RegExp(`<meta[^>]+content=["']([^"']*)["'][^>]*(?:property|name|itemprop)=["']${n}["']`, "i");
+    const m = html.match(re1) || html.match(re2);
+    if (m && m[1]) return decode(m[1]);
+  }
+  return null;
+}
+
+function walk(node, fn) {
+  if (!node || typeof node !== "object") return;
+  fn(node);
+  for (const v of Object.values(node)) {
+    if (Array.isArray(v)) v.forEach((x) => walk(x, fn));
+    else if (typeof v === "object") walk(v, fn);
+  }
+}
+
+function parseJsonLd(html) {
+  const out = {};
+  const blocks = [...html.matchAll(/<script[^>]+application\/ld\+json[^>]*>([\s\S]*?)<\/script>/gi)];
+  for (const b of blocks) {
+    let data;
+    try {
+      data = JSON.parse(b[1].trim());
+    } catch {
+      continue;
+    }
+    walk(data, (n) => {
+      if (!out.lat && n.geo && n.geo.latitude && n.geo.longitude) {
+        out.lat = Number(n.geo.latitude);
+        out.lon = Number(n.geo.longitude);
+      }
+      if (!out.lat && n.latitude && n.longitude && !isNaN(Number(n.latitude))) {
+        out.lat = Number(n.latitude);
+        out.lon = Number(n.longitude);
+      }
+      if (!out.address && n.address) {
+        const a = n.address;
+        if (typeof a === "string") out.address = a;
+        else out.address = [a.streetAddress, a.postalCode, a.addressLocality].filter(Boolean).join(", ");
+      }
+      if (!out.price && n.offers) {
+        const o = Array.isArray(n.offers) ? n.offers[0] : n.offers;
+        const p = o && (o.price || o.lowPrice);
+        if (p) {
+          out.price = String(p);
+          out.currency = o.priceCurrency || "";
+        }
+      }
+      if (!out.name && n.name && typeof n.name === "string" && n["@type"] && n["@type"] !== "WebSite" && n["@type"] !== "Organization")
+        out.name = n.name;
+      if (!out.image && n.image) {
+        const im = Array.isArray(n.image) ? n.image[0] : n.image;
+        out.image = typeof im === "string" ? im : im && im.url;
+      }
+    });
+  }
+  return out;
+}
+
+async function geocode(q) {
+  if (!q) return null;
+  const u =
+    "https://nominatim.openstreetmap.org/search?format=json&limit=1&countrycodes=fr,mc,it&accept-language=fr" +
+    "&viewbox=6.2,44.3,7.8,43.3&q=" + encodeURIComponent(q);
+  try {
+    const r = await fetchWithTimeout(u, { headers: { "User-Agent": "vacances-mougins-2027/1.0 (site familial)" } }, 6000);
+    const d = await r.json();
+    if (d && d[0]) return { lat: Number(d[0].lat), lon: Number(d[0].lon), place: d[0].display_name.split(",").slice(0, 3).join(",") };
+  } catch {}
+  return null;
+}
+
+async function route(vlat, vlon, lat, lon) {
+  try {
+    const u = `https://router.project-osrm.org/route/v1/driving/${vlon},${vlat};${lon},${lat}?overview=false`;
+    const r = await fetchWithTimeout(u, {}, 6000);
+    const d = await r.json();
+    if (d.routes && d.routes[0]) {
+      return { driveMin: Math.round(d.routes[0].duration / 60), driveKm: Math.round(d.routes[0].distance / 100) / 10 };
+    }
+  } catch {}
+  return {};
+}
+
+export default async (req) => {
+  if (!authed(req)) return json({ error: "Code de groupe incorrect" }, 401);
+  const p = new URL(req.url).searchParams;
+  const link = p.get("url");
+  const q = p.get("q");
+  const vlat = Number(p.get("vlat") || 43.597);
+  const vlon = Number(p.get("vlon") || 7.011);
+  let lat = p.get("lat") ? Number(p.get("lat")) : null;
+  let lon = p.get("lon") ? Number(p.get("lon")) : null;
+  const res = {};
+
+  if (link) {
+    let target;
+    try {
+      target = new URL(link);
+      if (!/^https?:$/.test(target.protocol)) throw new Error();
+    } catch {
+      return json({ error: "Lien invalide" }, 400);
+    }
+    res.site = target.hostname.replace(/^www\./, "");
+    try {
+      const r = await fetchWithTimeout(target.href, {
+        headers: { "User-Agent": UA, "Accept-Language": "fr-FR,fr;q=0.9", Accept: "text/html" },
+        redirect: "follow",
+      });
+      let html = await r.text();
+      if (html.length > 2_000_000) html = html.slice(0, 2_000_000);
+      const ld = parseJsonLd(html);
+      const titleTag = (html.match(/<title[^>]*>([\s\S]*?)<\/title>/i) || [])[1];
+      res.title = meta(html, ["og:title", "twitter:title"]) || ld.name || decode(titleTag) || null;
+      res.description = meta(html, ["og:description", "twitter:description", "description"]);
+      res.image = meta(html, ["og:image", "og:image:url", "twitter:image", "twitter:image:src"]) || ld.image || null;
+      if (res.image) {
+        try { res.image = new URL(res.image, target.href).href; } catch {}
+      }
+      res.siteName = meta(html, ["og:site_name"]) || null;
+      res.price = meta(html, ["product:price:amount", "og:price:amount"]) || ld.price || null;
+      res.currency = meta(html, ["product:price:currency", "og:price:currency"]) || ld.currency || null;
+      const mlat = meta(html, ["place:location:latitude", "og:latitude", "latitude"]);
+      const mlon = meta(html, ["place:location:longitude", "og:longitude", "longitude"]);
+      if (lat == null && mlat && mlon) { lat = Number(mlat); lon = Number(mlon); }
+      if (lat == null && ld.lat) { lat = ld.lat; lon = ld.lon; }
+      res.place = ld.address || meta(html, ["og:locality", "og:street-address"]) || null;
+      if (res.description && res.description.length > 400) res.description = res.description.slice(0, 397) + "…";
+    } catch {
+      res.fetchFailed = true;
+    }
+  }
+
+  if ((lat == null || isNaN(lat)) && (q || res.place)) {
+    const g = await geocode(q || res.place);
+    if (g) { lat = g.lat; lon = g.lon; if (!res.place) res.place = g.place; }
+  }
+  if (q && !res.place) res.place = q;
+
+  if (lat != null && !isNaN(lat)) {
+    res.lat = lat;
+    res.lon = lon;
+    Object.assign(res, await route(vlat, vlon, lat, lon));
+  }
+  return json(res);
+};
+
+export const config = { path: "/api/preview" };

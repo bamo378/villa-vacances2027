@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+  <meta name="theme-color" content="#0f172a" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Mougins 2027" />
+  <title>Mougins 2027 · Vacances en famille</title>
+  <link rel="manifest" href="/manifest.webmanifest" />
+  <link rel="icon" href="/icon.svg" type="image/svg+xml" />
+  <link rel="apple-touch-icon" href="/icon-192.png" />
+  <link rel="stylesheet" href="/styles.css" />
+  <style>
+    html, body { -webkit-tap-highlight-color: transparent; overscroll-behavior-y: contain; }
+    body { font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, sans-serif; }
+    input, select, textarea { font-size: 16px !important; } /* évite le zoom iOS */
+    .safe-b { padding-bottom: calc(env(safe-area-inset-bottom) + 0.5rem); }
+    .safe-t { padding-top: env(safe-area-inset-top); }
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { scrollbar-width: none; }
+    .sheet-enter { animation: up .22s ease-out; }
+    @keyframes up { from { transform: translateY(40px); opacity: .4 } to { transform: none; opacity: 1 } }
+    .press:active { transform: scale(.97); }
+    .line-clamp-3 { display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; overflow:hidden; }
+  </style>
+</head>
+<body class="bg-slate-100 text-slate-900 min-h-screen">
+  <div id="app"></div>
+  <div id="modal"></div>
+  <div id="toast" class="pointer-events-none fixed inset-x-0 bottom-24 z-[60] flex justify-center px-4"></div>
+  <script src="/ideas.js"></script>
+  <script src="/app.js"></script>
+</body>
+</html>

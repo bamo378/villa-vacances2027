@@ -1,0 +1,834 @@
+/* Mougins 2027 — app des familles */
+(() => {
+"use strict";
+
+// ---------- Constantes ----------
+const DAYS = ["2027-08-07","2027-08-08","2027-08-09","2027-08-10","2027-08-11","2027-08-12","2027-08-13","2027-08-14"];
+const PARTS = [
+  { id: "matin", label: "Matin", icon: "🌅", start: "09:00", end: "12:30" },
+  { id: "aprem", label: "Après-midi", icon: "☀️", start: "14:00", end: "18:30" },
+  { id: "soir", label: "Soir", icon: "🌙", start: "19:30", end: "23:00" },
+];
+const CATS = { Plage: "🏖️", Aquatique: "💦", Excursion: "⛵", Culture: "🏛️", Nature: "🌳", Sport: "🚴", Gourmand: "🍽️", Soirée: "🎉", Autre: "✨" };
+const EXP_CATS = { Courses: "🛒", Restaurant: "🍽️", Activité: "🎟️", Essence: "⛽", Villa: "🏡", Autre: "💳" };
+const EMOJIS = ["🐬","🦩","🐢","🦊","🐝","🦁","🐙","🌵","🍉","🌻","🚀","⚓"];
+const COLORS = ["#f97316","#0ea5e9","#10b981","#a855f7","#ef4444","#eab308","#14b8a6","#ec4899"];
+const DEFAULT_VILLA = { lat: 43.597, lon: 7.011, address: "Près du Golf Country Club Cannes-Mougins (adresse exacte à compléter)" };
+const START = new Date("2027-08-07T17:30:00+02:00");
+const END = new Date("2027-08-14T10:00:00+02:00");
+
+// ---------- Stockage local ----------
+const ls = {
+  get(k) { try { return localStorage.getItem(k); } catch { return null; } },
+  set(k, v) { try { localStorage.setItem(k, v); } catch {} },
+  del(k) { try { localStorage.removeItem(k); } catch {} },
+};
+
+// ---------- État ----------
+const S = {
+  code: ls.get("vac_code") || "",
+  me: ls.get("vac_family") || "",
+  tab: "home",
+  sub: null,
+  data: null,
+  actFilter: "all",
+  weather: null,
+  lastJSON: "",
+};
+
+// ---------- Utilitaires ----------
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+const fmtMoney = (n, cur = "EUR") => (cur === "CHF" ? "CHF " : "") + (Math.round(n * 100) / 100).toLocaleString("fr-CH", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + (cur === "EUR" ? " €" : "");
+const dayLabel = (d, long) => new Date(d + "T12:00:00").toLocaleDateString("fr-CH", long ? { weekday: "long", day: "numeric", month: "long" } : { weekday: "short", day: "numeric" });
+const mapsUrl = (q) => "https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent(q);
+const dirUrl = (lat, lon) => `https://www.google.com/maps/dir/?api=1&destination=${lat},${lon}`;
+const vibrate = () => { try { navigator.vibrate && navigator.vibrate(12); } catch {} };
+
+function toast(msg) {
+  const t = $("#toast");
+  t.innerHTML = `<div class="rounded-2xl bg-slate-900/95 px-4 py-3 text-sm font-semibold text-white shadow-2xl sheet-enter">${esc(msg)}</div>`;
+  clearTimeout(toast._t);
+  toast._t = setTimeout(() => (t.innerHTML = ""), 2200);
+}
+
+// ---------- API ----------
+async function api(method, body, qs = "", path = "/api/data") {
+  const r = await fetch(path + qs, {
+    method,
+    headers: { "content-type": "application/json", "x-group-code": S.code },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  if (r.status === 401) { S.code = ""; ls.del("vac_code"); render(); throw new Error("code"); }
+  if (!r.ok) throw new Error("http " + r.status);
+  return r.json();
+}
+
+async function load(force) {
+  if (!S.code) return;
+  try {
+    const d = await api("GET");
+    const j = JSON.stringify(d);
+    if (!force && j === S.lastJSON) return;
+    S.lastJSON = j;
+    S.data = d;
+    const active = document.activeElement;
+    const typing = active && /INPUT|TEXTAREA|SELECT/.test(active.tagName) && !$("#modal").contains(active);
+    if (!typing) renderView();
+  } catch (e) {
+    if (e.message !== "code") console.warn(e);
+  }
+}
+
+async function save(col, item, silent) {
+  item.id = item.id || uid();
+  const list = S.data[col];
+  const i = list.findIndex((x) => x.id === item.id);
+  if (i >= 0) list[i] = item; else list.push(item);
+  renderView();
+  try { await api("PUT", { col, item }); if (!silent) toast("Enregistré ✓"); }
+  catch { toast("⚠️ Pas de réseau, réessaie"); }
+  return item;
+}
+
+async function remove(col, id) {
+  S.data[col] = S.data[col].filter((x) => x.id !== id);
+  renderView();
+  try { await api("DELETE", null, `?col=${col}&id=${encodeURIComponent(id)}`); } catch { toast("⚠️ Pas de réseau"); }
+}
+
+// ---------- Données dérivées ----------
+function settings() {
+  const s = (S.data?.settings || []).find((x) => x.id === "main") || {};
+  const families = s.families && s.families.length ? s.families
+    : [1,2,3,4,5,6].map((n) => ({ id: "f" + n, name: "Famille " + n, emoji: EMOJIS[n - 1], color: COLORS[n - 1], adults: 0, kids: 0, members: [] }));
+  return { id: "main", families, villa: { ...DEFAULT_VILLA, ...(s.villa || {}) } };
+}
+const fams = () => settings().families;
+const fam = (id) => fams().find((f) => f.id === id) || { id, name: "?", emoji: "❔", color: "#94a3b8", adults: 0, kids: 0 };
+const ageAt = (birth, at = "2027-08-07") => { if (!birth) return null; const b = new Date(birth + "T12:00"), d = new Date(at + "T12:00"); let a = d.getFullYear() - b.getFullYear(); if (d.getMonth() < b.getMonth() || (d.getMonth() === b.getMonth() && d.getDate() < b.getDate())) a--; return a; };
+const famCounts = (f) => { const m = f.members || []; if (m.length) { const k = m.filter((x) => x.type === "enfant").length; return { adults: m.length - k, kids: k }; } return { adults: Number(f.adults) || 0, kids: Number(f.kids) || 0 }; };
+const famSize = (f) => { const c = famCounts(f); return c.adults + c.kids; };
+const plural = (n, w) => `${n} ${w}${n > 1 ? "s" : ""}`;
+function birthdaysInHoliday() {
+  const out = [];
+  fams().forEach((f) => (f.members || []).forEach((m) => { if (!m.birth) return; const md = m.birth.slice(5); const day = DAYS.find((d) => d.slice(5) === md); if (day) out.push({ m, f, day, age: ageAt(m.birth, day) }); }));
+  return out;
+}
+const myFam = () => fam(S.me);
+const famChip = (id, small) => { const f = fam(id); return `<span class="inline-flex items-center gap-1 rounded-full px-2 py-0.5 ${small ? "text-[11px]" : "text-xs"} font-bold" style="background:${f.color}22;color:${f.color}">${f.emoji} ${esc(f.name)}</span>`; };
+
+function votesOf(aid) {
+  const v = S.data.votes.filter((x) => x.activityId === aid);
+  return { up: v.filter((x) => x.value > 0).length, down: v.filter((x) => x.value < 0).length, mine: (v.find((x) => x.familyId === S.me) || {}).value || 0, list: v };
+}
+function rsvpOf(aid) {
+  const r = S.data.rsvp.filter((x) => x.activityId === aid && x.count > 0);
+  return { fams: r.length, people: r.reduce((a, x) => a + Number(x.count || 0), 0), mine: r.find((x) => x.familyId === S.me), list: r };
+}
+const score = (a) => { const v = votesOf(a.id); return v.up - v.down; };
+const sortedActs = () => [...S.data.activities].sort((a, b) => score(b) - score(a) || (b.createdAt || 0) - (a.createdAt || 0));
+
+// ---------- Rendu principal ----------
+function render() {
+  const app = $("#app");
+  if (!S.code) return renderLogin(app);
+  if (!S.data) { app.innerHTML = `<div class="grid min-h-screen place-items-center text-slate-400"><div class="text-center"><div class="text-5xl animate-bounce">🏖️</div><div class="mt-3 font-semibold">Chargement…</div></div></div>`; load(true); return; }
+  if (!S.me || !fams().some((f) => f.id === S.me)) return renderPickFamily(app);
+  app.innerHTML = `
+    <main id="view" class="mx-auto max-w-xl px-4 pb-28 safe-t"></main>
+    <nav class="fixed inset-x-0 bottom-0 z-40 border-t border-slate-200 bg-white/95 backdrop-blur safe-b">
+      <div class="mx-auto grid max-w-xl grid-cols-5">
+        ${navBtn("home", "🏠", "Accueil")}${navBtn("acts", "🎯", "Activités")}${navBtn("plan", "📅", "Programme")}${navBtn("money", "💶", "Dépenses")}${navBtn("more", "☰", "Plus")}
+      </div>
+    </nav>`;
+  renderView();
+}
+const navBtn = (id, icon, label) => `<button data-tab="${id}" onclick="APP.go('${id}')" class="press flex flex-col items-center gap-0.5 pt-2 pb-1 text-[11px] font-semibold ${S.tab === id ? "text-orange-600" : "text-slate-500"}"><span class="text-2xl leading-none">${icon}</span>${label}</button>`;
+
+function renderView() {
+  const v = $("#view");
+  if (!v || !S.data) return;
+  document.querySelectorAll("nav [data-tab]").forEach((b) => { const on = b.dataset.tab === S.tab; b.classList.toggle("text-orange-600", on); b.classList.toggle("text-slate-500", !on); });
+  const views = { home: viewHome, acts: viewActs, plan: viewPlan, money: viewMoney, more: viewMore };
+  v.innerHTML = views[S.tab]();
+  if (S.tab === "home") loadWeather();
+}
+
+function header(title, sub, right = "") {
+  return `<header class="sticky top-0 z-30 -mx-4 mb-4 flex items-center justify-between gap-3 bg-slate-100/90 px-4 pb-3 pt-4 backdrop-blur">
+    <div><h1 class="text-2xl font-black tracking-tight">${title}</h1>${sub ? `<p class="text-sm text-slate-500">${sub}</p>` : ""}</div>${right}</header>`;
+}
+const card = (inner, cls = "") => `<section class="rounded-3xl bg-white p-4 shadow-sm ${cls}">${inner}</section>`;
+const btn = (label, onclick, cls = "bg-slate-900 text-white") => `<button onclick="${onclick}" class="press rounded-2xl px-4 py-3 text-sm font-bold ${cls}">${label}</button>`;
+
+// ---------- Connexion ----------
+function renderLogin(app) {
+  app.innerHTML = `
+  <div class="min-h-screen bg-gradient-to-b from-orange-200 via-sky-100 to-slate-100 px-6 safe-t">
+    <div class="mx-auto max-w-sm pt-20 text-center">
+      <div class="text-7xl">🏡</div>
+      <h1 class="mt-4 text-3xl font-black">Mougins 2027</h1>
+      <p class="mt-2 text-slate-600">L'appli des familles pour la villa, du 7 au 14 août.</p>
+      <form onsubmit="APP.login(event)" class="mt-10 space-y-3">
+        <input id="code" autocomplete="off" autocapitalize="none" placeholder="Code du groupe" class="w-full rounded-2xl border-0 bg-white px-5 py-4 text-center text-lg font-bold shadow-lg outline-none focus:ring-4 focus:ring-orange-300" />
+        <button class="press w-full rounded-2xl bg-slate-900 py-4 text-lg font-bold text-white shadow-xl">Entrer</button>
+        <p id="loginErr" class="text-sm font-semibold text-rose-600"></p>
+      </form>
+    </div>
+  </div>`;
+}
+async function login(e) {
+  e.preventDefault();
+  const code = $("#code").value.trim();
+  if (!code) return;
+  S.code = code;
+  try { const d = await api("GET"); S.data = d; S.lastJSON = JSON.stringify(d); ls.set("vac_code", code); render(); }
+  catch { S.code = ""; render(); setTimeout(() => { const el = $("#loginErr"); if (el) el.textContent = "Code incorrect 🙈"; }, 0); }
+}
+
+function renderPickFamily(app) {
+  app.innerHTML = `<div class="mx-auto max-w-sm px-6 pt-16 safe-t">
+    <h1 class="text-center text-3xl font-black">Qui es-tu ? 👋</h1>
+    <p class="mt-2 text-center text-slate-500">Choisis ta famille (modifiable ensuite).</p>
+    <div class="mt-8 grid grid-cols-2 gap-3">
+      ${fams().map((f) => `<button onclick="APP.pick('${f.id}')" class="press rounded-3xl bg-white p-5 text-center shadow-md" style="border-bottom:4px solid ${f.color}"><div class="text-4xl">${f.emoji}</div><div class="mt-2 font-bold">${esc(f.name)}</div></button>`).join("")}
+    </div></div>`;
+}
+
+// ---------- Accueil ----------
+function viewHome() {
+  const now = new Date();
+  const villa = settings().villa;
+  let countdown;
+  if (now < START) {
+    const d = Math.ceil((START - now) / 86400000);
+    countdown = `<div class="text-5xl font-black">J-${d}</div><div class="text-white/80">avant l'arrivée à la villa</div>`;
+  } else if (now < END) {
+    const d = Math.floor((now - new Date("2027-08-07T00:00:00+02:00")) / 86400000) + 1;
+    countdown = `<div class="text-5xl font-black">Jour ${d}</div><div class="text-white/80">profitez ! ☀️</div>`;
+  } else countdown = `<div class="text-3xl font-black">C'était génial 💛</div>`;
+
+  const notVoted = S.data.activities.filter((a) => !votesOf(a.id).mine).length;
+  const top = sortedActs().slice(0, 3);
+  const today = new Date().toISOString().slice(0, 10);
+  const todayActs = DAYS.includes(today) ? S.data.activities.filter((a) => a.date === today) : [];
+
+  return `
+  <div class="-mx-4 mb-4 rounded-b-[36px] bg-gradient-to-br from-orange-500 via-rose-500 to-sky-600 px-5 pb-6 pt-6 text-white shadow-lg">
+    <div class="flex items-center justify-between">
+      <div class="text-xs font-bold uppercase tracking-[0.2em] text-white/80">La Californian · Mougins</div>
+      <button onclick="APP.switchFam()" class="press rounded-full bg-white/20 px-3 py-1 text-sm font-bold">${myFam().emoji} ${esc(myFam().name)}</button>
+    </div>
+    <div class="mt-5">${countdown}</div>
+    <div class="mt-4 flex gap-2 overflow-x-auto no-scrollbar text-sm">
+      <span class="shrink-0 rounded-full bg-white/20 px-3 py-1.5 font-semibold">📅 7 → 14 août 2027</span>
+      <span class="shrink-0 rounded-full bg-white/20 px-3 py-1.5 font-semibold">🔑 dès 17h30</span>
+      <span class="shrink-0 rounded-full bg-white/20 px-3 py-1.5 font-semibold">👨‍👩‍👧‍👦 ${fams().length} familles</span>
+    </div>
+  </div>
+  <div class="space-y-4">
+    ${notVoted ? `<button onclick="APP.go('acts','vote')" class="press flex w-full items-center gap-3 rounded-3xl bg-amber-100 p-4 text-left shadow-sm"><span class="text-3xl">🗳️</span><span class="flex-1"><span class="block font-black">${notVoted} activité${notVoted > 1 ? "s" : ""} à voter</span><span class="text-sm text-amber-800">Donne ton avis pour ta famille</span></span><span class="text-xl">›</span></button>` : ""}
+    ${birthdaysInHoliday().map((b) => `<div class="flex items-center gap-3 rounded-3xl bg-pink-100 p-4 shadow-sm"><span class="text-3xl">🎂</span><div><div class="font-black">${esc(b.m.name)} fête ses ${b.age} ans</div><div class="text-sm text-pink-800">${dayLabel(b.day, true)} · ${b.f.emoji} ${esc(b.f.name)}</div></div></div>`).join("")}
+    ${todayActs.length ? card(`<div class="mb-2 font-black">Aujourd'hui</div>${todayActs.map(actRow).join("")}`) : ""}
+    <div class="grid grid-cols-2 gap-3">
+      <button onclick="APP.openPropose()" class="press rounded-3xl bg-slate-900 p-4 text-left text-white shadow-md"><div class="text-3xl">➕</div><div class="mt-2 font-black leading-tight">Proposer une activité</div></button>
+      <button onclick="APP.openExpense()" class="press rounded-3xl bg-white p-4 text-left shadow-md"><div class="text-3xl">💶</div><div class="mt-2 font-black leading-tight">Ajouter une dépense</div></button>
+    </div>
+    ${card(`<div class="flex items-center justify-between"><div class="font-black">Météo à Mougins</div><span class="text-xs text-slate-400">Open-Meteo</span></div><div id="weather" class="mt-3 text-sm text-slate-400">Chargement…</div>`)}
+    ${card(`<div class="mb-2 flex items-center justify-between"><div class="font-black">🏆 Top des votes</div><button onclick="APP.go('acts')" class="text-sm font-bold text-orange-600">Tout voir</button></div>
+      ${top.length ? top.map(actRow).join("") : `<p class="text-sm text-slate-500">Aucune activité pour l'instant. Lance-toi !</p>`}`)}
+    ${card(`<div class="flex items-center gap-3"><div class="text-3xl">🏡</div><div class="flex-1"><div class="font-black">La villa</div><div class="text-sm text-slate-500">Infos, règles, itinéraire</div></div>${btn("Voir", "APP.go('more','villa')", "bg-slate-100 text-slate-900")}</div>
+      <a href="${dirUrl(villa.lat, villa.lon)}" target="_blank" class="press mt-3 block rounded-2xl bg-sky-50 py-3 text-center text-sm font-bold text-sky-700">🧭 Itinéraire vers la villa</a>`)}
+  </div>`;
+}
+
+function actRow(a) {
+  const v = votesOf(a.id);
+  return `<button onclick="APP.openAct('${a.id}')" class="press flex w-full items-center gap-3 border-t border-slate-100 py-3 text-left first:border-0">
+    ${a.image ? `<img src="${esc(a.image)}" class="h-12 w-12 shrink-0 rounded-xl object-cover" onerror="this.replaceWith(Object.assign(document.createElement('span'),{className:'grid h-12 w-12 shrink-0 place-items-center rounded-xl bg-slate-100 text-2xl',textContent:'${CATS[a.category] || "✨"}'}))">` : `<span class="grid h-12 w-12 shrink-0 place-items-center rounded-xl bg-slate-100 text-2xl">${CATS[a.category] || "✨"}</span>`}
+    <span class="min-w-0 flex-1"><span class="block truncate font-bold">${esc(a.title)}</span><span class="text-xs text-slate-500">${a.driveMin ? `🚗 ${a.driveMin} min · ` : ""}${a.date ? `📅 ${dayLabel(a.date)} ${partOf(a.part).icon}` : "Pas encore planifiée"}</span></span>
+    <span class="shrink-0 rounded-full bg-emerald-50 px-2 py-1 text-xs font-black text-emerald-700">👍 ${v.up}</span></button>`;
+}
+const partOf = (id) => PARTS.find((p) => p.id === id) || PARTS[0];
+
+async function loadWeather() {
+  const el = $("#weather");
+  if (!el) return;
+  const v = settings().villa;
+  if (!S.weather) {
+    try {
+      const r = await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${v.lat}&longitude=${v.lon}&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=Europe%2FParis&forecast_days=7`);
+      S.weather = await r.json();
+    } catch { el.textContent = "Météo indisponible"; return; }
+  }
+  const d = S.weather.daily;
+  if (!d) { el.textContent = "Météo indisponible"; return; }
+  const ico = (c) => c === 0 ? "☀️" : c <= 2 ? "🌤️" : c === 3 ? "☁️" : c <= 48 ? "🌫️" : c <= 67 ? "🌧️" : c <= 77 ? "🌨️" : c <= 82 ? "🌦️" : "⛈️";
+  const el2 = $("#weather"); if (!el2) return;
+  el2.innerHTML = `<div class="flex gap-2 overflow-x-auto no-scrollbar -mx-1 px-1">${d.time.map((t, i) => `
+    <div class="w-16 shrink-0 rounded-2xl bg-slate-50 p-2 text-center"><div class="text-[11px] font-bold text-slate-500">${i === 0 ? "Auj." : new Date(t + "T12:00").toLocaleDateString("fr-CH", { weekday: "short" })}</div>
+    <div class="my-1 text-2xl">${ico(d.weather_code[i])}</div><div class="text-sm font-black text-slate-900">${Math.round(d.temperature_2m_max[i])}°</div><div class="text-xs text-slate-400">${Math.round(d.temperature_2m_min[i])}°</div>
+    ${d.precipitation_probability_max[i] > 20 ? `<div class="text-[10px] font-bold text-sky-600">💧${d.precipitation_probability_max[i]}%</div>` : ""}</div>`).join("")}</div>
+    ${new Date() < START ? `<p class="mt-2 text-xs text-slate-400">Prévisions actuelles. Pendant les vacances, ce seront celles de votre semaine.</p>` : ""}`;
+}
+
+// ---------- Activités ----------
+function viewActs() {
+  const f = S.actFilter;
+  let list = sortedActs();
+  if (f === "vote") list = list.filter((a) => !votesOf(a.id).mine);
+  if (f === "planned") list = list.filter((a) => a.date);
+  if (f === "todo") list = list.filter((a) => !a.date);
+  if (f === "kids") list = list.filter((a) => a.kids);
+  const chip = (id, label) => `<button onclick="APP.filter('${id}')" class="press shrink-0 rounded-full px-4 py-2 text-sm font-bold ${f === id ? "bg-slate-900 text-white" : "bg-white text-slate-600 shadow-sm"}">${label}</button>`;
+  const proposedTitles = new Set(S.data.activities.map((a) => a.title.toLowerCase()));
+  const ideas = (window.IDEAS || []).filter((i) => !proposedTitles.has(i.title.toLowerCase()));
+  return `${header("Activités", `${S.data.activities.length} proposée${S.data.activities.length > 1 ? "s" : ""} · votez !`, `<button onclick="APP.openPropose()" class="press grid h-12 w-12 place-items-center rounded-2xl bg-orange-500 text-2xl font-black text-white shadow-lg">＋</button>`)}
+  <div class="-mx-4 mb-4 flex gap-2 overflow-x-auto px-4 no-scrollbar">${chip("all", "Toutes")}${chip("vote", "À voter")}${chip("todo", "À planifier")}${chip("planned", "Planifiées")}${chip("kids", "👶 Enfants")}</div>
+  <div class="space-y-4">
+    ${list.length ? list.map(actCard).join("") : card(`<div class="py-6 text-center"><div class="text-4xl">🔍</div><p class="mt-2 text-slate-500">${f === "vote" ? "Tu as voté pour tout 🎉" : "Rien ici pour l'instant."}</p></div>`)}
+    ${ideas.length ? `<div class="pt-4"><h2 class="mb-1 text-lg font-black">💡 Idées autour de Mougins</h2><p class="mb-3 text-sm text-slate-500">Repérées pour vous. Un clic pour les proposer au groupe.</p>
+      <div class="space-y-3">${ideas.map((i, k) => card(`<div class="flex items-start gap-3"><span class="text-3xl">${CATS[i.category]}</span><div class="min-w-0 flex-1"><div class="font-bold">${esc(i.title)}</div><div class="text-sm text-slate-500 line-clamp-3">${esc(i.description)}</div>${i.price ? `<div class="mt-1 text-xs font-semibold text-slate-600">💶 ${esc(i.price)}</div>` : ""}</div></div>
+        <button onclick="APP.proposeIdea(${(window.IDEAS || []).indexOf(i)})" class="press mt-3 w-full rounded-2xl bg-orange-50 py-3 text-sm font-bold text-orange-700">➕ Proposer au groupe</button>`)).join("")}</div></div>` : ""}
+  </div>`;
+}
+
+function actCard(a) {
+  const v = votesOf(a.id), r = rsvpOf(a.id);
+  const ncom = S.data.comments.filter((c) => c.activityId === a.id).length;
+  return `<article class="overflow-hidden rounded-3xl bg-white shadow-sm">
+    <button onclick="APP.openAct('${a.id}')" class="block w-full text-left">
+      ${a.image ? `<img src="${esc(a.image)}" loading="lazy" class="h-44 w-full object-cover" onerror="this.remove()">` : ""}
+      <div class="p-4 pb-2">
+        <div class="mb-1 flex flex-wrap items-center gap-1.5 text-xs">
+          <span class="rounded-full bg-slate-100 px-2 py-0.5 font-bold text-slate-600">${CATS[a.category] || "✨"} ${esc(a.category || "Autre")}</span>
+          ${a.kids ? `<span class="rounded-full bg-pink-50 px-2 py-0.5 font-bold text-pink-600">👶 enfants</span>` : ""}
+          ${a.date ? `<span class="rounded-full bg-emerald-50 px-2 py-0.5 font-bold text-emerald-700">📅 ${dayLabel(a.date)} · ${partOf(a.part).label}</span>` : ""}
+        </div>
+        <h3 class="text-lg font-black leading-tight">${esc(a.title)}</h3>
+        <div class="mt-1 flex flex-wrap gap-x-3 text-sm text-slate-500">
+          ${a.driveMin ? `<span>🚗 ${a.driveMin} min · ${a.driveKm} km</span>` : a.place ? `<span>📍 ${esc(a.place)}</span>` : ""}
+          ${a.price ? `<span>💶 ${esc(a.price)}</span>` : ""}
+        </div>
+        ${a.description ? `<p class="mt-2 text-sm text-slate-600 line-clamp-3">${esc(a.description)}</p>` : ""}
+        <div class="mt-2 flex items-center gap-2 text-xs text-slate-400">Proposé par ${famChip(a.by, true)} ${ncom ? `· 💬 ${ncom}` : ""} ${r.fams ? `· ✋ ${r.people} pers.` : ""}</div>
+      </div>
+    </button>
+    <div class="grid grid-cols-3 gap-2 p-3 pt-1">
+      <button onclick="APP.vote('${a.id}',1)" class="press rounded-2xl py-3 text-base font-black ${v.mine > 0 ? "bg-emerald-500 text-white" : "bg-emerald-50 text-emerald-700"}">👍 ${v.up}</button>
+      <button onclick="APP.vote('${a.id}',-1)" class="press rounded-2xl py-3 text-base font-black ${v.mine < 0 ? "bg-rose-500 text-white" : "bg-rose-50 text-rose-600"}">👎 ${v.down}</button>
+      <button onclick="APP.openSchedule('${a.id}')" class="press rounded-2xl bg-slate-100 py-3 text-sm font-bold text-slate-700">📅 ${a.date ? "Déplacer" : "Planifier"}</button>
+    </div>
+  </article>`;
+}
+
+async function vote(aid, value) {
+  vibrate();
+  const id = `${aid}__${S.me}`;
+  const cur = S.data.votes.find((x) => x.id === id);
+  if (cur && cur.value === value) return remove("votes", id);
+  save("votes", { id, activityId: aid, familyId: S.me, value }, true);
+}
+
+// --- Proposer ---
+function openPropose(prefill) {
+  const p = prefill || {};
+  sheet(`
+    <h2 class="text-xl font-black">${p.id ? "Modifier l'activité" : "Proposer une activité"}</h2>
+    <form id="pform" onsubmit="APP.submitAct(event)" class="mt-4 space-y-3">
+      <input type="hidden" name="id" value="${esc(p.id || "")}">
+      <label class="block"><span class="text-sm font-bold text-slate-600">🔗 Colle un lien (site, Google Maps, Insta…)</span>
+        <div class="mt-1 flex gap-2"><input name="url" id="purl" type="url" inputmode="url" value="${esc(p.url || "")}" placeholder="https://…" class="min-w-0 flex-1 rounded-2xl bg-slate-100 px-4 py-3 outline-none focus:ring-2 focus:ring-orange-300">
+        <button type="button" onclick="APP.fetchPreview()" class="press shrink-0 rounded-2xl bg-orange-500 px-4 font-bold text-white">✨</button></div>
+        <span id="pstatus" class="mt-1 block text-xs text-slate-400">Les infos se remplissent toutes seules.</span></label>
+      <div id="pimg">${p.image ? `<img src="${esc(p.image)}" class="h-36 w-full rounded-2xl object-cover" onerror="this.remove()">` : ""}</div>
+      <input type="hidden" name="image" value="${esc(p.image || "")}">
+      <input type="hidden" name="lat" value="${esc(p.lat ?? "")}"><input type="hidden" name="lon" value="${esc(p.lon ?? "")}">
+      <input type="hidden" name="driveMin" value="${esc(p.driveMin ?? "")}"><input type="hidden" name="driveKm" value="${esc(p.driveKm ?? "")}">
+      ${field("title", "Nom de l'activité *", p.title, "Ex : Journée aux îles de Lérins", true)}
+      <label class="block"><span class="text-sm font-bold text-slate-600">📍 Lieu</span>
+        <div class="mt-1 flex gap-2"><input name="place" value="${esc(p.place || "")}" placeholder="Ville ou adresse" class="min-w-0 flex-1 rounded-2xl bg-slate-100 px-4 py-3 outline-none focus:ring-2 focus:ring-orange-300">
+        <button type="button" onclick="APP.calcRoute()" class="press shrink-0 rounded-2xl bg-slate-900 px-4 text-sm font-bold text-white">🚗</button></div>
+        <span id="proute" class="mt-1 block text-xs font-semibold text-slate-500">${p.driveMin ? `🚗 ${p.driveMin} min · ${p.driveKm} km depuis la villa` : ""}</span></label>
+      <div class="grid grid-cols-2 gap-3">
+        <label class="block"><span class="text-sm font-bold text-slate-600">Catégorie</span>
+          <select name="category" class="mt-1 w-full rounded-2xl bg-slate-100 px-3 py-3 outline-none">${Object.keys(CATS).map((c) => `<option ${c === (p.category || "Autre") ? "selected" : ""}>${c}</option>`).join("")}</select></label>
+        ${field("price", "Prix", p.price, "Ex : 20 €/pers")}
+      </div>
+      <label class="flex items-center gap-3 rounded-2xl bg-slate-100 px-4 py-3"><input type="checkbox" name="kids" ${p.kids ? "checked" : ""} class="h-5 w-5 accent-orange-500"><span class="font-semibold">👶 Adapté aux enfants</span></label>
+      <label class="block"><span class="text-sm font-bold text-slate-600">Description</span>
+        <textarea name="description" rows="3" class="mt-1 w-full rounded-2xl bg-slate-100 px-4 py-3 outline-none focus:ring-2 focus:ring-orange-300" placeholder="Pourquoi c'est sympa, infos utiles…">${esc(p.description || "")}</textarea></label>
+      <button class="press w-full rounded-2xl bg-slate-900 py-4 text-lg font-bold text-white">${p.id ? "Enregistrer" : "Proposer au groupe 🚀"}</button>
+    </form>`);
+  const u = $("#purl");
+  u.addEventListener("paste", () => setTimeout(fetchPreview, 50));
+  u.addEventListener("change", fetchPreview);
+}
+function field(name, label, val, ph, req) {
+  return `<label class="block"><span class="text-sm font-bold text-slate-600">${label}</span><input name="${name}" value="${esc(val || "")}" placeholder="${esc(ph || "")}" ${req ? "required" : ""} class="mt-1 w-full rounded-2xl bg-slate-100 px-4 py-3 outline-none focus:ring-2 focus:ring-orange-300"></label>`;
+}
+async function fetchPreview() {
+  const f = $("#pform"); if (!f) return;
+  const url = f.url.value.trim();
+  if (!/^https?:\/\//i.test(url) || fetchPreview._last === url) return;
+  fetchPreview._last = url;
+  const st = $("#pstatus"); st.textContent = "⏳ Je lis le lien et je cherche les infos…"; st.className = "mt-1 block text-xs font-semibold text-orange-600";
+  const v = settings().villa;
+  try {
+    const d = await api("GET", null, `?url=${encodeURIComponent(url)}&vlat=${v.lat}&vlon=${v.lon}`, "/api/preview");
+    if (d.title && !f.title.value) f.title.value = d.title.replace(/\s*[|–-]\s*(Airbnb|Booking\.com|Tripadvisor|GetYourGuide).*$/i, "");
+    if (d.description && !f.description.value) f.description.value = d.description;
+    if (d.price && !f.price.value) f.price.value = d.price + (d.currency ? " " + d.currency : "");
+    if (d.place && !f.place.value) f.place.value = d.place;
+    if (d.image) { f.image.value = d.image; $("#pimg").innerHTML = `<img src="${esc(d.image)}" class="h-36 w-full rounded-2xl object-cover" onerror="this.remove()">`; }
+    setRoute(d);
+    const got = [d.title && "titre", d.image && "photo", d.description && "description", d.price && "prix", d.driveMin && "trajet"].filter(Boolean);
+    st.textContent = got.length ? `✅ Trouvé : ${got.join(", ")}.${d.driveMin ? "" : " Ajoute le lieu pour le trajet."}` : "Le site bloque la lecture automatique : complète à la main 🙏";
+    st.className = "mt-1 block text-xs font-semibold " + (got.length ? "text-emerald-600" : "text-slate-500");
+  } catch { st.textContent = "Impossible de lire ce lien, complète à la main."; st.className = "mt-1 block text-xs text-slate-500"; }
+}
+function setRoute(d) {
+  const f = $("#pform"); if (!f) return;
+  if (d.lat != null) { f.lat.value = d.lat; f.lon.value = d.lon; }
+  if (d.driveMin != null) { f.driveMin.value = d.driveMin; f.driveKm.value = d.driveKm; $("#proute").textContent = `🚗 ${d.driveMin} min · ${d.driveKm} km depuis la villa`; }
+}
+async function calcRoute() {
+  const f = $("#pform"); const q = f.place.value.trim(); if (!q) return toast("Indique un lieu");
+  $("#proute").textContent = "⏳ Calcul du trajet…";
+  const v = settings().villa;
+  try {
+    const d = await api("GET", null, `?q=${encodeURIComponent(q)}&vlat=${v.lat}&vlon=${v.lon}`, "/api/preview");
+    if (d.driveMin != null) setRoute(d); else $("#proute").textContent = "Lieu introuvable, essaie avec la ville.";
+  } catch { $("#proute").textContent = "Erreur de calcul"; }
+}
+async function submitAct(e) {
+  e.preventDefault();
+  const f = e.target, g = (n) => f[n].value.trim();
+  const old = S.data.activities.find((a) => a.id === g("id")) || {};
+  const item = {
+    ...old, id: g("id") || uid(), title: g("title"), url: g("url"), image: g("image"), place: g("place"), category: g("category"),
+    price: g("price"), kids: f.kids.checked, description: g("description"),
+    lat: g("lat") ? Number(g("lat")) : null, lon: g("lon") ? Number(g("lon")) : null,
+    driveMin: g("driveMin") ? Number(g("driveMin")) : null, driveKm: g("driveKm") ? Number(g("driveKm")) : null,
+    by: old.by || S.me, createdAt: old.createdAt || Date.now(),
+  };
+  closeSheet();
+  await save("activities", item);
+  if (!old.id) { S.tab = "acts"; S.actFilter = "all"; renderView(); save("votes", { id: `${item.id}__${S.me}`, activityId: item.id, familyId: S.me, value: 1 }, true); }
+}
+async function proposeIdea(i) {
+  const idea = window.IDEAS[i];
+  const v = settings().villa;
+  const item = { ...idea, id: uid(), by: S.me, createdAt: Date.now() };
+  toast("⏳ Calcul du trajet…");
+  try { const d = await api("GET", null, `?lat=${idea.lat}&lon=${idea.lon}&vlat=${v.lat}&vlon=${v.lon}`, "/api/preview"); item.driveMin = d.driveMin ?? null; item.driveKm = d.driveKm ?? null; } catch {}
+  await save("activities", item, true);
+  save("votes", { id: `${item.id}__${S.me}`, activityId: item.id, familyId: S.me, value: 1 }, true);
+  toast("Proposé au groupe 🚀");
+}
+
+// --- Détail ---
+function openAct(id) {
+  const a = S.data.activities.find((x) => x.id === id); if (!a) return;
+  const v = votesOf(id), r = rsvpOf(id);
+  const coms = S.data.comments.filter((c) => c.activityId === id).sort((x, y) => x.at - y.at);
+  const voters = (val) => v.list.filter((x) => x.value === val).map((x) => fam(x.familyId).emoji).join(" ") || "–";
+  sheet(`
+    ${a.image ? `<img src="${esc(a.image)}" class="-mx-5 -mt-5 mb-4 h-48 w-[calc(100%+2.5rem)] max-w-none rounded-t-[28px] object-cover" onerror="this.remove()">` : ""}
+    <div class="text-xs font-bold text-slate-500">${CATS[a.category] || "✨"} ${esc(a.category || "")} ${a.kids ? "· 👶 enfants" : ""}</div>
+    <h2 class="text-2xl font-black leading-tight">${esc(a.title)}</h2>
+    <div class="mt-2 space-y-1 text-sm text-slate-600">
+      ${a.place ? `<div>📍 ${esc(a.place)}</div>` : ""}
+      ${a.driveMin ? `<div>🚗 ${a.driveMin} min · ${a.driveKm} km depuis la villa</div>` : ""}
+      ${a.price ? `<div>💶 ${esc(a.price)}</div>` : ""}
+      <div>Proposé par ${famChip(a.by)}</div>
+    </div>
+    ${a.description ? `<p class="mt-3 whitespace-pre-line text-[15px] text-slate-700">${esc(a.description)}</p>` : ""}
+    <div class="mt-4 grid grid-cols-2 gap-2">
+      ${a.url ? `<a href="${esc(a.url)}" target="_blank" rel="noopener" class="press rounded-2xl bg-slate-900 py-3 text-center text-sm font-bold text-white">🔗 Ouvrir le lien</a>` : `<a href="https://www.google.com/search?q=${encodeURIComponent(a.title + " " + (a.place || ""))}" target="_blank" class="press rounded-2xl bg-slate-900 py-3 text-center text-sm font-bold text-white">🔎 Rechercher</a>`}
+      ${a.lat ? `<a href="${dirUrl(a.lat, a.lon)}" target="_blank" class="press rounded-2xl bg-sky-50 py-3 text-center text-sm font-bold text-sky-700">🧭 Itinéraire</a>` : a.place ? `<a href="${mapsUrl(a.place)}" target="_blank" class="press rounded-2xl bg-sky-50 py-3 text-center text-sm font-bold text-sky-700">🗺️ Carte</a>` : ""}
+    </div>
+    <div class="mt-4 rounded-2xl bg-slate-50 p-3">
+      <div class="grid grid-cols-2 gap-2">
+        <button onclick="APP.vote('${id}',1);APP.openAct('${id}')" class="press rounded-2xl py-3 font-black ${v.mine > 0 ? "bg-emerald-500 text-white" : "bg-white text-emerald-700"}">👍 ${v.up}</button>
+        <button onclick="APP.vote('${id}',-1);APP.openAct('${id}')" class="press rounded-2xl py-3 font-black ${v.mine < 0 ? "bg-rose-500 text-white" : "bg-white text-rose-600"}">👎 ${v.down}</button>
+      </div>
+      <div class="mt-2 flex justify-between px-1 text-sm"><span>${voters(1)}</span><span>${voters(-1)}</span></div>
+    </div>
+    <div class="mt-3 rounded-2xl bg-slate-50 p-3">
+      <div class="flex items-center justify-between"><div class="font-bold">${a.date ? `📅 ${dayLabel(a.date, true)} · ${partOf(a.part).label}${a.time ? " · " + esc(a.time) : ""}` : "📅 Pas encore planifiée"}</div>
+      <button onclick="APP.openSchedule('${id}')" class="press rounded-xl bg-white px-3 py-2 text-sm font-bold shadow-sm">${a.date ? "Modifier" : "Planifier"}</button></div>
+      ${a.date ? rsvpBlock(a) : ""}
+    </div>
+    <div class="mt-4"><div class="mb-2 font-black">💬 Commentaires</div>
+      <div class="space-y-2">${coms.map((c) => `<div class="rounded-2xl bg-slate-50 p-3 text-sm"><div class="mb-1 flex items-center justify-between">${famChip(c.familyId, true)}${c.familyId === S.me ? `<button onclick="APP.delCom('${c.id}','${id}')" class="text-xs text-slate-400">supprimer</button>` : ""}</div>${esc(c.text)}</div>`).join("") || `<p class="text-sm text-slate-400">Pas encore de commentaire.</p>`}</div>
+      <form onsubmit="APP.addCom(event,'${id}')" class="mt-2 flex gap-2"><input name="t" placeholder="Ton avis, une question…" class="min-w-0 flex-1 rounded-2xl bg-slate-100 px-4 py-3 outline-none"><button class="press rounded-2xl bg-orange-500 px-4 font-bold text-white">➤</button></form>
+    </div>
+    <div class="mt-5 grid grid-cols-2 gap-2 border-t border-slate-100 pt-4">
+      <button onclick="APP.editAct('${id}')" class="press rounded-2xl bg-slate-100 py-3 text-sm font-bold">✏️ Modifier</button>
+      <button onclick="APP.delAct('${id}')" class="press rounded-2xl bg-rose-50 py-3 text-sm font-bold text-rose-600">🗑️ Supprimer</button>
+    </div>`);
+}
+function rsvpBlock(a) {
+  const r = rsvpOf(a.id), me = r.mine;
+  return `<div class="mt-3 border-t border-slate-200 pt-3">
+    <div class="text-sm text-slate-600">✋ ${r.fams ? `${r.fams} famille${r.fams > 1 ? "s" : ""} · ${r.people} pers. ${r.list.map((x) => fam(x.familyId).emoji).join(" ")}` : "Personne inscrit pour l'instant"}</div>
+    <div class="mt-2 flex items-center gap-2">
+      <button onclick="APP.rsvp('${a.id}',${me ? 0 : famSize(myFam()) || 1})" class="press flex-1 rounded-2xl py-3 text-sm font-black ${me ? "bg-emerald-500 text-white" : "bg-white text-slate-800 shadow-sm"}">${me ? "✅ On participe" : "✋ On participe"}</button>
+      ${me ? `<button onclick="APP.rsvp('${a.id}',${Math.max(1, me.count - 1)})" class="press h-12 w-12 rounded-2xl bg-white text-xl font-black shadow-sm">−</button><span class="w-8 text-center font-black">${me.count}</span><button onclick="APP.rsvp('${a.id}',${me.count + 1})" class="press h-12 w-12 rounded-2xl bg-white text-xl font-black shadow-sm">+</button>` : ""}
+    </div></div>`;
+}
+async function rsvp(aid, count) {
+  vibrate();
+  const id = `${aid}__${S.me}`;
+  if (!count) await remove("rsvp", id); else await save("rsvp", { id, activityId: aid, familyId: S.me, count }, true);
+  if ($("#modal").innerHTML) openAct(aid);
+}
+function addCom(e, aid) {
+  e.preventDefault(); const t = e.target.t.value.trim(); if (!t) return;
+  save("comments", { id: uid(), activityId: aid, familyId: S.me, text: t, at: Date.now() }, true).then(() => openAct(aid));
+}
+function delCom(cid, aid) { remove("comments", cid).then(() => openAct(aid)); }
+function editAct(id) { openPropose(S.data.activities.find((a) => a.id === id)); }
+async function delAct(id) {
+  if (!confirm("Supprimer cette activité ?")) return;
+  closeSheet();
+  await remove("activities", id);
+  S.data.votes.filter((v) => v.activityId === id).forEach((v) => remove("votes", v.id));
+  S.data.rsvp.filter((v) => v.activityId === id).forEach((v) => remove("rsvp", v.id));
+}
+
+// --- Planifier ---
+function openSchedule(id, presetDay, presetPart) {
+  const a = S.data.activities.find((x) => x.id === id);
+  const d = presetDay || a.date || DAYS[1], p = presetPart || a.part || "matin";
+  sheet(`<h2 class="text-xl font-black">📅 Planifier</h2><p class="text-sm text-slate-500">${esc(a.title)}</p>
+    <form onsubmit="APP.submitSchedule(event,'${id}')" class="mt-4 space-y-4">
+      <div><div class="mb-2 text-sm font-bold text-slate-600">Jour</div>
+        <div class="grid grid-cols-4 gap-2">${DAYS.map((x) => `<label class="cursor-pointer"><input type="radio" name="day" value="${x}" ${x === d ? "checked" : ""} class="peer hidden"><span class="block rounded-2xl bg-slate-100 py-3 text-center text-sm font-bold peer-checked:bg-slate-900 peer-checked:text-white">${dayLabel(x)}</span></label>`).join("")}</div></div>
+      <div><div class="mb-2 text-sm font-bold text-slate-600">Moment</div>
+        <div class="grid grid-cols-3 gap-2">${PARTS.map((x) => `<label class="cursor-pointer"><input type="radio" name="part" value="${x.id}" ${x.id === p ? "checked" : ""} class="peer hidden"><span class="block rounded-2xl bg-slate-100 py-3 text-center text-sm font-bold peer-checked:bg-orange-500 peer-checked:text-white">${x.icon}<br>${x.label}</span></label>`).join("")}</div></div>
+      ${field("time", "Heure précise (optionnel)", a.time, "Ex : 9h30 départ")}
+      <button class="press w-full rounded-2xl bg-slate-900 py-4 text-lg font-bold text-white">Valider</button>
+      ${a.date ? `<button type="button" onclick="APP.unschedule('${id}')" class="w-full py-2 text-sm font-bold text-rose-600">Retirer du programme</button>` : ""}
+    </form>`);
+}
+function submitSchedule(e, id) {
+  e.preventDefault(); const f = e.target;
+  const a = S.data.activities.find((x) => x.id === id);
+  closeSheet();
+  save("activities", { ...a, date: f.day.value, part: f.part.value, time: f.time.value.trim() });
+}
+function unschedule(id) { const a = S.data.activities.find((x) => x.id === id); closeSheet(); save("activities", { ...a, date: null, part: null, time: "" }); }
+
+// ---------- Programme ----------
+function viewPlan() {
+  const acts = S.data.activities;
+  const today = new Date().toISOString().slice(0, 10);
+  return `${header("Programme", "Samedi 7 → samedi 14 août 2027", `<button onclick="APP.exportIcs()" class="press rounded-2xl bg-white px-3 py-2 text-sm font-bold shadow-sm">📲 Agenda</button>`)}
+  <div class="-mx-4 mb-4 flex gap-2 overflow-x-auto px-4 no-scrollbar">${DAYS.map((d) => `<a href="#day-${d}" class="press shrink-0 rounded-2xl px-3 py-2 text-center text-xs font-bold shadow-sm ${d === today ? "bg-orange-500 text-white" : "bg-white"}">${dayLabel(d)}</a>`).join("")}</div>
+  <div class="space-y-4">${DAYS.map((d, i) => {
+    const special = i === 0 ? `<div class="mb-2 rounded-2xl bg-sky-50 px-3 py-2 text-sm font-semibold text-sky-800">🔑 Arrivée à la villa dès 17h30</div>` : i === DAYS.length - 1 ? `<div class="mb-2 rounded-2xl bg-amber-50 px-3 py-2 text-sm font-semibold text-amber-800">🧳 Départ avant 10h00</div>` : "";
+    const parts = (i === 0 ? PARTS.slice(2) : i === DAYS.length - 1 ? PARTS.slice(0, 1) : PARTS);
+    return `<section id="day-${d}" class="scroll-mt-20 rounded-3xl bg-white p-4 shadow-sm">
+      <h2 class="mb-3 text-lg font-black capitalize">${dayLabel(d, true)}</h2>${special}
+      ${parts.map((p) => {
+        const list = acts.filter((a) => a.date === d && a.part === p.id).sort((x, y) => (x.time || "").localeCompare(y.time || ""));
+        return `<div class="mb-2 rounded-2xl bg-slate-50 p-3">
+          <div class="flex items-center justify-between"><div class="text-sm font-black text-slate-500">${p.icon} ${p.label}</div>
+          <button onclick="APP.pickForSlot('${d}','${p.id}')" class="press rounded-xl bg-white px-3 py-1.5 text-xs font-bold shadow-sm">＋ Ajouter</button></div>
+          ${list.map((a) => { const r = rsvpOf(a.id); return `<button onclick="APP.openAct('${a.id}')" class="press mt-2 flex w-full items-center gap-3 rounded-2xl bg-white p-3 text-left shadow-sm">
+            <span class="text-2xl">${CATS[a.category] || "✨"}</span><span class="min-w-0 flex-1"><span class="block truncate font-bold">${esc(a.title)}</span>
+            <span class="text-xs text-slate-500">${a.time ? esc(a.time) + " · " : ""}${a.driveMin ? `🚗 ${a.driveMin} min · ` : ""}✋ ${r.people} pers.</span></span>
+            ${r.mine ? `<span class="text-lg">✅</span>` : `<span class="text-xs font-bold text-orange-600">Je viens ?</span>`}</button>`; }).join("")}
+        </div>`;
+      }).join("")}
+    </section>`;
+  }).join("")}</div>`;
+}
+function pickForSlot(day, part) {
+  const list = sortedActs().filter((a) => !(a.date === day && a.part === part));
+  sheet(`<h2 class="text-xl font-black">Ajouter au ${dayLabel(day, true)}</h2><p class="text-sm text-slate-500">${partOf(part).icon} ${partOf(part).label} · triées par votes</p>
+    <div class="mt-3">${list.map((a) => `<button onclick="APP.openSchedule('${a.id}','${day}','${part}')" class="press flex w-full items-center gap-3 border-b border-slate-100 py-3 text-left">
+      <span class="text-2xl">${CATS[a.category] || "✨"}</span><span class="min-w-0 flex-1"><span class="block truncate font-bold">${esc(a.title)}</span><span class="text-xs text-slate-500">👍 ${votesOf(a.id).up} ${a.date ? `· déjà le ${dayLabel(a.date)}` : ""}</span></span><span>›</span></button>`).join("") || `<p class="py-4 text-slate-500">Aucune activité proposée.</p>`}</div>
+    <button onclick="APP.closeSheet();APP.openPropose()" class="press mt-4 w-full rounded-2xl bg-orange-500 py-3 font-bold text-white">➕ Nouvelle activité</button>`);
+}
+function exportIcs() {
+  const acts = S.data.activities.filter((a) => a.date);
+  if (!acts.length) return toast("Rien de planifié pour l'instant");
+  const dt = (d, t) => d.replace(/-/g, "") + "T" + t.replace(":", "") + "00";
+  const escI = (s) => String(s || "").replace(/[\\;,]/g, (c) => "\\" + c).replace(/\n/g, "\\n");
+  const lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Mougins2027//FR", "CALSCALE:GREGORIAN"];
+  acts.forEach((a) => {
+    const p = partOf(a.part);
+    lines.push("BEGIN:VEVENT", "UID:" + a.id + "@mougins2027", "DTSTAMP:" + new Date().toISOString().replace(/[-:]/g, "").slice(0, 15) + "Z",
+      "DTSTART;TZID=Europe/Paris:" + dt(a.date, p.start), "DTEND;TZID=Europe/Paris:" + dt(a.date, p.end),
+      "SUMMARY:" + escI(a.title), "LOCATION:" + escI(a.place), "DESCRIPTION:" + escI((a.time ? a.time + " – " : "") + (a.url || "")), "END:VEVENT");
+  });
+  lines.push("END:VCALENDAR");
+  const blob = new Blob([lines.join("\r\n")], { type: "text/calendar" });
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(blob); link.download = "vacances-mougins-2027.ics"; link.click();
+  toast("Fichier agenda créé 📲");
+}
+
+// ---------- Dépenses ----------
+function balances() {
+  const byCur = {};
+  for (const e of S.data.expenses) {
+    const cur = e.currency || "EUR";
+    const b = (byCur[cur] ||= { total: 0, bal: {} });
+    const amt = Number(e.amount) || 0;
+    b.total += amt;
+    const parts = (e.split && e.split.length ? e.split : fams().map((f) => f.id));
+    const weights = parts.map((id) => (e.mode === "personnes" ? famSize(fam(id)) || 1 : 1));
+    const wsum = weights.reduce((x, y) => x + y, 0) || 1;
+    b.bal[e.paidBy] = (b.bal[e.paidBy] || 0) + amt;
+    parts.forEach((id, i) => { b.bal[id] = (b.bal[id] || 0) - (amt * weights[i]) / wsum; });
+  }
+  for (const cur in byCur) {
+    const b = byCur[cur];
+    const deb = [], cre = [];
+    Object.entries(b.bal).forEach(([id, v]) => { if (v < -0.01) deb.push([id, -v]); else if (v > 0.01) cre.push([id, v]); });
+    deb.sort((x, y) => y[1] - x[1]); cre.sort((x, y) => y[1] - x[1]);
+    b.transfers = [];
+    let i = 0, j = 0;
+    while (i < deb.length && j < cre.length) {
+      const m = Math.min(deb[i][1], cre[j][1]);
+      b.transfers.push({ from: deb[i][0], to: cre[j][0], amount: m });
+      deb[i][1] -= m; cre[j][1] -= m;
+      if (deb[i][1] < 0.01) i++; if (cre[j][1] < 0.01) j++;
+    }
+  }
+  return byCur;
+}
+function viewMoney() {
+  const b = balances();
+  const exps = [...S.data.expenses].sort((x, y) => (y.date || "").localeCompare(x.date || "") || (y.createdAt || 0) - (x.createdAt || 0));
+  return `${header("Dépenses", "Qui a payé quoi, qui doit combien", `<button onclick="APP.openExpense()" class="press grid h-12 w-12 place-items-center rounded-2xl bg-orange-500 text-2xl font-black text-white shadow-lg">＋</button>`)}
+  <div class="space-y-4">
+    ${Object.keys(b).length ? Object.entries(b).map(([cur, x]) => card(`
+      <div class="flex items-end justify-between"><div><div class="text-xs font-bold uppercase tracking-wider text-slate-400">Total ${cur}</div><div class="text-3xl font-black">${fmtMoney(x.total, cur)}</div></div></div>
+      <div class="mt-4 space-y-2">${fams().map((f) => { const v = x.bal[f.id] || 0; return `<div class="flex items-center justify-between"><span>${famChip(f.id)}</span><span class="font-black ${v > 0.01 ? "text-emerald-600" : v < -0.01 ? "text-rose-600" : "text-slate-400"}">${v > 0 ? "+" : ""}${fmtMoney(v, cur)}</span></div>`; }).join("")}</div>
+      ${x.transfers.length ? `<div class="mt-4 rounded-2xl bg-slate-50 p-3"><div class="mb-2 text-sm font-black">💸 Pour équilibrer</div>${x.transfers.map((t) => `<div class="flex items-center justify-between py-1 text-sm">${famChip(t.from, true)}<span class="text-slate-400">→</span>${famChip(t.to, true)}<span class="font-black">${fmtMoney(t.amount, cur)}</span></div>`).join("")}</div>` : `<div class="mt-4 rounded-2xl bg-emerald-50 p-3 text-center text-sm font-bold text-emerald-700">Tout est équilibré ✨</div>`}
+    `)).join("") : card(`<div class="py-6 text-center"><div class="text-5xl">💶</div><p class="mt-3 font-bold">Aucune dépense</p><p class="text-sm text-slate-500">Ajoute les courses, restos, activités… le calcul se fait tout seul.</p></div>`)}
+    ${exps.length ? card(`<div class="mb-1 font-black">Historique</div>${exps.map((e) => `<button onclick="APP.openExpense('${e.id}')" class="press flex w-full items-center gap-3 border-t border-slate-100 py-3 text-left first:border-0">
+      <span class="text-2xl">${EXP_CATS[e.category] || "💳"}</span><span class="min-w-0 flex-1"><span class="block truncate font-bold">${esc(e.label)}</span><span class="text-xs text-slate-500">${fam(e.paidBy).emoji} ${esc(fam(e.paidBy).name)} · ${e.date ? new Date(e.date + "T12:00").toLocaleDateString("fr-CH", { day: "numeric", month: "short" }) : ""} · ${(e.split || []).length === fams().length || !(e.split || []).length ? "tous" : (e.split || []).map((id) => fam(id).emoji).join("")}${e.mode === "personnes" ? " · /pers." : ""}</span></span>
+      <span class="font-black">${fmtMoney(Number(e.amount), e.currency)}</span></button>`).join("")}`) : ""}
+  </div>`;
+}
+function openExpense(id) {
+  const e = S.data.expenses.find((x) => x.id === id) || { paidBy: S.me, split: fams().map((f) => f.id), currency: "EUR", mode: "familles", category: "Courses", date: new Date().toISOString().slice(0, 10) };
+  sheet(`<h2 class="text-xl font-black">${id ? "Modifier la dépense" : "Nouvelle dépense"}</h2>
+  <form onsubmit="APP.submitExpense(event)" class="mt-4 space-y-3">
+    <input type="hidden" name="id" value="${esc(e.id || "")}">
+    <div class="flex gap-2"><input name="amount" required inputmode="decimal" value="${e.amount ?? ""}" placeholder="0.00" class="min-w-0 flex-1 rounded-2xl bg-slate-100 px-4 py-4 text-3xl font-black outline-none focus:ring-2 focus:ring-orange-300">
+      <select name="currency" class="rounded-2xl bg-slate-100 px-3 font-bold">${["EUR", "CHF"].map((c) => `<option ${c === e.currency ? "selected" : ""}>${c}</option>`).join("")}</select></div>
+    ${field("label", "Pour quoi ? *", e.label, "Ex : Courses Carrefour", true)}
+    <div class="-mx-1 flex gap-2 overflow-x-auto px-1 no-scrollbar">${Object.entries(EXP_CATS).map(([c, i]) => `<label class="shrink-0 cursor-pointer"><input type="radio" name="category" value="${c}" ${c === e.category ? "checked" : ""} class="peer hidden"><span class="block rounded-full bg-slate-100 px-3 py-2 text-sm font-bold peer-checked:bg-slate-900 peer-checked:text-white">${i} ${c}</span></label>`).join("")}</div>
+    <label class="block"><span class="text-sm font-bold text-slate-600">Payé par</span>
+      <select name="paidBy" class="mt-1 w-full rounded-2xl bg-slate-100 px-4 py-3 font-semibold">${fams().map((f) => `<option value="${f.id}" ${f.id === e.paidBy ? "selected" : ""}>${f.emoji} ${esc(f.name)}</option>`).join("")}</select></label>
+    <div><div class="mb-2 flex items-center justify-between"><span class="text-sm font-bold text-slate-600">Partagé entre</span><button type="button" onclick="document.querySelectorAll('[name=split]').forEach(c=>c.checked=true)" class="text-xs font-bold text-orange-600">Tout le monde</button></div>
+      <div class="grid grid-cols-2 gap-2">${fams().map((f) => `<label class="cursor-pointer"><input type="checkbox" name="split" value="${f.id}" ${(e.split || []).includes(f.id) ? "checked" : ""} class="peer hidden"><span class="block rounded-2xl border-2 border-transparent bg-slate-100 px-3 py-3 text-sm font-bold peer-checked:border-orange-400 peer-checked:bg-orange-50">${f.emoji} ${esc(f.name)}</span></label>`).join("")}</div></div>
+    <div class="grid grid-cols-2 gap-2">${[["familles", "Par famille"], ["personnes", "Par personne"]].map(([m, l]) => `<label class="cursor-pointer"><input type="radio" name="mode" value="${m}" ${m === e.mode ? "checked" : ""} class="peer hidden"><span class="block rounded-2xl bg-slate-100 py-3 text-center text-sm font-bold peer-checked:bg-slate-900 peer-checked:text-white">${l}</span></label>`).join("")}</div>
+    <label class="block"><span class="text-sm font-bold text-slate-600">Date</span><input type="date" name="date" value="${e.date || ""}" class="mt-1 w-full rounded-2xl bg-slate-100 px-4 py-3"></label>
+    <button class="press w-full rounded-2xl bg-slate-900 py-4 text-lg font-bold text-white">Enregistrer</button>
+    ${id ? `<button type="button" onclick="if(confirm('Supprimer ?')){APP.closeSheet();APP.remove('expenses','${id}')}" class="w-full py-2 text-sm font-bold text-rose-600">Supprimer la dépense</button>` : ""}
+  </form>`);
+  if (!id) setTimeout(() => document.querySelector("[name=amount]")?.focus(), 250);
+}
+function submitExpense(ev) {
+  ev.preventDefault(); const f = ev.target;
+  const amount = parseFloat(String(f.amount.value).replace(",", ".").replace(/[^\d.]/g, ""));
+  if (!amount) return toast("Montant invalide");
+  const split = [...f.querySelectorAll("[name=split]:checked")].map((c) => c.value);
+  if (!split.length) return toast("Choisis au moins une famille");
+  const old = S.data.expenses.find((x) => x.id === f.id.value) || {};
+  closeSheet();
+  save("expenses", { ...old, id: f.id.value || uid(), amount, currency: f.currency.value, label: f.label.value.trim(), category: f.category.value,
+    paidBy: f.paidBy.value, split, mode: f.mode.value, date: f.date.value, createdAt: old.createdAt || Date.now(), by: old.by || S.me });
+}
+
+// ---------- Plus ----------
+function viewMore() {
+  const subs = { shop: viewShop, villa: viewVilla, sos: viewSos, beach: viewBeach, fams: viewFams };
+  if (S.sub && subs[S.sub]) return subs[S.sub]();
+  const open = S.data.shopping.filter((x) => !x.done).length;
+  const item = (sub, icon, title, desc) => `<button onclick="APP.go('more','${sub}')" class="press flex w-full items-center gap-4 rounded-3xl bg-white p-4 text-left shadow-sm"><span class="text-3xl">${icon}</span><span class="flex-1"><span class="block font-black">${title}</span><span class="text-sm text-slate-500">${desc}</span></span><span class="text-xl text-slate-300">›</span></button>`;
+  return `${header("Plus", "")}
+  <div class="space-y-3">
+    ${item("shop", "🛒", "Liste de courses", open ? `${open} article${open > 1 ? "s" : ""} à acheter` : "Partagée en direct")}
+    ${item("villa", "🏡", "La villa", "Équipements, règles, horaires")}
+    ${item("beach", "🏖️", "Plages & marchés", "Les meilleurs coins autour")}
+    ${item("sos", "🚑", "Urgences", "Hôpitaux, numéros utiles")}
+    ${item("fams", "👨‍👩‍👧‍👦", "Les familles", "Noms, nombre de personnes")}
+    <a href="/comparatif.html" class="press flex w-full items-center gap-4 rounded-3xl bg-white p-4 shadow-sm"><span class="text-3xl">🗂️</span><span class="flex-1"><span class="block font-black">Ancien comparatif des villas</span><span class="text-sm text-slate-500">Les 16 villas étudiées</span></span><span class="text-xl text-slate-300">›</span></a>
+    <div class="pt-2">${btn(`${myFam().emoji} Changer de famille`, "APP.switchFam()", "w-full bg-slate-200 text-slate-800")}</div>
+    <button onclick="APP.installTip()" class="w-full py-3 text-sm font-bold text-orange-600">📱 Installer l'appli sur l'écran d'accueil</button>
+  </div>`;
+}
+const back = (title, sub) => header(`<button onclick="APP.go('more')" class="mr-1 text-orange-600">‹</button> ${title}`, sub);
+
+function viewShop() {
+  const items = [...S.data.shopping].sort((a, b) => (a.done - b.done) || (b.createdAt - a.createdAt));
+  const done = items.filter((x) => x.done).length;
+  return `${back("Courses", "Coche en direct au magasin")}
+  <form onsubmit="APP.addShop(event)" class="mb-4 flex gap-2"><input id="shopIn" placeholder="Ajouter… (ex : 6 pastèques)" class="min-w-0 flex-1 rounded-2xl bg-white px-4 py-4 shadow-sm outline-none focus:ring-2 focus:ring-orange-300"><button class="press rounded-2xl bg-orange-500 px-5 text-xl font-black text-white">＋</button></form>
+  ${card(items.length ? items.map((x) => `<div class="flex items-center gap-3 border-t border-slate-100 py-2 first:border-0">
+    <button onclick="APP.toggleShop('${x.id}')" class="press grid h-9 w-9 shrink-0 place-items-center rounded-xl border-2 ${x.done ? "border-emerald-500 bg-emerald-500 text-white" : "border-slate-300"}">${x.done ? "✓" : ""}</button>
+    <span class="flex-1 ${x.done ? "text-slate-400 line-through" : "font-semibold"}">${esc(x.text)}</span><span class="text-sm">${fam(x.by).emoji}</span>
+    <button onclick="APP.remove('shopping','${x.id}')" class="px-2 text-slate-300">✕</button></div>`).join("") : `<p class="py-4 text-center text-slate-500">La liste est vide 🛒</p>`)}
+  ${done ? `<button onclick="APP.clearShop()" class="mt-3 w-full py-3 text-sm font-bold text-slate-500">Effacer les ${done} article${done > 1 ? "s" : ""} cochés</button>` : ""}`;
+}
+function addShop(e) {
+  e.preventDefault(); const t = $("#shopIn").value.trim(); if (!t) return;
+  t.split(/[\n,;]+/).map((s) => s.trim()).filter(Boolean).forEach((txt) => save("shopping", { id: uid(), text: txt, done: false, by: S.me, createdAt: Date.now() }, true));
+  setTimeout(() => $("#shopIn")?.focus(), 30);
+}
+function toggleShop(id) { vibrate(); const x = S.data.shopping.find((s) => s.id === id); save("shopping", { ...x, done: !x.done }, true); }
+function clearShop() { S.data.shopping.filter((x) => x.done).forEach((x) => remove("shopping", x.id)); }
+
+function viewVilla() {
+  const V = window.VILLA_INFO, v = settings().villa;
+  return `${back("La villa", V.name + " · " + V.town)}
+  <div class="space-y-4">
+    ${card(`<div class="grid grid-cols-2 gap-2 text-sm"><div class="rounded-2xl bg-sky-50 p-3"><div class="text-slate-500">Arrivée</div><div class="font-black">Sam. 7 août · 17h30</div></div><div class="rounded-2xl bg-amber-50 p-3"><div class="text-slate-500">Départ</div><div class="font-black">Sam. 14 août · 10h</div></div></div>
+      <div class="mt-3 text-sm text-slate-600">📍 ${esc(v.address)}</div>
+      <div class="mt-3 grid grid-cols-2 gap-2"><a href="${dirUrl(v.lat, v.lon)}" target="_blank" class="press rounded-2xl bg-slate-900 py-3 text-center text-sm font-bold text-white">🧭 Itinéraire</a><a href="${V.link}" target="_blank" class="press rounded-2xl bg-slate-100 py-3 text-center text-sm font-bold">🔗 Annonce</a></div>
+      <button onclick="APP.editVilla()" class="mt-2 w-full py-2 text-xs font-bold text-orange-600">✏️ Compléter l'adresse exacte</button>`)}
+    ${card(`<div class="mb-2 font-black">Équipements</div><ul class="space-y-2 text-[15px]">${V.facts.map((f) => `<li>${esc(f)}</li>`).join("")}</ul>`)}
+    ${card(`<div class="mb-2 font-black">⚠️ Règles de la maison</div><ul class="list-disc space-y-1 pl-5 text-[15px] text-slate-700">${V.rules.map((f) => `<li>${esc(f)}</li>`).join("")}</ul>`)}
+    <p class="px-2 text-xs text-slate-400">Infos reprises de l'annonce Abritel, à confirmer avec la propriétaire.</p>
+  </div>`;
+}
+function editVilla() {
+  const v = settings().villa;
+  sheet(`<h2 class="text-xl font-black">Adresse de la villa</h2><p class="text-sm text-slate-500">Sert à l'itinéraire, la météo et les temps de trajet.</p>
+    <form onsubmit="APP.saveVilla(event)" class="mt-4 space-y-3">${field("address", "Adresse", v.address)}
+    <p class="text-xs text-slate-500">Les coordonnées se calculent toutes seules depuis l'adresse.</p>
+    <button class="press w-full rounded-2xl bg-slate-900 py-4 font-bold text-white">Enregistrer</button></form>`);
+}
+async function saveVilla(e) {
+  e.preventDefault(); const address = e.target.address.value.trim(); const s = settings();
+  closeSheet(); toast("⏳ Recherche de l'adresse…");
+  let lat = s.villa.lat, lon = s.villa.lon;
+  try { const d = await api("GET", null, `?q=${encodeURIComponent(address)}`, "/api/preview"); if (d.lat) { lat = d.lat; lon = d.lon; } else toast("Adresse non trouvée, position inchangée"); } catch {}
+  S.weather = null;
+  save("settings", { ...s, villa: { address, lat, lon } });
+}
+
+function viewSos() {
+  return `${back("Urgences", "En cas de doute : 15 ou 112")}
+  <div class="space-y-3">${window.EMERGENCY.map((x) => `<div class="rounded-3xl bg-white p-4 shadow-sm"><div class="flex items-center gap-3">
+    <div class="min-w-0 flex-1"><div class="font-black">${esc(x.label)}</div>${x.note ? `<div class="text-sm text-slate-500">${esc(x.note)}</div>` : ""}</div>
+    ${x.phone ? `<a href="tel:${x.phone}" class="press shrink-0 rounded-2xl bg-rose-500 px-4 py-3 font-black text-white">📞 ${x.phone.length > 5 ? x.phone.replace(/(\d{2})(?=\d)/g, "$1 ") : x.phone}</a>` : ""}</div>
+    ${x.maps ? `<a href="${mapsUrl(x.maps)}" target="_blank" class="mt-2 block rounded-2xl bg-slate-50 py-2 text-center text-sm font-bold text-sky-700">🗺️ Y aller</a>` : ""}</div>`).join("")}
+    <a href="https://www.google.com/maps/search/pharmacie/@${settings().villa.lat},${settings().villa.lon},14z" target="_blank" class="press block rounded-3xl bg-emerald-500 p-4 text-center font-black text-white">💊 Pharmacies autour de la villa</a>
+  </div>`;
+}
+function viewBeach() {
+  const row = (x) => `<a href="${mapsUrl(x.maps)}" target="_blank" class="press block border-t border-slate-100 py-3 first:border-0"><div class="flex items-center justify-between"><div class="font-bold">${esc(x.name)}</div><span class="text-sky-600">🗺️</span></div><div class="text-sm text-slate-500">${esc(x.note)}</div></a>`;
+  return `${back("Plages & marchés", "Les plages sont à ~15–35 min en voiture")}
+  <div class="space-y-4">${card(`<div class="mb-1 font-black">🏖️ Plages familles</div>${window.BEACHES.map(row).join("")}`)}${card(`<div class="mb-1 font-black">🧺 Marchés</div>${window.MARKETS.map(row).join("")}`)}
+  <p class="px-2 text-xs text-slate-400">Horaires repérés en 2026, à revérifier sur place.</p></div>`;
+}
+function viewFams() {
+  const fs = fams();
+  const total = fs.reduce((a, f) => a + famSize(f), 0);
+  const kids = fs.reduce((a, f) => a + famCounts(f).kids, 0);
+  return `${back("Les familles", `${fs.length} familles · ${total} personnes dont ${kids} enfants`)}
+  <div class="space-y-3">${fs.map((f) => { const c = famCounts(f), m = f.members || []; return `<button onclick="APP.editFam('${f.id}')" class="press block w-full rounded-3xl bg-white p-4 text-left shadow-sm" style="border-left:6px solid ${f.color}">
+    <div class="flex items-center gap-4"><span class="text-3xl">${f.emoji}</span><span class="flex-1"><span class="block font-black">${esc(f.name)} ${f.id === S.me ? `<span class="text-xs text-orange-600">(toi)</span>` : ""}</span><span class="text-sm text-slate-500">${plural(c.adults, "adulte")} · ${plural(c.kids, "enfant")}</span></span><span class="text-slate-300">✏️</span></div>
+    ${m.length ? `<div class="mt-3 flex flex-wrap gap-1.5">${m.map((x) => { const a = ageAt(x.birth); return `<span class="rounded-full ${x.type === "enfant" ? "bg-pink-50 text-pink-700" : "bg-slate-100 text-slate-700"} px-2.5 py-1 text-xs font-bold">${x.type === "enfant" ? "🧒" : "🧑"} ${esc(x.name)}${a != null ? ` · ${a} ans` : ""}</span>`; }).join("")}</div>` : `<div class="mt-2 text-xs font-semibold text-orange-600">＋ Ajoute les membres de la famille</div>`}
+  </button>`; }).join("")}
+    <button onclick="APP.addFam()" class="press w-full rounded-3xl border-2 border-dashed border-slate-300 py-4 font-bold text-slate-500">＋ Ajouter une famille</button>
+    <p class="px-2 text-xs text-slate-400">Les âges sont calculés au 7 août 2027. Le nombre de personnes sert aux inscriptions et au partage des dépenses « par personne ».</p></div>`;
+}
+function editFam(id) {
+  const f = fam(id), m = f.members || [];
+  sheet(`<h2 class="text-xl font-black">${f.emoji} ${esc(f.name)}</h2>
+  <form onsubmit="APP.saveFam(event,'${id}')" class="mt-4 space-y-4">${field("name", "Nom de la famille", f.name, "Ex : Famille Morand", true)}
+    <div><div class="mb-2 text-sm font-bold text-slate-600">Emoji</div><div class="grid grid-cols-6 gap-2">${EMOJIS.map((e) => `<label class="cursor-pointer"><input type="radio" name="emoji" value="${e}" ${e === f.emoji ? "checked" : ""} class="peer hidden"><span class="block rounded-2xl bg-slate-100 py-2 text-center text-2xl peer-checked:bg-orange-200">${e}</span></label>`).join("")}</div></div>
+    <button class="press w-full rounded-2xl bg-slate-900 py-3 font-bold text-white">Enregistrer le nom</button></form>
+  <div class="mt-6"><div class="mb-2 font-black">👨‍👩‍👧‍👦 Membres (${m.length})</div>
+    <div class="space-y-2">${m.map((x) => { const a = ageAt(x.birth); return `<div class="flex items-center gap-3 rounded-2xl bg-slate-50 p-3"><span class="text-2xl">${x.type === "enfant" ? "🧒" : "🧑"}</span>
+      <div class="min-w-0 flex-1"><div class="font-bold">${esc(x.name)}</div><div class="text-xs text-slate-500">${x.type === "enfant" ? "Enfant" : "Adulte"}${x.birth ? ` · né(e) le ${new Date(x.birth + "T12:00").toLocaleDateString("fr-CH")} · ${a} ans en août 2027` : ""}</div></div>
+      <button onclick="APP.editMember('${id}','${x.id}')" class="px-2 text-slate-400">✏️</button><button onclick="APP.delMember('${id}','${x.id}')" class="px-2 text-slate-400">✕</button></div>`; }).join("") || `<p class="text-sm text-slate-400">Aucun membre pour l'instant.</p>`}</div>
+    <button onclick="APP.editMember('${id}')" class="press mt-3 w-full rounded-2xl bg-orange-500 py-3 font-bold text-white">＋ Ajouter un membre</button></div>`);
+}
+function editMember(fid, mid) {
+  const f = fam(fid), x = (f.members || []).find((m) => m.id === mid) || { type: "adulte" };
+  sheet(`<h2 class="text-xl font-black">${mid ? "Modifier" : "Nouveau membre"}</h2><p class="text-sm text-slate-500">${f.emoji} ${esc(f.name)}</p>
+  <form onsubmit="APP.saveMember(event,'${fid}','${mid || ""}')" class="mt-4 space-y-4">
+    ${field("mname", "Prénom *", x.name, "Ex : Léa", true)}
+    <div class="grid grid-cols-2 gap-2">${[["adulte", "🧑 Adulte"], ["enfant", "🧒 Enfant"]].map(([t, l]) => `<label class="cursor-pointer"><input type="radio" name="type" value="${t}" ${t === x.type ? "checked" : ""} class="peer hidden"><span class="block rounded-2xl bg-slate-100 py-3 text-center font-bold peer-checked:bg-slate-900 peer-checked:text-white">${l}</span></label>`).join("")}</div>
+    <label class="block"><span class="text-sm font-bold text-slate-600">Date de naissance</span><input type="date" name="birth" value="${x.birth || ""}" max="2027-08-14" class="mt-1 w-full rounded-2xl bg-slate-100 px-4 py-3"></label>
+    <p class="text-xs text-slate-400">Sert à calculer les âges (activités adaptées) et à repérer les anniversaires pendant les vacances 🎂</p>
+    <button class="press w-full rounded-2xl bg-slate-900 py-4 font-bold text-white">Enregistrer</button></form>`);
+  setTimeout(() => document.querySelector("[name=mname]")?.focus(), 250);
+}
+async function saveMember(e, fid, mid) {
+  e.preventDefault(); const f = e.target; const s = settings();
+  const birth = f.birth.value;
+  let type = f.type.value;
+  const age = ageAt(birth);
+  if (age != null) type = age < 18 ? "enfant" : "adulte";
+  const member = { id: mid || uid(), name: f.mname.value.trim(), type, birth };
+  s.families = s.families.map((x) => { if (x.id !== fid) return x; const ms = [...(x.members || [])]; const i = ms.findIndex((m) => m.id === member.id); if (i >= 0) ms[i] = member; else ms.push(member); return { ...x, members: ms }; });
+  await save("settings", s, true); toast("Membre enregistré ✓"); editFam(fid);
+}
+async function delMember(fid, mid) {
+  if (!confirm("Retirer ce membre ?")) return;
+  const s = settings();
+  s.families = s.families.map((x) => x.id === fid ? { ...x, members: (x.members || []).filter((m) => m.id !== mid) } : x);
+  await save("settings", s, true); editFam(fid);
+}
+function saveFam(e, id) {
+  e.preventDefault(); const f = e.target; const s = settings();
+  s.families = s.families.map((x) => x.id === id ? { ...x, name: f.name.value.trim(), emoji: f.emoji.value } : x);
+  save("settings", s); editFam(id);
+}
+function addFam() {
+  const s = settings(); const n = s.families.length + 1;
+  s.families.push({ id: "f" + uid().slice(-5), name: "Famille " + n, emoji: EMOJIS[(n - 1) % EMOJIS.length], color: COLORS[(n - 1) % COLORS.length], adults: 0, kids: 0, members: [] });
+  save("settings", s);
+}
+
+// ---------- Feuille (bottom sheet) ----------
+function sheet(html) {
+  $("#modal").innerHTML = `<div class="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/50" onclick="if(event.target===this)APP.closeSheet()">
+    <div class="sheet-enter relative max-h-[92vh] w-full max-w-xl overflow-y-auto rounded-t-[28px] bg-white p-5 safe-b shadow-2xl">
+      <div class="sticky -top-5 z-10 -mx-5 -mt-5 mb-1 flex justify-center bg-transparent pt-2"><div class="h-1.5 w-12 rounded-full bg-slate-300"></div></div>
+      <button onclick="APP.closeSheet()" class="absolute right-3 top-3 z-10 grid h-9 w-9 place-items-center rounded-full bg-slate-900/60 text-white">✕</button>
+      ${html}<div class="h-4"></div></div></div>`;
+  document.body.style.overflow = "hidden";
+}
+function closeSheet() { $("#modal").innerHTML = ""; document.body.style.overflow = ""; fetchPreview._last = null; }
+
+// ---------- Navigation ----------
+function go(tab, sub) {
+  vibrate();
+  if (tab === "acts" && sub === "vote") { S.actFilter = "vote"; sub = null; }
+  S.tab = tab; S.sub = sub || null;
+  renderView(); window.scrollTo({ top: 0 });
+}
+function switchFam() { S.me = ""; ls.del("vac_family"); render(); }
+function pick(id) { S.me = id; ls.set("vac_family", id); S.tab = "home"; render(); }
+function installTip() {
+  const ios = /iphone|ipad/i.test(navigator.userAgent);
+  sheet(`<h2 class="text-xl font-black">📱 Installer l'appli</h2><ol class="mt-4 list-decimal space-y-3 pl-5 text-[15px]">
+    ${ios ? `<li>Ouvre ce site dans <b>Safari</b></li><li>Touche le bouton <b>Partager</b> (carré avec flèche)</li><li>Choisis <b>« Sur l'écran d'accueil »</b></li>` : `<li>Ouvre ce site dans <b>Chrome</b></li><li>Touche le menu <b>⋮</b> en haut à droite</li><li>Choisis <b>« Ajouter à l'écran d'accueil »</b></li>`}</ol>
+    <p class="mt-4 text-sm text-slate-500">L'icône s'ouvre ensuite comme une vraie appli, en plein écran.</p>`);
+}
+
+// ---------- Démarrage ----------
+window.APP = { go, login, pick, switchFam, filter: (f) => { S.actFilter = f; renderView(); }, vote, openPropose, fetchPreview, calcRoute, submitAct, proposeIdea,
+  openAct, editAct, delAct, rsvp, addCom, delCom, openSchedule, submitSchedule, unschedule, pickForSlot, exportIcs, openExpense, submitExpense,
+  addShop, toggleShop, clearShop, editVilla, saveVilla, editFam, saveFam, addFam, editMember, saveMember, delMember, closeSheet, remove, installTip };
+
+render();
+setInterval(() => { if (document.visibilityState === "visible") load(); }, 15000);
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") load(); });
+})();
