@@ -406,19 +406,38 @@ async function loadWeather() {
   const v = settings().villa;
   if (!S.weather) {
     try {
-      const r = await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${v.lat}&longitude=${v.lon}&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=Europe%2FParis&forecast_days=7`);
-      S.weather = await r.json();
+      const [r, m] = await Promise.all([
+        fetch(`https://api.open-meteo.com/v1/forecast?latitude=${v.lat}&longitude=${v.lon}&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,wind_speed_10m_max,wind_gusts_10m_max,wind_direction_10m_dominant&current=temperature_2m,wind_speed_10m,wind_direction_10m&wind_speed_unit=kmh&timezone=Europe%2FParis&forecast_days=7`).then((x) => x.json()),
+        // Mer : baie de Cannes (plus proche point marin de la villa)
+        fetch(`https://marine-api.open-meteo.com/v1/marine?latitude=43.53&longitude=7.03&hourly=sea_surface_temperature&current=sea_surface_temperature,wave_height&timezone=Europe%2FParis&forecast_days=7`).then((x) => x.json()).catch(() => null),
+      ]);
+      S.weather = r; S.marine = m;
     } catch { el.textContent = "Météo indisponible"; return; }
   }
   const d = S.weather.daily;
   if (!d) { el.textContent = "Météo indisponible"; return; }
   const ico = (c) => c === 0 ? "☀️" : c <= 2 ? "🌤️" : c === 3 ? "☁️" : c <= 48 ? "🌫️" : c <= 67 ? "🌧️" : c <= 77 ? "🌨️" : c <= 82 ? "🌦️" : "⛈️";
+  const dir = (deg) => ["N", "NE", "E", "SE", "S", "SO", "O", "NO"][Math.round(((deg || 0) % 360) / 45) % 8];
+  const arrow = (deg) => `<span class="inline-block" style="transform:rotate(${(deg || 0) + 180}deg)">↑</span>`;
+  // température de la mer par jour (valeur de 14h)
+  const seaDay = {};
+  const mh = S.marine && S.marine.hourly;
+  if (mh && mh.time) mh.time.forEach((t, i) => { if (t.endsWith("T14:00") && mh.sea_surface_temperature[i] != null) seaDay[t.slice(0, 10)] = mh.sea_surface_temperature[i]; });
+  const cur = S.weather.current || {}, mc = (S.marine && S.marine.current) || {};
   const el2 = $("#weather"); if (!el2) return;
-  el2.innerHTML = `<div class="flex gap-2 overflow-x-auto no-scrollbar -mx-1 px-1">${d.time.map((t, i) => `
-    <div class="w-16 shrink-0 rounded-2xl bg-slate-50 p-2 text-center"><div class="text-[11px] font-bold text-slate-500">${i === 0 ? "Auj." : new Date(t + "T12:00").toLocaleDateString("fr-CH", { weekday: "short" })}</div>
-    <div class="my-1 text-2xl">${ico(d.weather_code[i])}</div><div class="text-sm font-black text-slate-900">${Math.round(d.temperature_2m_max[i])}°</div><div class="text-xs text-slate-400">${Math.round(d.temperature_2m_min[i])}°</div>
+  el2.innerHTML = `
+    <div class="mb-3 grid grid-cols-3 gap-2 text-center">
+      <div class="rounded-2xl bg-orange-50 p-2"><div class="text-[11px] font-bold text-orange-700">☀️ Air</div><div class="text-lg font-black">${cur.temperature_2m != null ? Math.round(cur.temperature_2m) + "°" : "–"}</div></div>
+      <div class="rounded-2xl bg-sky-50 p-2"><div class="text-[11px] font-bold text-sky-700">🌊 Mer</div><div class="text-lg font-black">${mc.sea_surface_temperature != null ? Math.round(mc.sea_surface_temperature) + "°" : "–"}</div>${mc.wave_height != null ? `<div class="text-[10px] text-sky-700">vagues ${mc.wave_height.toFixed(1)} m</div>` : ""}</div>
+      <div class="rounded-2xl bg-slate-100 p-2"><div class="text-[11px] font-bold text-slate-600">💨 Vent</div><div class="text-lg font-black">${cur.wind_speed_10m != null ? Math.round(cur.wind_speed_10m) : "–"}<span class="text-xs font-bold"> km/h</span></div><div class="text-[10px] text-slate-500">${cur.wind_direction_10m != null ? `${arrow(cur.wind_direction_10m)} ${dir(cur.wind_direction_10m)}` : ""}</div></div>
+    </div>
+    <div class="flex gap-2 overflow-x-auto no-scrollbar -mx-1 px-1">${d.time.map((t, i) => `
+    <div class="w-[72px] shrink-0 rounded-2xl bg-slate-50 p-2 text-center"><div class="text-[11px] font-bold text-slate-500">${i === 0 ? "Auj." : new Date(t + "T12:00").toLocaleDateString("fr-CH", { weekday: "short" })}</div>
+    <div class="my-1 text-2xl">${ico(d.weather_code[i])}</div><div class="text-sm font-black text-slate-900">${Math.round(d.temperature_2m_max[i])}° <span class="text-xs font-semibold text-slate-400">${Math.round(d.temperature_2m_min[i])}°</span></div>
+    ${seaDay[t] != null ? `<div class="mt-0.5 text-[11px] font-bold text-sky-600">🌊 ${Math.round(seaDay[t])}°</div>` : ""}
+    <div class="text-[11px] font-semibold ${d.wind_speed_10m_max[i] >= 30 ? "text-rose-600" : "text-slate-500"}">💨 ${Math.round(d.wind_speed_10m_max[i])} ${arrow(d.wind_direction_10m_dominant[i])}</div>
     ${d.precipitation_probability_max[i] > 20 ? `<div class="text-[10px] font-bold text-sky-600">💧${d.precipitation_probability_max[i]}%</div>` : ""}</div>`).join("")}</div>
-    ${new Date() < START ? `<p class="mt-2 text-xs text-slate-400">Prévisions actuelles. Pendant les vacances, ce seront celles de votre semaine.</p>` : ""}`;
+    <p class="mt-2 text-[11px] text-slate-400">Vent max en km/h · mer mesurée dans la baie de Cannes${new Date() < START ? " · prévisions actuelles, celles de votre semaine apparaîtront pendant les vacances" : ""}.</p>`;
 }
 
 // ---------- Activités ----------
