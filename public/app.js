@@ -173,18 +173,19 @@ function render() {
   app.innerHTML = `
     <main id="view" class="mx-auto max-w-xl px-4 pb-28 safe-t"></main>
     <nav class="fixed inset-x-0 bottom-0 z-40 border-t border-slate-200 bg-white/95 backdrop-blur safe-b">
-      <div class="mx-auto grid max-w-xl grid-cols-5">
-        ${navBtn("home", "🏠", "Accueil")}${navBtn("acts", "🎯", "Activités")}${navBtn("plan", "📅", "Programme")}${navBtn("money", "💶", "Dépenses")}${navBtn("more", "☰", "Plus")}
+      <div class="mx-auto grid max-w-xl grid-cols-6">
+        ${navBtn("home", "🏠", "Accueil")}${navBtn("acts", "🎯", "Activités")}${navBtn("restos", "🍽️", "Restos")}${navBtn("plan", "📅", "Programme")}${navBtn("money", "💶", "Dépenses")}${navBtn("more", "☰", "Plus")}
       </div>
     </nav>`;
   renderView();
 }
-const navBtn = (id, icon, label) => `<button data-tab="${id}" onclick="APP.go('${id}')" class="press flex flex-col items-center gap-0.5 pt-2 pb-1 text-[11px] font-semibold ${S.tab === id ? "text-orange-600" : "text-slate-500"}"><span class="text-2xl leading-none">${icon}</span>${label}</button>`;
+const navActive = (id) => id === "restos" ? S.tab === "acts" && curKind() === "resto" : id === "acts" ? S.tab === "acts" && curKind() !== "resto" : S.tab === id;
+const navBtn = (id, icon, label) => `<button data-tab="${id}" onclick="APP.go('${id}')" class="press flex flex-col items-center gap-0.5 pt-2 pb-1 text-[10px] font-semibold ${navActive(id) ? "text-orange-600" : "text-slate-500"}"><span class="text-[22px] leading-none">${icon}</span>${label}</button>`;
 
 function renderView() {
   const v = $("#view");
   if (!v || !S.data) return;
-  document.querySelectorAll("nav [data-tab]").forEach((b) => { const on = b.dataset.tab === S.tab; b.classList.toggle("text-orange-600", on); b.classList.toggle("text-slate-500", !on); });
+  document.querySelectorAll("nav [data-tab]").forEach((b) => { const on = navActive(b.dataset.tab); b.classList.toggle("text-orange-600", on); b.classList.toggle("text-slate-500", !on); });
   const views = { home: viewHome, acts: viewActs, plan: viewPlan, money: viewMoney, more: viewMore };
   v.innerHTML = views[S.tab]();
   if (S.tab === "home") loadWeather();
@@ -464,8 +465,7 @@ function viewActs() {
   const sub = t === "vote" ? "Glisse la carte ou touche ❤️ / 👎" : t === "top" ? "La liste commune, classée par votes" : t === "map" ? "Autour de la villa" : t === "mine" ? "Votre liste perso · envoyez dans la commune ce que vous voulez" : "Repérés autour de Mougins";
   const kindBtn = (k, l) => `<button onclick="APP.setKind('${k}')" class="press flex-1 rounded-full py-2 text-sm font-black ${curKind() === k ? "bg-slate-900 text-white" : "text-slate-500"}">${l}</button>`;
   return `${header(R ? "Restos" : "Activités", sub, `<button onclick="APP.openPropose()" class="press flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full bg-orange-500 px-4 py-2.5 text-sm font-black text-white shadow-lg shadow-orange-500/30">＋ ${t === "mine" ? "Ajouter" : "Proposer"}</button>`)}
-  <div class="-mt-2 mb-2 flex gap-1 rounded-full bg-white p-1 shadow-sm">${kindBtn("activity", "🎯 Activités")}${kindBtn("resto", "🍽️ Restos")}</div>
-  <div class="mb-4 flex gap-1 rounded-2xl bg-slate-200/70 p-1">${tab("mine", "🔒 Perso", nMine)}${tab("top", "🌍 Commune", "")}${tab("vote", "🗳️ Voter", toVote.length)}${tab("map", "🗺️", "")}${tab("ideas", "💡", nIdeas)}</div>
+  <div class="-mt-2 mb-4 flex gap-1 rounded-2xl bg-slate-200/70 p-1">${tab("mine", "🔒 Perso", nMine)}${tab("top", "🌍 Commune", "")}${tab("vote", "🗳️ Voter", toVote.length)}${tab("map", "🗺️", "")}${tab("ideas", "💡", nIdeas)}</div>
   ${body}`;
 }
 const voteDeck = () => kindActs().filter((a) => !votesOf(a.id).mine && !(S.skipped || []).includes(a.id)).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
@@ -1773,6 +1773,7 @@ function closeSheet() { $("#modal").innerHTML = ""; document.body.style.overflow
 // ---------- Navigation ----------
 function go(tab, sub) {
   vibrate();
+  if (tab === "restos" || tab === "acts") { const k = tab === "restos" ? "resto" : "activity"; if (curKind() !== k || S.tab !== "acts") { S.kind = k; S.actTab = null; S.actFilter = "all"; } tab = "acts"; }
   if (sub === "trash") S.trash = null;
   
   S.tab = tab; S.sub = sub || null;
