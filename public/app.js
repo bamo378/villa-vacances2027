@@ -103,6 +103,17 @@ async function remove(col, id) {
   try { await api("DELETE", null, `?col=${col}&id=${encodeURIComponent(id)}`); } catch { toast("⚠️ Pas de réseau"); }
 }
 
+// Relit les réglages sur le serveur juste avant de les modifier (évite d'écraser les changements d'une autre famille)
+async function freshSettings() {
+  try {
+    const d = await api("GET");
+    S.ver = d.v; delete d.v; d.photos = d.photos || []; S.data = d; S.lastJSON = JSON.stringify(d);
+  } catch {}
+  return settings();
+}
+const localDate = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+const safeUrl = (u) => (/^https?:\/\//i.test(String(u || "").trim()) ? String(u).trim() : "");
+
 // ---------- Données dérivées ----------
 function settings() {
   const s = (S.data?.settings || []).find((x) => x.id === "main") || {};
@@ -226,7 +237,7 @@ function viewHome() {
 
   const notVoted = S.data.activities.filter((a) => !votesOf(a.id).mine).length;
   const top = sortedActs().slice(0, 3);
-  const today = new Date().toISOString().slice(0, 10);
+  const today = localDate();
   const todayActs = DAYS.includes(today) ? S.data.activities.filter((a) => a.date === today) : [];
 
   return `
@@ -280,7 +291,7 @@ async function fetchListingPhotos(force) {
     const d = await api("GET", null, `?url=${encodeURIComponent(window.VILLA_INFO.link)}&noimg=1`, "/api/preview");
     const imgs = [...new Set([d.image, ...(d.images || [])].filter(Boolean))];
     if (!imgs.length) { if (force) toast("Abritel n'a pas renvoyé de photos, réessaie plus tard"); return; }
-    const s = settings();
+    const s = await freshSettings();
     s.villa = { ...s.villa, listingPhotos: imgs.slice(0, 40), ...(d.lat && !s.villa.manual ? { lat: d.lat, lon: d.lon } : {}) };
     await save("settings", s, true);
     if (force) toast(`${imgs.length} photos récupérées 📸`);
@@ -373,7 +384,7 @@ function viewPhoto(id, album) {
   v.addEventListener("touchend", (e) => { if (x0 == null || list.length < 2) return; const dx = e.changedTouches[0].clientX - x0; if (Math.abs(dx) > 50) viewPhoto((dx < 0 ? next : prev).id, album); x0 = null; });
 }
 function closeViewer() { closeSheet(); }
-async function setCover(id) { const s = settings(); s.cover = id; await save("settings", s, true); toast("Photo d'accueil choisie ⭐"); viewPhoto(id, "villa"); }
+async function setCover(id) { const s = await freshSettings(); s.cover = id; await save("settings", s, true); toast("Photo d'accueil choisie ⭐"); viewPhoto(id, "villa"); }
 async function delPhoto(id, album) {
   if (!confirm("Supprimer cette photo ?")) return;
   S.data.photos = (S.data.photos || []).filter((p) => p.id !== id);
@@ -638,7 +649,7 @@ async function submitAct(e) {
   const f = e.target, g = (n) => f[n].value.trim();
   const old = S.data.activities.find((a) => a.id === g("id")) || {};
   const item = {
-    ...old, id: g("id") || uid(), title: g("title"), url: f.url2 ? g("url2") : g("url"), image: g("image"), place: g("place"), category: g("category") === "Autre" ? guessCat(g("title") + " " + g("description")) : g("category"),
+    ...old, id: g("id") || uid(), title: g("title"), url: safeUrl(f.url2 ? g("url2") : g("url")), image: g("image"), place: g("place"), category: g("category") === "Autre" ? guessCat(g("title") + " " + g("description")) : g("category"),
     price: g("price"), kids: f.kids.checked, description: g("description"),
     lat: g("lat") ? Number(g("lat")) : null, lon: g("lon") ? Number(g("lon")) : null,
     driveMin: g("driveMin") ? Number(g("driveMin")) : null, driveKm: g("driveKm") ? Number(g("driveKm")) : null,
@@ -680,7 +691,7 @@ function openAct(id) {
     </div>
     ${a.description ? `<p class="mt-3 whitespace-pre-line text-[15px] text-slate-700">${esc(a.description)}</p>` : ""}
     <div class="mt-4 grid grid-cols-2 gap-2">
-      ${a.url ? `<a href="${esc(a.url)}" target="_blank" rel="noopener" class="press rounded-2xl bg-slate-900 py-3 text-center text-sm font-bold text-white">🔗 Ouvrir le lien</a>` : `<a href="https://www.google.com/search?q=${encodeURIComponent(a.title + " " + (a.place || ""))}" target="_blank" class="press rounded-2xl bg-slate-900 py-3 text-center text-sm font-bold text-white">🔎 Rechercher</a>`}
+      ${safeUrl(a.url) ? `<a href="${esc(safeUrl(a.url))}" target="_blank" rel="noopener" class="press rounded-2xl bg-slate-900 py-3 text-center text-sm font-bold text-white">🔗 Ouvrir le lien</a>` : `<a href="https://www.google.com/search?q=${encodeURIComponent(a.title + " " + (a.place || ""))}" target="_blank" class="press rounded-2xl bg-slate-900 py-3 text-center text-sm font-bold text-white">🔎 Rechercher</a>`}
       ${a.lat ? `<a href="${dirUrl(a.lat, a.lon)}" target="_blank" class="press rounded-2xl bg-sky-50 py-3 text-center text-sm font-bold text-sky-700">🧭 Itinéraire</a>` : a.place ? `<a href="${mapsUrl(a.place)}" target="_blank" class="press rounded-2xl bg-sky-50 py-3 text-center text-sm font-bold text-sky-700">🗺️ Carte</a>` : ""}
     </div>
     <div class="mt-4 rounded-2xl bg-slate-50 p-3">
@@ -759,7 +770,7 @@ function unschedule(id) { const a = S.data.activities.find((x) => x.id === id); 
 // ---------- Programme ----------
 function viewPlan() {
   const acts = S.data.activities;
-  const today = new Date().toISOString().slice(0, 10);
+  const today = localDate();
   const mode = S.planMode || "grid";
   const seg = (id, l) => `<button onclick="APP.planMode('${id}')" class="press flex-1 rounded-xl py-2 text-sm font-bold ${mode === id ? "bg-white shadow-sm" : "text-slate-500"}">${l}</button>`;
   const top = `${header("Programme", "Samedi 7 → samedi 14 août 2027", `<button onclick="APP.exportIcs()" class="press rounded-2xl bg-white px-3 py-2 text-sm font-bold shadow-sm">📲 Agenda</button>`)}
@@ -882,7 +893,7 @@ function viewMoney() {
   </div>`;
 }
 function openExpense(id) {
-  const e = S.data.expenses.find((x) => x.id === id) || { paidBy: S.me, split: fams().map((f) => f.id), currency: "EUR", mode: "familles", category: "Courses", date: new Date().toISOString().slice(0, 10) };
+  const e = S.data.expenses.find((x) => x.id === id) || { paidBy: S.me, split: fams().map((f) => f.id), currency: "EUR", mode: "familles", category: "Courses", date: localDate() };
   sheet(`<h2 class="text-xl font-black">${id ? "Modifier la dépense" : "Nouvelle dépense"}</h2>
   <form onsubmit="APP.submitExpense(event)" class="mt-4 space-y-3">
     <input type="hidden" name="id" value="${esc(e.id || "")}">
@@ -983,8 +994,9 @@ function editVilla() {
     <button class="press w-full rounded-2xl bg-slate-900 py-4 font-bold text-white">Enregistrer</button></form>`);
 }
 async function saveVilla(e) {
-  e.preventDefault(); const address = e.target.address.value.trim(); const s = settings();
+  e.preventDefault(); const address = e.target.address.value.trim();
   closeSheet(); toast("⏳ Recherche de l'adresse…");
+  const s = await freshSettings();
   let lat = s.villa.lat, lon = s.villa.lon;
   try { const d = await api("GET", null, `?q=${encodeURIComponent(address)}&noimg=1`, "/api/preview"); if (d.lat) { lat = d.lat; lon = d.lon; } else toast("Adresse non trouvée, position inchangée"); } catch {}
   S.weather = null;
@@ -1042,7 +1054,7 @@ function editMember(fid, mid) {
   setTimeout(() => document.querySelector("[name=mname]")?.focus(), 250);
 }
 async function saveMember(e, fid, mid) {
-  e.preventDefault(); const f = e.target; const s = settings();
+  e.preventDefault(); const f = e.target; const s = await freshSettings();
   const birth = f.birth.value;
   let type = f.type.value;
   const age = ageAt(birth);
@@ -1053,17 +1065,17 @@ async function saveMember(e, fid, mid) {
 }
 async function delMember(fid, mid) {
   if (!confirm("Retirer ce membre ?")) return;
-  const s = settings();
+  const s = await freshSettings();
   s.families = s.families.map((x) => x.id === fid ? { ...x, members: (x.members || []).filter((m) => m.id !== mid) } : x);
   await save("settings", s, true); editFam(fid);
 }
-function saveFam(e, id) {
-  e.preventDefault(); const f = e.target; const s = settings();
-  s.families = s.families.map((x) => x.id === id ? { ...x, name: f.name.value.trim(), emoji: f.emoji.value } : x);
-  save("settings", s); editFam(id);
+async function saveFam(e, id) {
+  e.preventDefault(); const f = e.target; const name = f.name.value.trim(), emoji = f.emoji.value; const s = await freshSettings();
+  s.families = s.families.map((x) => x.id === id ? { ...x, name, emoji } : x);
+  await save("settings", s); editFam(id);
 }
-function addFam() {
-  const s = settings(); const n = s.families.length + 1;
+async function addFam() {
+  const s = await freshSettings(); const n = s.families.length + 1;
   s.families.push({ id: "f" + uid().slice(-5), name: "Famille " + n, emoji: EMOJIS[(n - 1) % EMOJIS.length], color: COLORS[(n - 1) % COLORS.length], adults: 0, kids: 0, members: [] });
   save("settings", s);
 }
