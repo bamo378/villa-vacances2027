@@ -87,6 +87,7 @@ async function load(force) {
     S.lastJSON = j;
     const first = !S.data;
     S.data = d;
+    geoStart();
     if (first || !$("#view")) return render();
     const active = document.activeElement;
     const typing = active && /INPUT|TEXTAREA|SELECT/.test(active.tagName) && !$("#modal").contains(active);
@@ -115,7 +116,7 @@ async function remove(col, id) {
   catch (e) { if (e.message === "403") { toast("🔐 Réservé à l'admin"); load(true); } else toast("⚠️ Pas de réseau"); }
 }
 
-const ALL_COLS = ["families", "activities", "votes", "rsvp", "comments", "expenses", "shopping", "settings", "photos", "meals", "chores", "trips", "payments", "polls", "pollvotes", "points", "challenges", "messages", "bets", "betanswers", "famitems", "rounds", "roundorders"];
+const ALL_COLS = ["families", "activities", "votes", "rsvp", "comments", "expenses", "shopping", "settings", "photos", "meals", "chores", "trips", "payments", "polls", "pollvotes", "points", "challenges", "messages", "bets", "betanswers", "famitems", "rounds", "roundorders", "locs"];
 const normalize = (d) => { ALL_COLS.forEach((c) => { if (!Array.isArray(d[c])) d[c] = []; }); return d; };
 // Relit les réglages sur le serveur juste avant de les modifier (évite d'écraser les changements d'une autre famille)
 async function freshSettings() {
@@ -193,6 +194,7 @@ function renderView() {
   v.innerHTML = views[S.tab]();
   if (S.tab === "home") loadWeather();
   if (S.tab === "plan" && !S.weather) fetchWeather().then(() => { if (S.tab === "plan" && S.weather) renderView(); });
+  if (S.tab === "more" && S.sub === "geo") initGeoMap();
   if (S.tab === "acts") { attachDeck(); if (S.actTab === "map") initMap(); }
   if (!listingPhotos().length) fetchListingPhotos();
 }
@@ -1021,7 +1023,7 @@ function submitExpense(ev) {
 
 // ---------- Plus ----------
 function viewMore() {
-  const subs = { shop: viewShop, villa: viewVilla, sos: viewSos, beach: viewBeach, fams: viewFams, album: viewAlbum, meals: viewMeals, chores: viewChores, trips: viewTrips, pay: viewPayments, polls: viewPolls, defis: viewDefis, msgs: viewMessages, trash: viewTrash, bets: viewBets, famspace: viewFamSpace };
+  const subs = { shop: viewShop, villa: viewVilla, sos: viewSos, beach: viewBeach, fams: viewFams, album: viewAlbum, meals: viewMeals, chores: viewChores, trips: viewTrips, pay: viewPayments, polls: viewPolls, defis: viewDefis, msgs: viewMessages, trash: viewTrash, bets: viewBets, famspace: viewFamSpace, geo: viewGeo };
   if (S.sub && subs[S.sub]) return subs[S.sub]();
   const open = S.data.shopping.filter((x) => !x.done).length;
   const item = (sub, icon, title, desc) => `<button onclick="APP.go('more','${sub}')" class="press flex w-full items-center gap-4 rounded-3xl bg-white p-4 text-left shadow-sm"><span class="text-3xl">${icon}</span><span class="flex-1"><span class="block font-black">${title}</span><span class="text-sm text-slate-500">${desc}</span></span><span class="text-xl text-slate-300">›</span></button>`;
@@ -1032,6 +1034,7 @@ function viewMore() {
     ${inviteCard()}
     ${item("msgs", "💬", "Messages", nMsg ? `${nMsg} message${nMsg > 1 ? "s" : ""}` : "Les infos rapides du groupe")}
     <div class="px-1 pt-1 text-xs font-black uppercase tracking-wider text-slate-400">Sur place</div>
+    ${item("geo", "📍", "Où sont-ils ?", geoList().length ? `${geoList().length} position${geoList().length > 1 ? "s" : ""} partagée${geoList().length > 1 ? "s" : ""}` : "Localisation (si chacun l'active)")}
     ${item("shop", "🛒", "Liste de courses", open ? `${open} article${open > 1 ? "s" : ""} à acheter` : "Partagée en direct")}
     ${item("meals", "🍝", "Repas", "Qui cuisine quel soir")}
     ${item("chores", "🧹", "Tâches en tournus", "Petit-déj, vaisselle, poubelles, piscine")}
@@ -2036,6 +2039,63 @@ function famSpaceCard() {
 // =====================================================================
 
 // =====================================================================
+// ---------- 📍 Où sont-ils ? (géolocalisation volontaire) ----------
+const geoOn = () => { try { return localStorage.getItem("geoShare") === "1"; } catch { return false; } };
+let geoWatch = null, geoLast = null;
+function geoAgo(t) { const m = Math.round((Date.now() - t) / 60000); return m < 1 ? "à l'instant" : m < 60 ? `il y a ${m} min` : `il y a ${Math.round(m / 60)} h`; }
+function geoKm(a, b, c, d) { const R = 6371, r = Math.PI / 180, x = Math.sin((c - a) * r / 2) ** 2 + Math.cos(a * r) * Math.cos(c * r) * Math.sin((d - b) * r / 2) ** 2; return 2 * R * Math.asin(Math.sqrt(x)); }
+function geoSend(pos) {
+  const { latitude: lat, longitude: lon, accuracy } = pos.coords;
+  if (geoLast && Date.now() - geoLast.at < 120000 && geoKm(lat, lon, geoLast.lat, geoLast.lon) < 0.1) return;
+  geoLast = { lat, lon, at: Date.now() };
+  const who = meWho();
+  const item = { id: who, who, fam: S.me, lat, lon, acc: Math.round(accuracy || 0), at: Date.now() };
+  const i = S.data.locs.findIndex((x) => x.id === who); if (i >= 0) S.data.locs[i] = item; else S.data.locs.push(item);
+  api("PUT", { col: "locs", item }).catch(() => {});
+}
+function geoStart() {
+  if (!navigator.geolocation || geoWatch != null || !geoOn()) return;
+  geoWatch = navigator.geolocation.watchPosition(geoSend, (e) => { if (e.code === 1) { try { localStorage.removeItem("geoShare"); } catch {} geoStop(); toast("📍 Localisation refusée : autorise-la dans les réglages du téléphone"); renderView(); } }, { enableHighAccuracy: true, maximumAge: 60000, timeout: 30000 });
+}
+function geoStop() { if (geoWatch != null) navigator.geolocation.clearWatch(geoWatch); geoWatch = null; geoLast = null; }
+function geoToggle() {
+  if (geoOn()) {
+    try { localStorage.removeItem("geoShare"); } catch {}
+    geoStop(); save("locs", { id: meWho(), who: meWho(), fam: S.me, at: 0 }, true); toast("📍 Position masquée"); renderView(); return;
+  }
+  if (!navigator.geolocation) return toast("Localisation non disponible sur ce téléphone");
+  if (!S.mePerson || S.mePerson === "skip") return toast("Identifie-toi d'abord (en haut à droite)");
+  try { localStorage.setItem("geoShare", "1"); } catch {}
+  navigator.geolocation.getCurrentPosition((p) => { geoLast = null; geoSend(p); toast("📍 Position partagée avec le groupe"); geoStart(); renderView(); },
+    () => { try { localStorage.removeItem("geoShare"); } catch {} toast("📍 Localisation refusée : autorise-la dans les réglages du téléphone"); renderView(); }, { enableHighAccuracy: true, timeout: 30000 });
+}
+function geoRefresh() { navigator.geolocation?.getCurrentPosition((p) => { geoLast = null; geoSend(p); toast("📍 Position mise à jour"); }, () => toast("Impossible d'obtenir la position"), { enableHighAccuracy: true, timeout: 30000 }); }
+const geoList = () => S.data.locs.filter((l) => Date.now() - l.at < 12 * 3600000 && person(l.who)).sort((a, b) => b.at - a.at);
+function viewGeo() {
+  const on = geoOn(), v = settings().villa, list = geoList();
+  return `${back("Où sont-ils ?", `${list.length} personne${list.length > 1 ? "s" : ""} visible${list.length > 1 ? "s" : ""}`)}
+  ${card(`<div class="flex items-center gap-3"><span class="text-3xl">📍</span><div class="flex-1"><div class="font-black">Partager ma position</div><div class="text-xs text-slate-500">${on ? "Activé : le groupe voit où tu es" : "Désactivé : personne ne voit où tu es"}</div></div>
+    <button onclick="APP.geoToggle()" class="press relative h-8 w-14 shrink-0 rounded-full ${on ? "bg-emerald-500" : "bg-slate-300"}"><span class="absolute top-1 ${on ? "left-7" : "left-1"} h-6 w-6 rounded-full bg-white shadow transition-all"></span></button></div>
+    ${on ? `<button onclick="APP.geoRefresh()" class="press mt-3 w-full rounded-2xl bg-slate-100 py-3 text-sm font-bold">🔄 Mettre à jour ma position</button>` : ""}
+    <p class="mt-3 rounded-2xl bg-sky-50 p-3 text-xs text-sky-900">ℹ️ Chacun choisit d'activer ou non. La position se met à jour <b>quand l'appli est ouverte</b> (pas en arrière-plan) et disparaît après 12 h. Tu peux la masquer à tout moment.</p>`)}
+  <div id="geomap" class="mt-3 h-[45vh] overflow-hidden rounded-3xl bg-slate-200 shadow-sm"></div>
+  ${list.length ? card(list.map((l) => { const p = person(l.who), f = fam(l.fam) || {}, km = v.lat ? geoKm(v.lat, v.lon, l.lat, l.lon) : null;
+    return `<div class="flex items-center gap-3 border-t border-slate-100 py-2.5 first:border-0"><span class="text-2xl">${f.emoji || "🙂"}</span><div class="flex-1"><div class="font-bold">${esc(p.name)}</div><div class="text-xs text-slate-500">${km != null ? (km < 0.2 ? "🏡 À la villa" : `${km < 10 ? km.toFixed(1) : Math.round(km)} km de la villa`) : ""} · ${geoAgo(l.at)}</div></div><a href="https://maps.apple.com/?daddr=${l.lat},${l.lon}" target="_blank" class="press rounded-xl bg-slate-100 px-3 py-2 text-xs font-bold">🧭 Y aller</a></div>`; }).join(""), "mt-3")
+  : `<p class="mt-3 text-center text-sm text-slate-400">Personne ne partage sa position pour l'instant.</p>`}`;
+}
+async function initGeoMap() {
+  const el = $("#geomap"); if (!el || el._done) return; el._done = true;
+  try { await loadLeaflet(); } catch { el.innerHTML = `<p class="p-6 text-center text-sm text-slate-500">Carte indisponible (réseau).</p>`; return; }
+  const v = settings().villa;
+  const map = L.map(el, { zoomControl: false }).setView([v.lat, v.lon], 12);
+  L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 18, attribution: "© OpenStreetMap" }).addTo(map);
+  const pin = (html, cls) => L.divIcon({ className: "", html: `<div style="transform:translate(-50%,-100%)" class="whitespace-nowrap rounded-full ${cls} px-2 py-1 text-xs font-bold shadow-lg">${html}</div>` });
+  L.marker([v.lat, v.lon], { icon: pin("🏡 Villa", "bg-slate-900 text-white") }).addTo(map);
+  const pts = [[v.lat, v.lon]];
+  geoList().forEach((l) => { const p = person(l.who), f = fam(l.fam) || {}; L.marker([l.lat, l.lon], { icon: pin(`${f.emoji || "🙂"} ${esc(p.name)}`, l.who === meWho() ? "bg-orange-500 text-white" : "bg-white") }).addTo(map); pts.push([l.lat, l.lon]); });
+  if (pts.length > 1) map.fitBounds(pts, { padding: [40, 40], maxZoom: 15 });
+}
+
 // ---------- 🍹 Tournée ----------
 const DRINKS = [["🍷", "Vin rouge"], ["🥂", "Vin blanc"], ["🌸", "Rosé"], ["🥃", "Pastis"], ["🍺", "Bière"], ["🍹", "Cocktail"], ["🥤", "Soft"], ["💧", "Eau"], ["☕", "Café"]];
 const TOURNEE_LIVE = new Date("2027-08-05T00:00:00+02:00");
@@ -2168,7 +2228,7 @@ const installCard = () => isStandalone() || ls.get("vac_install_dismiss") ? "" :
   <div class="mt-3 grid grid-cols-3 gap-2"><button onclick="APP.installTip()" class="press col-span-2 rounded-xl bg-orange-500 py-2.5 text-sm font-bold">Comment faire ?</button><button onclick="localStorage.setItem('vac_install_dismiss','1');APP.go('home')" class="rounded-xl bg-white/10 py-2.5 text-xs font-bold">C'est fait</button></div></div>`;
 
 // ---------- Démarrage ----------
-window.APP = { newRound, startRound, openRound, orderDrink, helpRound, serveRound, addSelf, onbStep, famType, famPick, installTip, famTab: (t) => { S.famTab = t; renderView(); }, addFamItem, fillPacking, toggleFamItem, buyFamItem, saveBuy, assignFamItem, setFamWho, resetPacking, newBet, saveBet, addBetIdea, answerBet, saveAnswer, revealBet, saveResult, setKind: (k) => { S.kind = k; S.actTab = null; S.actFilter = "all"; renderView(); }, toggleShare, pickVis, pickLvl, shareInvite, expenseFromAct, enableNotifs, disableNotifs, sendMsg, delMsg, restore, adminSheet, adminLogin, delFamily, autoChores, takeChore, startOnboarding, onbNext, onbAdd, onbDel, onbMe, onbBack, onbCancel, onbFinish, onbDone, pickPersonScreen, pickPerson, shopType, shopSubmit, addShopItem, lpStart, lpEnd, tileTap, editShop, saveShopSpec, pickDur, editMeal, saveMeal, autoMeals, choreDay: (d) => { S.choreDay = d; renderView(); }, toggleChore, swapChore, setChore, editTrip, saveTrip, addPayment, savePayment, editVillaPrice, saveVillaPrice, newPoll, savePoll, votePoll, delPoll, newDefi, addDefi, givePoints, savePoints, planMode: (m) => { S.planMode = m; renderView(); }, actTab: (t) => { S.tab = "acts"; S.actTab = t; renderView(); window.scrollTo({ top: 0 }); }, deckVote, deckSkip, unskip, openIdea, showDetails, pickCat, pasteLink, go, login, pick, switchFam, filter: (f) => { S.actFilter = f; renderView(); }, vote, openPropose, fetchPreview, calcRoute, submitAct, proposeIdea,
+window.APP = { geoToggle, geoRefresh, newRound, startRound, openRound, orderDrink, helpRound, serveRound, addSelf, onbStep, famType, famPick, installTip, famTab: (t) => { S.famTab = t; renderView(); }, addFamItem, fillPacking, toggleFamItem, buyFamItem, saveBuy, assignFamItem, setFamWho, resetPacking, newBet, saveBet, addBetIdea, answerBet, saveAnswer, revealBet, saveResult, setKind: (k) => { S.kind = k; S.actTab = null; S.actFilter = "all"; renderView(); }, toggleShare, pickVis, pickLvl, shareInvite, expenseFromAct, enableNotifs, disableNotifs, sendMsg, delMsg, restore, adminSheet, adminLogin, delFamily, autoChores, takeChore, startOnboarding, onbNext, onbAdd, onbDel, onbMe, onbBack, onbCancel, onbFinish, onbDone, pickPersonScreen, pickPerson, shopType, shopSubmit, addShopItem, lpStart, lpEnd, tileTap, editShop, saveShopSpec, pickDur, editMeal, saveMeal, autoMeals, choreDay: (d) => { S.choreDay = d; renderView(); }, toggleChore, swapChore, setChore, editTrip, saveTrip, addPayment, savePayment, editVillaPrice, saveVillaPrice, newPoll, savePoll, votePoll, delPoll, newDefi, addDefi, givePoints, savePoints, planMode: (m) => { S.planMode = m; renderView(); }, actTab: (t) => { S.tab = "acts"; S.actTab = t; renderView(); window.scrollTo({ top: 0 }); }, deckVote, deckSkip, unskip, openIdea, showDetails, pickCat, pasteLink, go, login, pick, switchFam, filter: (f) => { S.actFilter = f; renderView(); }, vote, openPropose, fetchPreview, calcRoute, submitAct, proposeIdea,
   openAct, editAct, delAct, rsvp, addCom, delCom, openSchedule, submitSchedule, unschedule, pickForSlot, exportIcs, openExpense, submitExpense,
   toggleShop, clearShop, editVilla, saveVilla, editFam, saveFam, editMember, saveMember, delMember, uploadPhotos, viewPhoto, closeViewer, setCover, delPhoto, viewUrl, fetchListingPhotos, closeSheet, remove, installTip };
 
