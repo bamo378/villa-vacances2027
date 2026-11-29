@@ -1,0 +1,12 @@
+// Catalogue de courses (style Bring!) : rayon → "emoji nom"
+window.SHOP_CATALOG = {
+  "Fruits & légumes": ["🍉 Pastèque","🍈 Melon","🍑 Pêches","🍑 Nectarines","🍑 Abricots","🍇 Raisin","🍓 Fraises","🍒 Cerises","🍌 Bananes","🍎 Pommes","🍐 Poires","🍋 Citrons","🍊 Oranges","🥝 Kiwis","🍍 Ananas","🥭 Mangue","🍅 Tomates","🍅 Tomates cerises","🥒 Concombre","🥗 Salade","🥬 Roquette","🥑 Avocats","🫑 Poivrons","🍆 Aubergines","🥒 Courgettes","🥕 Carottes","🧅 Oignons","🧄 Ail","🥔 Pommes de terre","🌽 Maïs","🍄 Champignons","🌿 Basilic","🌿 Persil","🌿 Menthe","🫒 Olives","🥦 Brocoli","🫘 Haricots verts","🍋 Citrons verts"],
+  "Pain & boulangerie": ["🥖 Baguettes","🍞 Pain","🥐 Croissants","🥐 Pains au chocolat","🍞 Pain de mie","🫓 Pains burger","🥨 Gressins","🧇 Brioche"],
+  "Viande & poisson": ["🥩 Steaks","🍖 Côtelettes","🌭 Saucisses","🌭 Merguez","🍗 Poulet","🍗 Brochettes","🥓 Lardons","🍔 Steaks hachés","🥩 Viande séchée","🍖 Jambon","🍖 Jambon cru","🌭 Saucisson","🐟 Saumon","🦐 Crevettes","🐟 Poisson","🐟 Thon (boîte)","🦑 Calamars"],
+  "Frais & fromages": ["🥛 Lait","🧈 Beurre","🥚 Œufs","🧀 Fromage râpé","🧀 Mozzarella","🧀 Feta","🧀 Parmesan","🧀 Comté","🧀 Chèvre","🧀 Camembert","🍶 Yaourts","🍮 Crème fraîche","🥛 Crème entière","🍮 Desserts lactés","🥟 Pâte à pizza","🥧 Pâte feuilletée","🫙 Houmous","🫙 Tzatziki"],
+  "Épicerie": ["🍝 Pâtes","🍚 Riz","🫘 Couscous","🥣 Céréales","🍯 Confiture","🍫 Nutella","🍯 Miel","☕ Café","☕ Capsules café","🍵 Thé","🧂 Sel","🧂 Poivre","🫒 Huile d'olive","🍶 Vinaigre","🥫 Sauce tomate","🥫 Pesto","🥫 Ketchup","🥫 Mayonnaise","🥫 Moutarde","🍪 Biscuits","🍫 Chocolat","🥜 Chips","🥜 Cacahuètes","🥨 Bretzels","🍿 Pop-corn","🥫 Conserves","🧁 Farine","🍬 Sucre","🍬 Bonbons","🥣 Compotes"],
+  "Surgelés": ["🍦 Glaces","🍨 Bâtonnets glacés","🧊 Glaçons","🍕 Pizzas surgelées","🍟 Frites surgelées","🥦 Légumes surgelés"],
+  "Boissons": ["💧 Eau plate","💧 Eau gazeuse","🧃 Jus d'orange","🧃 Jus de pomme","🥤 Coca","🥤 Limonade","🧃 Sirop","🧃 Ice tea","🍺 Bière","🍷 Vin rosé","🍷 Vin rouge","🥂 Vin blanc","🍾 Champagne","🍹 Apéritif","🥃 Pastis"],
+  "Bébé & enfants": ["🍼 Lait bébé","🧷 Couches","🧻 Lingettes","🥣 Petits pots"],
+  "Maison & hygiène": ["🧻 Papier toilette","🧻 Essuie-tout","🧽 Éponges","🧴 Liquide vaisselle","🧼 Tablettes lave-vaisselle","🧺 Lessive","🗑️ Sacs poubelle","🧴 Crème solaire","🦟 Anti-moustiques","🪥 Dentifrice","🧴 Gel douche","🧴 Shampoing","🩹 Pansements","💊 Paracétamol","🔋 Piles","🍽️ Assiettes jetables","🥤 Gobelets","🧻 Serviettes en papier","🔥 Charbon de bois","🔥 Allume-feu","🧊 Pain de glace","🎈 Ballons","🪁 Jeux de plage"],
+};

@@ -962,23 +962,87 @@ function viewMore() {
 }
 const back = (title, sub) => header(`<button onclick="APP.go('more')" class="mr-1 text-orange-600">‹</button> ${title}`, sub);
 
+// ---------- Courses (style Bring!) ----------
+const normTxt = (s) => String(s || "").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/s\b/g, "").trim();
+let CAT_LIST = null;
+function catList() {
+  if (CAT_LIST) return CAT_LIST;
+  CAT_LIST = [];
+  Object.entries(window.SHOP_CATALOG || {}).forEach(([cat, arr]) => arr.forEach((x) => { const i = x.indexOf(" "); const name = x.slice(i + 1); CAT_LIST.push({ emoji: x.slice(0, i), name, cat, key: normTxt(name) }); }));
+  return CAT_LIST;
+}
+function findCat(name) {
+  const k = normTxt(name);
+  return catList().find((c) => c.key === k) || catList().find((c) => k.startsWith(c.key) || c.key.startsWith(k)) || catList().find((c) => k.includes(c.key) && c.key.length > 3) || { emoji: "🛒", cat: "Autres" };
+}
+const CAT_ORDER = () => [...Object.keys(window.SHOP_CATALOG || {}), "Autres"];
+function shopTile(x, bought) {
+  const c = findCat(x.text);
+  return `<button data-sid="${x.id}" onclick="APP.tileTap('${x.id}')" ontouchstart="APP.lpStart(event,'${x.id}')" ontouchend="APP.lpEnd()" ontouchmove="APP.lpEnd()" oncontextmenu="event.preventDefault();APP.editShop('${x.id}')"
+    class="press relative flex aspect-square flex-col items-center justify-center rounded-2xl p-1 text-center ${bought ? "bg-slate-200 text-slate-500" : "bg-orange-500 text-white shadow-md shadow-orange-500/20"}">
+    <span class="text-[34px] leading-none ${bought ? "opacity-60 grayscale" : ""}">${x.emoji || c.emoji}</span>
+    <span class="mt-1 line-clamp-2 text-[12px] font-bold leading-tight">${esc(x.text)}</span>
+    ${x.spec ? `<span class="text-[11px] font-semibold ${bought ? "text-slate-400" : "text-white/80"}">${esc(x.spec)}</span>` : ""}
+  </button>`;
+}
 function viewShop() {
-  const items = [...S.data.shopping].sort((a, b) => (a.done - b.done) || (b.createdAt - a.createdAt));
-  const done = items.filter((x) => x.done).length;
-  return `${back("Courses", "Coche en direct au magasin")}
-  <form onsubmit="APP.addShop(event)" class="mb-4 flex gap-2"><input id="shopIn" placeholder="Ajouter… (ex : 6 pastèques)" class="min-w-0 flex-1 rounded-2xl bg-white px-4 py-4 shadow-sm outline-none focus:ring-2 focus:ring-orange-300"><button class="press rounded-2xl bg-orange-500 px-5 text-xl font-black text-white">＋</button></form>
-  ${card(items.length ? items.map((x) => `<div class="flex items-center gap-3 border-t border-slate-100 py-2 first:border-0">
-    <button onclick="APP.toggleShop('${x.id}')" class="press grid h-9 w-9 shrink-0 place-items-center rounded-xl border-2 ${x.done ? "border-emerald-500 bg-emerald-500 text-white" : "border-slate-300"}">${x.done ? "✓" : ""}</button>
-    <span class="flex-1 ${x.done ? "text-slate-400 line-through" : "font-semibold"}">${esc(x.text)}</span><span class="text-sm">${fam(x.by).emoji}</span>
-    <button onclick="APP.remove('shopping','${x.id}')" class="px-2 text-slate-300">✕</button></div>`).join("") : `<p class="py-4 text-center text-slate-500">La liste est vide 🛒</p>`)}
-  ${done ? `<button onclick="APP.clearShop()" class="mt-3 w-full py-3 text-sm font-bold text-slate-500">Effacer les ${done} article${done > 1 ? "s" : ""} cochés</button>` : ""}`;
+  const todo = S.data.shopping.filter((x) => !x.done);
+  const bought = S.data.shopping.filter((x) => x.done).sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0)).slice(0, 18);
+  const groups = {};
+  todo.forEach((x) => { const c = x.cat || findCat(x.text).cat; (groups[c] ||= []).push(x); });
+  const quick = ["Pastèque", "Baguettes", "Eau plate", "Glaces", "Crème solaire", "Café", "Tomates", "Charbon de bois", "Bière", "Chips", "Lait", "Œufs"];
+  return `${back("Courses", todo.length ? `${todo.length} article${todo.length > 1 ? "s" : ""} à acheter` : "La liste est vide")}
+  <div class="sticky top-[72px] z-20 -mx-4 bg-slate-100/95 px-4 pb-3 backdrop-blur">
+    <form onsubmit="APP.shopSubmit(event)"><input id="shopIn" autocomplete="off" autocorrect="off" enterkeyhint="done" oninput="APP.shopType(this.value)" placeholder="🔍 Que faut-il acheter ?" class="w-full rounded-2xl bg-white px-4 py-4 text-[16px] shadow-sm outline-none focus:ring-2 focus:ring-orange-300"></form>
+    <div id="shopSug"></div>
+  </div>
+  ${todo.length ? CAT_ORDER().filter((c) => groups[c]).map((c) => `<div class="mb-4"><div class="mb-2 px-1 text-xs font-black uppercase tracking-wider text-slate-400">${esc(c)}</div>
+    <div class="grid grid-cols-3 gap-2">${groups[c].sort((a, b) => a.createdAt - b.createdAt).map((x) => shopTile(x, false)).join("")}</div></div>`).join("")
+    : `<div class="mb-4 rounded-3xl bg-white p-5 text-center shadow-sm"><div class="text-4xl">🛒</div><div class="mt-1 font-bold">Rien à acheter</div><div class="text-sm text-slate-500">Tape un article ci-dessus ou touche une idée :</div>
+      <div class="mt-3 grid grid-cols-4 gap-2">${quick.map((n) => { const c = findCat(n); return `<button onclick="APP.addShopItem('${esc(n).replace(/'/g, "\\'")}')" class="press flex aspect-square flex-col items-center justify-center rounded-2xl bg-slate-100 p-1"><span class="text-2xl">${c.emoji}</span><span class="mt-0.5 line-clamp-2 text-[10px] font-bold leading-tight">${esc(n)}</span></button>`; }).join("")}</div></div>`}
+  ${bought.length ? `<div class="mt-2"><div class="mb-2 flex items-center justify-between px-1"><span class="text-xs font-black uppercase tracking-wider text-slate-400">Achetés récemment</span><button onclick="APP.clearShop()" class="text-xs font-bold text-slate-400">Vider</button></div>
+    <div class="grid grid-cols-4 gap-2">${bought.map((x) => shopTile(x, true)).join("")}</div></div>` : ""}
+  <p class="mt-4 px-2 text-center text-xs text-slate-400">Touche un article quand il est dans le caddie · appui long pour la quantité</p>`;
 }
-function addShop(e) {
-  e.preventDefault(); const t = $("#shopIn").value.trim(); if (!t) return;
-  t.split(/[\n,;]+/).map((s) => s.trim()).filter(Boolean).forEach((txt) => save("shopping", { id: uid(), text: txt, done: false, by: S.me, createdAt: Date.now() }, true));
-  setTimeout(() => $("#shopIn")?.focus(), 30);
+function parseQty(v) { const m = String(v).trim().match(/^(\d+[.,]?\d*\s*(?:x|kg|g|l|cl|ml|pcs?|paquets?|bouteilles?|boîtes?)?)\s+(.+)$/i); return m ? { spec: m[1].trim(), name: m[2].trim() } : { spec: "", name: String(v).trim() }; }
+function shopType(v) {
+  const box = $("#shopSug"); if (!box) return;
+  const { spec, name } = parseQty(v);
+  if (!name) { box.innerHTML = ""; return; }
+  const q = normTxt(name);
+  const inList = new Set(S.data.shopping.filter((x) => !x.done).map((x) => normTxt(x.text)));
+  const res = catList().filter((c) => c.key.includes(q)).sort((a, b) => (b.key.startsWith(q) - a.key.startsWith(q)) || a.name.length - b.name.length).slice(0, 11);
+  const exact = res.some((c) => c.key === q);
+  const tiles = [...res, ...(exact ? [] : [{ emoji: findCat(name).emoji, name: name.charAt(0).toUpperCase() + name.slice(1), custom: true }])];
+  box.innerHTML = `<div class="mt-2 grid grid-cols-4 gap-2">${tiles.map((c) => { const has = inList.has(normTxt(c.name)); return `<button type="button" onclick="APP.addShopItem('${esc(c.name).replace(/'/g, "\\'")}','${esc(spec)}')" class="press relative flex aspect-square flex-col items-center justify-center rounded-2xl p-1 text-center ${has ? "bg-orange-500 text-white" : c.custom ? "border-2 border-dashed border-orange-300 bg-white" : "bg-white shadow-sm"}">
+    <span class="text-2xl">${c.emoji}</span><span class="mt-0.5 line-clamp-2 text-[11px] font-bold leading-tight">${esc(c.name)}</span>${spec ? `<span class="text-[10px] ${has ? "text-white/80" : "text-slate-400"}">${esc(spec)}</span>` : ""}${has ? `<span class="absolute right-1 top-1 text-[10px]">✓</span>` : ""}</button>`; }).join("")}</div>`;
 }
-function toggleShop(id) { vibrate(); const x = S.data.shopping.find((s) => s.id === id); save("shopping", { ...x, done: !x.done }, true); }
+function shopSubmit(e) { e.preventDefault(); const v = $("#shopIn").value; const { spec, name } = parseQty(v); if (!name) return; const q = normTxt(name); const hit = catList().find((c) => c.key === q) || catList().find((c) => c.key.startsWith(q)); addShopItem(hit ? hit.name : name.charAt(0).toUpperCase() + name.slice(1), spec); }
+function addShopItem(name, spec) {
+  vibrate();
+  const c = findCat(name), k = normTxt(name);
+  const ex = S.data.shopping.find((x) => normTxt(x.text) === k);
+  if (ex && !ex.done) { if (spec) save("shopping", { ...ex, spec }, true); toast(`${c.emoji} ${name} est déjà dans la liste`); }
+  else if (ex) save("shopping", { ...ex, done: false, spec: spec || ex.spec || "", by: S.me }, true);
+  else save("shopping", { id: uid(), text: name, emoji: c.emoji, cat: c.cat, spec: spec || "", done: false, by: S.me, createdAt: Date.now() }, true);
+  const inp = $("#shopIn"); if (inp) { inp.value = ""; inp.focus(); } const box = $("#shopSug"); if (box) box.innerHTML = "";
+}
+let lpT = null, lpFired = false;
+function lpStart(e, id) { lpFired = false; clearTimeout(lpT); lpT = setTimeout(() => { lpFired = true; vibrate(); editShop(id); }, 480); }
+function lpEnd() { clearTimeout(lpT); }
+function tileTap(id) { if (lpFired) { lpFired = false; return; } toggleShop(id); }
+function editShop(id) {
+  const x = S.data.shopping.find((s) => s.id === id); if (!x) return;
+  const c = findCat(x.text);
+  sheet(`<div class="text-center"><div class="text-5xl">${x.emoji || c.emoji}</div><h2 class="mt-1 text-xl font-black">${esc(x.text)}</h2><p class="text-xs text-slate-400">Ajouté par ${fam(x.by).emoji} ${esc(fam(x.by).name)}</p></div>
+  <form onsubmit="APP.saveShopSpec(event,'${id}')" class="mt-4 space-y-3">
+    ${field("spec", "Quantité / précision", x.spec, "Ex : 2, 1 kg, bio, grosse…")}
+    <div class="flex flex-wrap gap-2">${["2", "3", "4", "6", "1 kg", "2 L", "grand", "bio"].map((v) => `<button type="button" onclick="this.form.spec.value='${v}'" class="rounded-full bg-slate-100 px-3 py-1.5 text-sm font-bold">${v}</button>`).join("")}</div>
+    <button class="press w-full rounded-2xl bg-slate-900 py-4 font-bold text-white">Enregistrer</button>
+    <button type="button" onclick="APP.closeSheet();APP.remove('shopping','${id}')" class="w-full py-2 text-sm font-bold text-rose-600">Retirer de la liste</button></form>`);
+}
+function saveShopSpec(e, id) { e.preventDefault(); const x = S.data.shopping.find((s) => s.id === id); closeSheet(); save("shopping", { ...x, spec: e.target.spec.value.trim() }, true); }
+function toggleShop(id) { vibrate(); const x = S.data.shopping.find((s) => s.id === id); if (!x) return; save("shopping", { ...x, done: !x.done }, true); if (!x.done) toast(`✓ ${x.text}`); }
 function clearShop() { S.data.shopping.filter((x) => x.done).forEach((x) => remove("shopping", x.id)); }
 
 function viewAlbum() {
@@ -1189,7 +1253,7 @@ function saveMeal(e, d, slot) {
   const ing = f.ing.value.split(/[\n,;]+/).map((x) => x.trim()).filter(Boolean);
   closeSheet();
   save("meals", { id: `${d}__${slot}`, date: d, slot, cook, menu, by: S.me });
-  ing.forEach((t) => save("shopping", { id: uid(), text: t + (menu ? ` (${menu})` : ""), done: false, by: S.me, createdAt: Date.now() }, true));
+  ing.forEach((t) => { const c = findCat(t); save("shopping", { id: uid(), text: t.charAt(0).toUpperCase() + t.slice(1), emoji: c.emoji, cat: c.cat, spec: menu ? `pour : ${menu}` : "", done: false, by: S.me, createdAt: Date.now() }, true); });
   if (ing.length) toast(`${ing.length} ingrédient${ing.length > 1 ? "s" : ""} ajouté${ing.length > 1 ? "s" : ""} aux courses 🛒`);
 }
 function autoMeals() {
@@ -1383,9 +1447,9 @@ function installTip() {
 }
 
 // ---------- Démarrage ----------
-window.APP = { pickDur, editMeal, saveMeal, autoMeals, choreDay: (d) => { S.choreDay = d; renderView(); }, toggleChore, swapChore, setChore, editTrip, saveTrip, addPayment, savePayment, editVillaPrice, saveVillaPrice, newPoll, savePoll, votePoll, delPoll, newDefi, addDefi, givePoints, savePoints, planMode: (m) => { S.planMode = m; renderView(); }, actTab: (t) => { S.tab = "acts"; S.actTab = t; renderView(); window.scrollTo({ top: 0 }); }, deckVote, deckSkip, unskip, openIdea, showDetails, pickCat, pasteLink, go, login, pick, switchFam, filter: (f) => { S.actFilter = f; renderView(); }, vote, openPropose, fetchPreview, calcRoute, submitAct, proposeIdea,
+window.APP = { shopType, shopSubmit, addShopItem, lpStart, lpEnd, tileTap, editShop, saveShopSpec, pickDur, editMeal, saveMeal, autoMeals, choreDay: (d) => { S.choreDay = d; renderView(); }, toggleChore, swapChore, setChore, editTrip, saveTrip, addPayment, savePayment, editVillaPrice, saveVillaPrice, newPoll, savePoll, votePoll, delPoll, newDefi, addDefi, givePoints, savePoints, planMode: (m) => { S.planMode = m; renderView(); }, actTab: (t) => { S.tab = "acts"; S.actTab = t; renderView(); window.scrollTo({ top: 0 }); }, deckVote, deckSkip, unskip, openIdea, showDetails, pickCat, pasteLink, go, login, pick, switchFam, filter: (f) => { S.actFilter = f; renderView(); }, vote, openPropose, fetchPreview, calcRoute, submitAct, proposeIdea,
   openAct, editAct, delAct, rsvp, addCom, delCom, openSchedule, submitSchedule, unschedule, pickForSlot, exportIcs, openExpense, submitExpense,
-  addShop, toggleShop, clearShop, editVilla, saveVilla, editFam, saveFam, addFam, editMember, saveMember, delMember, uploadPhotos, viewPhoto, closeViewer, setCover, delPhoto, viewUrl, fetchListingPhotos, closeSheet, remove, installTip };
+  toggleShop, clearShop, editVilla, saveVilla, editFam, saveFam, addFam, editMember, saveMember, delMember, uploadPhotos, viewPhoto, closeViewer, setCover, delPhoto, viewUrl, fetchListingPhotos, closeSheet, remove, installTip };
 
 render();
 setInterval(() => { if (document.visibilityState === "visible") load(); }, 15000);
