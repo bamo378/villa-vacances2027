@@ -159,6 +159,7 @@ function renderView() {
   const views = { home: viewHome, acts: viewActs, plan: viewPlan, money: viewMoney, more: viewMore };
   v.innerHTML = views[S.tab]();
   if (S.tab === "home") loadWeather();
+  if (S.tab === "acts") attachDeck();
   if (!listingPhotos().length) fetchListingPhotos();
 }
 
@@ -243,7 +244,7 @@ function viewHome() {
     ${coverUrl() ? `<div class="h-24"></div>` : ""}
   </div></div>
   <div class="space-y-4">
-    ${notVoted ? `<button onclick="APP.go('acts','vote')" class="press flex w-full items-center gap-3 rounded-3xl bg-amber-100 p-4 text-left shadow-sm"><span class="text-3xl">🗳️</span><span class="flex-1"><span class="block font-black">${notVoted} activité${notVoted > 1 ? "s" : ""} à voter</span><span class="text-sm text-amber-800">Donne ton avis pour ta famille</span></span><span class="text-xl">›</span></button>` : ""}
+    ${notVoted ? `<button onclick="APP.actTab('vote')" class="press flex w-full items-center gap-3 rounded-3xl bg-amber-100 p-4 text-left shadow-sm"><span class="text-3xl">🗳️</span><span class="flex-1"><span class="block font-black">${notVoted} activité${notVoted > 1 ? "s" : ""} à voter</span><span class="text-sm text-amber-800">Donne ton avis pour ta famille</span></span><span class="text-xl">›</span></button>` : ""}
     ${birthdaysInHoliday().map((b) => `<div class="flex items-center gap-3 rounded-3xl bg-pink-100 p-4 shadow-sm"><span class="text-3xl">🎂</span><div><div class="font-black">${esc(b.m.name)} fête ses ${b.age} ans</div><div class="text-sm text-pink-800">${dayLabel(b.day, true)} · ${b.f.emoji} ${esc(b.f.name)}</div></div></div>`).join("")}
     ${todayActs.length ? card(`<div class="mb-2 font-black">Aujourd'hui</div>${todayActs.map(actRow).join("")}`) : ""}
     <div class="grid grid-cols-2 gap-3">
@@ -271,7 +272,7 @@ const partOf = (id) => PARTS.find((p) => p.id === id) || PARTS[0];
 const photoUrl = (id, size) => `/api/photo?id=${encodeURIComponent(id)}${size === "thumb" ? "&size=thumb" : ""}&c=${encodeURIComponent(S.code)}`;
 const photosOf = (album) => (S.data.photos || []).filter((p) => p.album === album).sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
 const listingPhotos = () => settings().villa.listingPhotos || [];
-function coverUrl() { const c = coverId(); if (c) return photoUrl(c); const l = listingPhotos(); return l.length ? l[0] : null; }
+function coverUrl() { const c = settings().cover && (S.data.photos || []).some((p) => p.id === settings().cover) ? settings().cover : null; return c ? photoUrl(c) : "/villa-hero.jpg"; }
 let listingTried = false;
 async function fetchListingPhotos(force) {
   if (listingTried && !force) return; listingTried = true;
@@ -403,53 +404,126 @@ async function loadWeather() {
 
 // ---------- Activités ----------
 function viewActs() {
-  const f = S.actFilter;
+  const toVote = voteDeck();
+  if (!S.actTab) S.actTab = toVote.length ? "vote" : "top";
+  const t = S.actTab;
+  const nIdeas = remainingIdeas().length;
+  const tab = (id, label, badge) => `<button onclick="APP.actTab('${id}')" class="press relative flex-1 rounded-xl py-2.5 text-sm font-bold ${t === id ? "bg-white text-slate-900 shadow-sm" : "text-slate-500"}">${label}${badge ? `<span class="ml-1 rounded-full ${t === id ? "bg-orange-500 text-white" : "bg-slate-300 text-slate-700"} px-1.5 text-[11px]">${badge}</span>` : ""}</button>`;
+  const body = t === "vote" ? viewDeck(toVote) : t === "ideas" ? viewIdeas() : viewRanking();
+  return `${header("Activités", t === "vote" ? "Glisse la carte ou touche ❤️ / 👎" : t === "top" ? "Le classement du groupe" : "Repérées autour de Mougins", `<button onclick="APP.openPropose()" class="press flex items-center gap-1 rounded-full bg-orange-500 px-4 py-2.5 text-sm font-black text-white shadow-lg shadow-orange-500/30">＋ Proposer</button>`)}
+  <div class="-mt-2 mb-4 flex gap-1 rounded-2xl bg-slate-200/70 p-1">${tab("vote", "🗳️ Voter", toVote.length)}${tab("top", "🏆 Classement", "")}${tab("ideas", "💡 Idées", nIdeas)}</div>
+  ${body}`;
+}
+const voteDeck = () => S.data.activities.filter((a) => !votesOf(a.id).mine && !(S.skipped || []).includes(a.id)).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+const remainingIdeas = () => { const t = new Set(S.data.activities.map((a) => a.title.toLowerCase())); return (window.IDEAS || []).map((x, i) => ({ ...x, i })).filter((x) => !t.has(x.title.toLowerCase())); };
+const catBg = { Plage: "from-sky-400 to-cyan-300", Aquatique: "from-cyan-500 to-blue-400", Excursion: "from-indigo-500 to-sky-400", Culture: "from-amber-500 to-orange-400", Nature: "from-emerald-500 to-lime-400", Sport: "from-rose-500 to-orange-400", Gourmand: "from-orange-500 to-yellow-400", Soirée: "from-violet-600 to-fuchsia-500", Autre: "from-slate-600 to-slate-400" };
+const chips = (a) => [a.driveMin ? `🚗 ${a.driveMin} min` : "", a.price ? `💶 ${esc(String(a.price).slice(0, 28))}` : "", a.kids ? "👶 enfants" : ""].filter(Boolean);
+
+function viewDeck(list) {
+  if (!list.length) {
+    const skipped = (S.skipped || []).length;
+    return `<div class="rounded-3xl bg-white p-8 text-center shadow-sm"><div class="text-6xl">🎉</div><div class="mt-3 text-xl font-black">Tu as tout voté !</div>
+      <p class="mt-1 text-slate-500">${S.data.activities.length ? "Regarde ce que le groupe préfère." : "Aucune activité proposée pour l'instant."}</p>
+      <div class="mt-5 grid gap-2">${S.data.activities.length ? btn("🏆 Voir le classement", "APP.actTab('top')") : ""}${btn("💡 Voir les idées autour de Mougins", "APP.actTab('ideas')", "bg-orange-50 text-orange-700")}
+      ${skipped ? `<button onclick="APP.unskip()" class="py-2 text-sm font-bold text-slate-500">Revoir les ${skipped} passée${skipped > 1 ? "s" : ""}</button>` : ""}</div></div>`;
+  }
+  const a = list[0], next = list[1];
+  const img = (x, cls) => x.image ? `<img src="${esc(x.image)}" referrerpolicy="no-referrer" class="${cls} object-cover" onerror="this.remove()">` : "";
+  return `<div class="relative mx-auto" style="height:min(62vh,520px)">
+    ${next ? `<div class="absolute inset-x-3 top-3 bottom-0 overflow-hidden rounded-[28px] bg-gradient-to-br ${catBg[next.category] || catBg.Autre} opacity-60">${img(next, "h-full w-full")}</div>` : ""}
+    <div id="deckCard" data-id="${a.id}" class="absolute inset-0 overflow-hidden rounded-[28px] bg-gradient-to-br ${catBg[a.category] || catBg.Autre} shadow-2xl transition-transform duration-200" style="touch-action:pan-y">
+      ${img(a, "absolute inset-0 h-full w-full")}
+      ${a.image ? "" : `<div class="absolute inset-0 grid place-items-center text-[120px] opacity-90">${CATS[a.category] || "✨"}</div>`}
+      <div id="stampYes" class="absolute left-5 top-6 rotate-[-12deg] rounded-xl border-4 border-emerald-400 px-3 py-1 text-3xl font-black text-emerald-400 opacity-0">J'ADORE</div>
+      <div id="stampNo" class="absolute right-5 top-6 rotate-[12deg] rounded-xl border-4 border-rose-400 px-3 py-1 text-3xl font-black text-rose-400 opacity-0">BOF</div>
+      <button onclick="APP.openAct('${a.id}')" class="absolute inset-x-0 bottom-0 block bg-gradient-to-t from-black/85 via-black/50 to-transparent p-5 pt-20 text-left text-white">
+        <div class="text-xs font-bold uppercase tracking-wider text-white/70">${CATS[a.category] || "✨"} ${esc(a.category || "Autre")} · ${fam(a.by).emoji} ${esc(fam(a.by).name)}</div>
+        <div class="mt-1 text-2xl font-black leading-tight">${esc(a.title)}</div>
+        <div class="mt-2 flex flex-wrap gap-1.5">${chips(a).map((c) => `<span class="rounded-full bg-white/20 px-2.5 py-1 text-xs font-bold backdrop-blur">${c}</span>`).join("")}</div>
+        ${a.description ? `<div class="mt-2 line-clamp-2 text-sm text-white/80">${esc(a.description)}</div>` : ""}
+        <div class="mt-2 text-xs font-bold text-white/70">Touche pour les détails ›</div>
+      </button>
+    </div>
+  </div>
+  <div class="mt-5 flex items-center justify-center gap-5">
+    <button onclick="APP.deckVote(-1)" class="press grid h-16 w-16 place-items-center rounded-full bg-white text-3xl shadow-lg" aria-label="Bof">👎</button>
+    <button onclick="APP.deckSkip()" class="press grid h-12 w-12 place-items-center rounded-full bg-white text-lg font-black text-slate-400 shadow" aria-label="Plus tard">↷</button>
+    <button onclick="APP.deckVote(1)" class="press grid h-16 w-16 place-items-center rounded-full bg-emerald-500 text-3xl shadow-lg shadow-emerald-500/30" aria-label="J'adore">❤️</button>
+  </div>
+  <p class="mt-3 text-center text-xs font-semibold text-slate-400">${list.length} à voter · ↷ = plus tard</p>`;
+}
+function attachDeck() {
+  const el = $("#deckCard"); if (!el) return;
+  let x0 = null, dx = 0;
+  const yes = $("#stampYes"), no = $("#stampNo");
+  el.addEventListener("touchstart", (e) => { x0 = e.touches[0].clientX; dx = 0; el.style.transition = "none"; }, { passive: true });
+  el.addEventListener("touchmove", (e) => {
+    if (x0 == null) return; dx = e.touches[0].clientX - x0;
+    el.style.transform = `translateX(${dx}px) rotate(${dx / 18}deg)`;
+    yes.style.opacity = Math.max(0, Math.min(1, dx / 90)); no.style.opacity = Math.max(0, Math.min(1, -dx / 90));
+  }, { passive: true });
+  el.addEventListener("touchend", () => {
+    if (x0 == null) return; el.style.transition = "";
+    if (Math.abs(dx) > 90) deckVote(dx > 0 ? 1 : -1);
+    else { el.style.transform = ""; yes.style.opacity = 0; no.style.opacity = 0; }
+    x0 = null;
+  });
+}
+function deckVote(v) {
+  const el = $("#deckCard"); if (!el) return;
+  const id = el.dataset.id;
+  el.style.transform = `translateX(${v > 0 ? 130 : -130}%) rotate(${v > 0 ? 20 : -20}deg)`;
+  const st = $(v > 0 ? "#stampYes" : "#stampNo"); if (st) st.style.opacity = 1;
+  vibrate();
+  setTimeout(() => { save("votes", { id: `${id}__${S.me}`, activityId: id, familyId: S.me, value: v }, true); toast(v > 0 ? "❤️ Ajouté à tes envies" : "👎 Noté"); }, 180);
+}
+function deckSkip() { const el = $("#deckCard"); if (!el) return; (S.skipped ||= []).push(el.dataset.id); renderView(); }
+function unskip() { S.skipped = []; renderView(); }
+
+function viewRanking() {
   let list = sortedActs();
-  if (f === "vote") list = list.filter((a) => !votesOf(a.id).mine);
-  if (f === "planned") list = list.filter((a) => a.date);
-  if (f === "todo") list = list.filter((a) => !a.date);
-  if (f === "kids") list = list.filter((a) => a.kids);
-  const chip = (id, label) => `<button onclick="APP.filter('${id}')" class="press shrink-0 rounded-full px-4 py-2 text-sm font-bold ${f === id ? "bg-slate-900 text-white" : "bg-white text-slate-600 shadow-sm"}">${label}</button>`;
-  const proposedTitles = new Set(S.data.activities.map((a) => a.title.toLowerCase()));
-  const ideas = (window.IDEAS || []).filter((i) => !proposedTitles.has(i.title.toLowerCase()));
-  return `${header("Activités", `${S.data.activities.length} proposée${S.data.activities.length > 1 ? "s" : ""} · votez !`, `<button onclick="APP.openPropose()" class="press grid h-12 w-12 place-items-center rounded-2xl bg-orange-500 text-2xl font-black text-white shadow-lg">＋</button>`)}
-  <div class="-mx-4 mb-4 flex gap-2 overflow-x-auto px-4 no-scrollbar">${chip("all", "Toutes")}${chip("vote", "À voter")}${chip("todo", "À planifier")}${chip("planned", "Planifiées")}${chip("kids", "👶 Enfants")}</div>
-  <div class="space-y-4">
-    ${list.length ? list.map(actCard).join("") : card(`<div class="py-6 text-center"><div class="text-4xl">🔍</div><p class="mt-2 text-slate-500">${f === "vote" ? "Tu as voté pour tout 🎉" : "Rien ici pour l'instant."}</p></div>`)}
-    ${ideas.length ? `<div class="pt-4"><h2 class="mb-1 text-lg font-black">💡 Idées autour de Mougins</h2><p class="mb-3 text-sm text-slate-500">Repérées pour vous. Un clic pour les proposer au groupe.</p>
-      <div class="space-y-3">${ideas.map((i, k) => card(`<div class="flex items-start gap-3"><span class="text-3xl">${CATS[i.category]}</span><div class="min-w-0 flex-1"><div class="font-bold">${esc(i.title)}</div><div class="text-sm text-slate-500 line-clamp-3">${esc(i.description)}</div>${i.price ? `<div class="mt-1 text-xs font-semibold text-slate-600">💶 ${esc(i.price)}</div>` : ""}</div></div>
-        <button onclick="APP.proposeIdea(${(window.IDEAS || []).indexOf(i)})" class="press mt-3 w-full rounded-2xl bg-orange-50 py-3 text-sm font-bold text-orange-700">➕ Proposer au groupe</button>`)).join("")}</div></div>` : ""}
-  </div>`;
+  if (S.actFilter === "kids") list = list.filter((a) => a.kids);
+  if (S.actFilter === "todo") list = list.filter((a) => !a.date);
+  const chip = (id, label) => `<button onclick="APP.filter('${id}')" class="press shrink-0 rounded-full px-3.5 py-1.5 text-xs font-bold ${S.actFilter === id ? "bg-slate-900 text-white" : "bg-white text-slate-600 shadow-sm"}">${label}</button>`;
+  if (!S.data.activities.length) return card(`<div class="py-6 text-center"><div class="text-5xl">🏖️</div><p class="mt-2 font-bold">Pas encore d'activité</p><p class="text-sm text-slate-500">Propose la première ou pioche dans les idées.</p><div class="mt-4">${btn("💡 Voir les idées", "APP.actTab('ideas')", "bg-orange-50 text-orange-700")}</div></div>`);
+  const maxV = Math.max(1, ...S.data.activities.map((a) => votesOf(a.id).up));
+  return `<div class="-mx-4 mb-3 flex gap-2 overflow-x-auto px-4 no-scrollbar">${chip("all", "Toutes")}${chip("todo", "À planifier")}${chip("kids", "👶 Enfants")}</div>
+  <div class="space-y-2">${list.map((a, i) => {
+    const v = votesOf(a.id);
+    return `<button onclick="APP.openAct('${a.id}')" class="press flex w-full items-center gap-3 rounded-2xl bg-white p-2.5 text-left shadow-sm">
+      <div class="relative h-16 w-16 shrink-0 overflow-hidden rounded-xl bg-gradient-to-br ${catBg[a.category] || catBg.Autre}">
+        ${a.image ? `<img src="${esc(a.image)}" referrerpolicy="no-referrer" loading="lazy" class="h-full w-full object-cover" onerror="this.remove()">` : `<div class="grid h-full place-items-center text-3xl">${CATS[a.category] || "✨"}</div>`}
+        <span class="absolute left-1 top-1 grid h-5 min-w-5 place-items-center rounded-full ${i < 3 ? "bg-amber-400 text-slate-900" : "bg-black/60 text-white"} px-1 text-[11px] font-black">${i + 1}</span>
+      </div>
+      <div class="min-w-0 flex-1">
+        <div class="truncate font-bold">${esc(a.title)}</div>
+        <div class="mt-1 flex items-center gap-2"><div class="h-1.5 flex-1 overflow-hidden rounded-full bg-slate-100"><div class="h-full rounded-full bg-emerald-500" style="width:${(v.up / maxV) * 100}%"></div></div>
+          <span class="text-xs font-black text-emerald-600">❤️ ${v.up}</span>${v.down ? `<span class="text-xs font-bold text-rose-500">👎 ${v.down}</span>` : ""}</div>
+        <div class="mt-1 truncate text-xs ${a.date ? "font-bold text-emerald-700" : "text-slate-400"}">${a.date ? `📅 ${dayLabel(a.date)} · ${partOf(a.part).label}` : "Pas encore au programme"}${a.driveMin ? ` · 🚗 ${a.driveMin} min` : ""}</div>
+      </div>
+      <span class="shrink-0 text-lg">${v.mine > 0 ? "❤️" : v.mine < 0 ? "👎" : `<span class="rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-bold text-amber-700">à voter</span>`}</span>
+    </button>`;
+  }).join("") || `<p class="py-6 text-center text-sm text-slate-500">Rien avec ce filtre.</p>`}</div>`;
 }
 
-function actCard(a) {
-  const v = votesOf(a.id), r = rsvpOf(a.id);
-  const ncom = S.data.comments.filter((c) => c.activityId === a.id).length;
-  return `<article class="overflow-hidden rounded-3xl bg-white shadow-sm">
-    <button onclick="APP.openAct('${a.id}')" class="block w-full text-left">
-      ${a.image ? `<img src="${esc(a.image)}" referrerpolicy="no-referrer" loading="lazy" class="h-44 w-full object-cover" onerror="this.remove()">` : ""}
-      <div class="p-4 pb-2">
-        <div class="mb-1 flex flex-wrap items-center gap-1.5 text-xs">
-          <span class="rounded-full bg-slate-100 px-2 py-0.5 font-bold text-slate-600">${CATS[a.category] || "✨"} ${esc(a.category || "Autre")}</span>
-          ${a.kids ? `<span class="rounded-full bg-pink-50 px-2 py-0.5 font-bold text-pink-600">👶 enfants</span>` : ""}
-          ${a.date ? `<span class="rounded-full bg-emerald-50 px-2 py-0.5 font-bold text-emerald-700">📅 ${dayLabel(a.date)} · ${partOf(a.part).label}</span>` : ""}
-        </div>
-        <h3 class="text-lg font-black leading-tight">${esc(a.title)}</h3>
-        <div class="mt-1 flex flex-wrap gap-x-3 text-sm text-slate-500">
-          ${a.driveMin ? `<span>🚗 ${a.driveMin} min · ${a.driveKm} km</span>` : a.place ? `<span>📍 ${esc(a.place)}</span>` : ""}
-          ${a.price ? `<span>💶 ${esc(a.price)}</span>` : ""}
-        </div>
-        ${a.description ? `<p class="mt-2 text-sm text-slate-600 line-clamp-3">${esc(a.description)}</p>` : ""}
-        <div class="mt-2 flex items-center gap-2 text-xs text-slate-400">Proposé par ${famChip(a.by, true)} ${ncom ? `· 💬 ${ncom}` : ""} ${r.fams ? `· ✋ ${r.people} pers.` : ""}</div>
-      </div>
-    </button>
-    <div class="grid grid-cols-3 gap-2 p-3 pt-1">
-      <button onclick="APP.vote('${a.id}',1)" class="press rounded-2xl py-3 text-base font-black ${v.mine > 0 ? "bg-emerald-500 text-white" : "bg-emerald-50 text-emerald-700"}">👍 ${v.up}</button>
-      <button onclick="APP.vote('${a.id}',-1)" class="press rounded-2xl py-3 text-base font-black ${v.mine < 0 ? "bg-rose-500 text-white" : "bg-rose-50 text-rose-600"}">👎 ${v.down}</button>
-      <button onclick="APP.openSchedule('${a.id}')" class="press rounded-2xl bg-slate-100 py-3 text-sm font-bold text-slate-700">📅 ${a.date ? "Déplacer" : "Planifier"}</button>
-    </div>
-  </article>`;
+function viewIdeas() {
+  const ideas = remainingIdeas();
+  if (!ideas.length) return card(`<div class="py-6 text-center"><div class="text-5xl">✅</div><p class="mt-2 font-bold">Toutes les idées ont été proposées</p></div>`);
+  return `<div class="grid grid-cols-2 gap-3">${ideas.map((x) => `<div class="flex flex-col overflow-hidden rounded-3xl bg-white shadow-sm">
+    <button onclick="APP.openIdea(${x.i})" class="press block text-left"><div class="grid h-24 place-items-center bg-gradient-to-br ${catBg[x.category] || catBg.Autre} text-5xl">${CATS[x.category]}</div>
+    <div class="p-3 pb-1"><div class="font-bold leading-tight">${esc(x.title)}</div><div class="mt-1 text-xs text-slate-500">${x.kids ? "👶 · " : ""}${esc(x.category)}</div></div></button>
+    <div class="mt-auto p-3 pt-2"><button onclick="APP.proposeIdea(${x.i})" class="press w-full rounded-xl bg-orange-500 py-2 text-sm font-bold text-white">＋ Proposer</button></div></div>`).join("")}</div>`;
 }
+function openIdea(i) {
+  const x = window.IDEAS[i];
+  sheet(`<div class="-mx-5 -mt-5 mb-4 grid h-36 place-items-center rounded-t-[28px] bg-gradient-to-br ${catBg[x.category] || catBg.Autre} text-7xl">${CATS[x.category]}</div>
+    <div class="text-xs font-bold text-slate-500">${esc(x.category)}${x.kids ? " · 👶 enfants" : ""}</div><h2 class="text-2xl font-black leading-tight">${esc(x.title)}</h2>
+    <div class="mt-2 space-y-1 text-sm text-slate-600"><div>📍 ${esc(x.place)}</div>${x.price ? `<div>💶 ${esc(x.price)}</div>` : ""}</div>
+    <p class="mt-3 text-[15px] text-slate-700">${esc(x.description)}</p>
+    ${x.url ? `<a href="${esc(x.url)}" target="_blank" class="mt-3 block text-sm font-bold text-sky-700">🔗 Site officiel ↗</a>` : ""}
+    <button onclick="APP.closeSheet();APP.proposeIdea(${i})" class="press mt-5 w-full rounded-2xl bg-orange-500 py-4 text-lg font-bold text-white">＋ Proposer au groupe</button>`);
+}
+
 
 async function vote(aid, value) {
   vibrate();
@@ -460,38 +534,65 @@ async function vote(aid, value) {
 }
 
 // --- Proposer ---
+function guessCat(t) {
+  t = (t || "").toLowerCase();
+  const rules = [["Aquatique", /aqua|toboggan|water ?park|piscine|splash/], ["Plage", /plage|beach|crique|baignade/], ["Excursion", /bateau|île|ile |croisi|excursion|ferry|monaco|verdon|journée/], ["Culture", /musée|museum|château|parfum|fragonard|vieille ville|village|église|expo/], ["Nature", /parc|randonn|forêt|lac|jardin|nature|balade/], ["Sport", /kayak|vélo|vtt|golf|accrobranche|luge|paddle|tennis|escalade|karting/], ["Gourmand", /restaurant|marché|glace|dégustation|vin|pizza|brunch|resto/], ["Soirée", /soirée|bar|concert|feu d'artifice|cinéma|pétanque|apéro/]];
+  for (const [c, re] of rules) if (re.test(t)) return c;
+  return "Autre";
+}
 function openPropose(prefill) {
   const p = prefill || {};
+  const edit = !!p.id;
+  const cat = p.category || "Autre";
   sheet(`
-    <h2 class="text-xl font-black">${p.id ? "Modifier l'activité" : "Proposer une activité"}</h2>
-    <form id="pform" onsubmit="APP.submitAct(event)" class="mt-4 space-y-3">
-      <input type="hidden" name="id" value="${esc(p.id || "")}">
-      <label class="block"><span class="text-sm font-bold text-slate-600">🔗 Colle un lien (site, Google Maps, Insta…)</span>
-        <div class="mt-1 flex gap-2"><input name="url" id="purl" type="url" inputmode="url" value="${esc(p.url || "")}" placeholder="https://…" class="min-w-0 flex-1 rounded-2xl bg-slate-100 px-4 py-3 outline-none focus:ring-2 focus:ring-orange-300">
-        <button type="button" onclick="APP.fetchPreview()" class="press shrink-0 rounded-2xl bg-orange-500 px-4 font-bold text-white">✨</button></div>
-        <span id="pstatus" class="mt-1 block text-xs text-slate-400">Les infos se remplissent toutes seules.</span></label>
-      <div id="pimg">${p.image ? `<img src="${esc(p.image)}" referrerpolicy="no-referrer" class="h-36 w-full rounded-2xl object-cover" onerror="this.remove()">` : ""}</div>
-      <input type="hidden" name="image" value="${esc(p.image || "")}">
+    <h2 class="text-2xl font-black">${edit ? "Modifier" : "Nouvelle activité"}</h2>
+    <form id="pform" onsubmit="APP.submitAct(event)" class="mt-4 space-y-4">
+      <input type="hidden" name="id" value="${esc(p.id || "")}"><input type="hidden" name="image" value="${esc(p.image || "")}">
       <input type="hidden" name="lat" value="${esc(p.lat ?? "")}"><input type="hidden" name="lon" value="${esc(p.lon ?? "")}">
       <input type="hidden" name="driveMin" value="${esc(p.driveMin ?? "")}"><input type="hidden" name="driveKm" value="${esc(p.driveKm ?? "")}">
-      ${field("title", "Nom de l'activité *", p.title, "Ex : Journée aux îles de Lérins", true)}
-      <label class="block"><span class="text-sm font-bold text-slate-600">📍 Lieu</span>
-        <div class="mt-1 flex gap-2"><input name="place" value="${esc(p.place || "")}" placeholder="Ville ou adresse" class="min-w-0 flex-1 rounded-2xl bg-slate-100 px-4 py-3 outline-none focus:ring-2 focus:ring-orange-300">
-        <button type="button" onclick="APP.calcRoute()" class="press shrink-0 rounded-2xl bg-slate-900 px-4 text-sm font-bold text-white">🚗</button></div>
-        <span id="proute" class="mt-1 block text-xs font-semibold text-slate-500">${p.driveMin ? `🚗 ${p.driveMin} min · ${p.driveKm} km depuis la villa` : ""}</span></label>
-      <div class="grid grid-cols-2 gap-3">
-        <label class="block"><span class="text-sm font-bold text-slate-600">Catégorie</span>
-          <select name="category" class="mt-1 w-full rounded-2xl bg-slate-100 px-3 py-3 outline-none">${Object.keys(CATS).map((c) => `<option ${c === (p.category || "Autre") ? "selected" : ""}>${c}</option>`).join("")}</select></label>
-        ${field("price", "Prix", p.price, "Ex : 20 €/pers")}
+      <input type="hidden" name="category" value="${esc(cat)}">
+      <div id="pstep1" class="${edit ? "hidden" : ""}">
+        <div class="rounded-3xl bg-orange-50 p-4">
+          <div class="font-bold">🔗 Colle le lien de l'activité</div>
+          <p class="text-sm text-slate-500">Site, Google Maps, Instagram… Photo, infos et trajet se remplissent tout seuls.</p>
+          <input name="url" id="purl" type="url" inputmode="url" value="${esc(p.url || "")}" placeholder="https://…" class="mt-3 w-full rounded-2xl bg-white px-4 py-4 outline-none ring-2 ring-orange-200 focus:ring-orange-400">
+          <button type="button" onclick="APP.pasteLink()" class="press mt-2 w-full rounded-2xl bg-orange-500 py-3 font-bold text-white">📋 Coller le lien</button>
+          <p id="pstatus" class="mt-2 text-center text-xs font-semibold text-slate-400"></p>
+        </div>
+        <button type="button" onclick="APP.showDetails(true)" class="mt-3 w-full py-2 text-sm font-bold text-slate-500">Pas de lien ? Écrire à la main ›</button>
       </div>
-      <label class="flex items-center gap-3 rounded-2xl bg-slate-100 px-4 py-3"><input type="checkbox" name="kids" ${p.kids ? "checked" : ""} class="h-5 w-5 accent-orange-500"><span class="font-semibold">👶 Adapté aux enfants</span></label>
-      <label class="block"><span class="text-sm font-bold text-slate-600">Description</span>
-        <textarea name="description" rows="3" class="mt-1 w-full rounded-2xl bg-slate-100 px-4 py-3 outline-none focus:ring-2 focus:ring-orange-300" placeholder="Pourquoi c'est sympa, infos utiles…">${esc(p.description || "")}</textarea></label>
-      <button class="press w-full rounded-2xl bg-slate-900 py-4 text-lg font-bold text-white">${p.id ? "Enregistrer" : "Proposer au groupe 🚀"}</button>
+      <div id="pdetails" class="${edit ? "" : "hidden"} space-y-4">
+        <div id="pimg" class="${p.image ? "" : "hidden"} relative -mx-1 overflow-hidden rounded-2xl">${p.image ? `<img src="${esc(p.image)}" referrerpolicy="no-referrer" class="h-40 w-full object-cover" onerror="this.parentElement.classList.add('hidden')">` : ""}</div>
+        ${field("title", "Nom *", p.title, "Ex : Journée aux îles de Lérins", true)}
+        <div><div class="mb-2 text-sm font-bold text-slate-600">Type</div>
+          <div class="-mx-5 flex gap-2 overflow-x-auto px-5 no-scrollbar" id="pcats">${Object.entries(CATS).map(([c, i]) => `<button type="button" data-c="${c}" onclick="APP.pickCat('${c}')" class="press shrink-0 rounded-full px-3 py-2 text-sm font-bold ${c === cat ? "bg-slate-900 text-white" : "bg-slate-100"}">${i} ${c}</button>`).join("")}</div></div>
+        <label class="block"><span class="text-sm font-bold text-slate-600">📍 Où ?</span>
+          <div class="mt-1 flex gap-2"><input name="place" value="${esc(p.place || "")}" placeholder="Ville ou adresse" onchange="APP.calcRoute()" class="min-w-0 flex-1 rounded-2xl bg-slate-100 px-4 py-3 outline-none focus:ring-2 focus:ring-orange-300">
+          <button type="button" onclick="APP.calcRoute()" class="press shrink-0 rounded-2xl bg-slate-900 px-4 text-sm font-bold text-white">🚗</button></div>
+          <span id="proute" class="mt-1 block text-xs font-semibold text-emerald-700">${p.driveMin ? `🚗 ${p.driveMin} min · ${p.driveKm} km depuis la villa` : ""}</span></label>
+        <div class="grid grid-cols-2 gap-3">${field("price", "💶 Prix", p.price, "Ex : 20 €/pers")}
+          <label class="block"><span class="text-sm font-bold text-slate-600">👶 Enfants</span><span class="mt-1 flex h-[48px] items-center justify-between rounded-2xl bg-slate-100 px-4"><span class="text-sm">Adapté</span><input type="checkbox" name="kids" ${p.kids || !edit ? "checked" : ""} class="h-6 w-6 accent-orange-500"></span></label></div>
+        <label class="block"><span class="text-sm font-bold text-slate-600">Pourquoi c'est sympa ?</span>
+          <textarea name="description" rows="3" class="mt-1 w-full rounded-2xl bg-slate-100 px-4 py-3 outline-none focus:ring-2 focus:ring-orange-300" placeholder="Infos utiles, horaires, conseils…">${esc(p.description || "")}</textarea></label>
+        ${edit ? `<input type="hidden" name="url_edit" value="1">${field("url2", "🔗 Lien", p.url, "https://…")}` : ""}
+        <button class="press w-full rounded-2xl bg-orange-500 py-4 text-lg font-black text-white shadow-lg shadow-orange-500/30">${edit ? "Enregistrer" : "Proposer au groupe 🚀"}</button>
+      </div>
     </form>`);
   const u = $("#purl");
-  u.addEventListener("paste", () => setTimeout(fetchPreview, 50));
-  u.addEventListener("change", fetchPreview);
+  if (u) { u.addEventListener("paste", () => setTimeout(fetchPreview, 50)); u.addEventListener("input", () => { clearTimeout(u._t); u._t = setTimeout(fetchPreview, 600); }); }
+}
+function showDetails(focus) {
+  $("#pdetails")?.classList.remove("hidden");
+  if (focus) { $("#pstep1")?.classList.add("hidden"); setTimeout(() => $("#pform").title.focus(), 50); }
+}
+function pickCat(c) {
+  const f = $("#pform"); if (!f) return; f.category.value = c;
+  document.querySelectorAll("#pcats [data-c]").forEach((b) => { const on = b.dataset.c === c; b.classList.toggle("bg-slate-900", on); b.classList.toggle("text-white", on); b.classList.toggle("bg-slate-100", !on); });
+}
+async function pasteLink() {
+  const u = $("#purl");
+  try { const t = await navigator.clipboard.readText(); if (t) { u.value = t.trim(); fetchPreview(); return; } } catch {}
+  u.focus(); toast("Appuie longuement dans le champ puis « Coller »");
 }
 function field(name, label, val, ph, req) {
   return `<label class="block"><span class="text-sm font-bold text-slate-600">${label}</span><input name="${name}" value="${esc(val || "")}" placeholder="${esc(ph || "")}" ${req ? "required" : ""} class="mt-1 w-full rounded-2xl bg-slate-100 px-4 py-3 outline-none focus:ring-2 focus:ring-orange-300"></label>`;
@@ -501,7 +602,7 @@ async function fetchPreview() {
   const url = f.url.value.trim();
   if (!/^https?:\/\//i.test(url) || fetchPreview._last === url) return;
   fetchPreview._last = url;
-  const st = $("#pstatus"); st.textContent = "⏳ Je lis le lien et je cherche les infos…"; st.className = "mt-1 block text-xs font-semibold text-orange-600";
+  const st = $("#pstatus"); st.textContent = "⏳ Je lis le lien et je cherche photo, infos et trajet…"; st.className = "mt-2 text-center text-xs font-semibold text-orange-600";
   const v = settings().villa;
   try {
     const d = await api("GET", null, `?url=${encodeURIComponent(url)}&vlat=${v.lat}&vlon=${v.lon}`, "/api/preview");
@@ -509,12 +610,14 @@ async function fetchPreview() {
     if (d.description && !f.description.value) f.description.value = d.description;
     if (d.price && !f.price.value) f.price.value = d.price + (d.currency ? " " + d.currency : "");
     if (d.place && !f.place.value) f.place.value = d.place;
-    if (d.image) { f.image.value = d.image; $("#pimg").innerHTML = `<img src="${esc(d.image)}" referrerpolicy="no-referrer" class="h-36 w-full rounded-2xl object-cover" onerror="this.remove()">`; }
+    if (d.image) { f.image.value = d.image; const pi = $("#pimg"); pi.classList.remove("hidden"); pi.innerHTML = `<img src="${esc(d.image)}" referrerpolicy="no-referrer" class="h-40 w-full object-cover" onerror="this.parentElement.classList.add('hidden')">`; }
+    if (f.category.value === "Autre") pickCat(guessCat((f.title.value || "") + " " + (d.description || "") + " " + url));
+    showDetails(false);
     setRoute(d);
     const got = [d.title && "titre", d.image && "photo", d.description && "description", d.price && "prix", d.driveMin && "trajet"].filter(Boolean);
     st.textContent = got.length ? `✅ Trouvé : ${got.join(", ")}.${d.driveMin ? "" : " Ajoute le lieu pour le trajet."}` : "Le site bloque la lecture automatique : complète à la main 🙏";
-    st.className = "mt-1 block text-xs font-semibold " + (got.length ? "text-emerald-600" : "text-slate-500");
-  } catch { st.textContent = "Impossible de lire ce lien, complète à la main."; st.className = "mt-1 block text-xs text-slate-500"; }
+    st.className = "mt-2 text-center text-xs font-semibold " + (got.length ? "text-emerald-600" : "text-slate-500"); if (!got.length) showDetails(false);
+  } catch { st.textContent = "Impossible de lire ce lien, complète à la main."; st.className = "mt-2 text-center text-xs text-slate-500"; showDetails(false); }
 }
 function setRoute(d) {
   const f = $("#pform"); if (!f) return;
@@ -535,7 +638,7 @@ async function submitAct(e) {
   const f = e.target, g = (n) => f[n].value.trim();
   const old = S.data.activities.find((a) => a.id === g("id")) || {};
   const item = {
-    ...old, id: g("id") || uid(), title: g("title"), url: g("url"), image: g("image"), place: g("place"), category: g("category"),
+    ...old, id: g("id") || uid(), title: g("title"), url: f.url2 ? g("url2") : g("url"), image: g("image"), place: g("place"), category: g("category") === "Autre" ? guessCat(g("title") + " " + g("description")) : g("category"),
     price: g("price"), kids: f.kids.checked, description: g("description"),
     lat: g("lat") ? Number(g("lat")) : null, lon: g("lon") ? Number(g("lon")) : null,
     driveMin: g("driveMin") ? Number(g("driveMin")) : null, driveKm: g("driveKm") ? Number(g("driveKm")) : null,
@@ -543,7 +646,7 @@ async function submitAct(e) {
   };
   closeSheet();
   await save("activities", item);
-  if (!old.id) { S.tab = "acts"; S.actFilter = "all"; renderView(); save("votes", { id: `${item.id}__${S.me}`, activityId: item.id, familyId: S.me, value: 1 }, true); }
+  if (!old.id) { S.tab = "acts"; S.actTab = "top"; S.actFilter = "all"; renderView(); save("votes", { id: `${item.id}__${S.me}`, activityId: item.id, familyId: S.me, value: 1 }, true); }
 }
 async function proposeIdea(i) {
   const idea = window.IDEAS[i];
@@ -657,7 +760,36 @@ function unschedule(id) { const a = S.data.activities.find((x) => x.id === id); 
 function viewPlan() {
   const acts = S.data.activities;
   const today = new Date().toISOString().slice(0, 10);
-  return `${header("Programme", "Samedi 7 → samedi 14 août 2027", `<button onclick="APP.exportIcs()" class="press rounded-2xl bg-white px-3 py-2 text-sm font-bold shadow-sm">📲 Agenda</button>`)}
+  const mode = S.planMode || "grid";
+  const seg = (id, l) => `<button onclick="APP.planMode('${id}')" class="press flex-1 rounded-xl py-2 text-sm font-bold ${mode === id ? "bg-white shadow-sm" : "text-slate-500"}">${l}</button>`;
+  const top = `${header("Programme", "Samedi 7 → samedi 14 août 2027", `<button onclick="APP.exportIcs()" class="press rounded-2xl bg-white px-3 py-2 text-sm font-bold shadow-sm">📲 Agenda</button>`)}
+  <div class="-mt-2 mb-4 flex gap-1 rounded-2xl bg-slate-200/70 p-1">${seg("grid", "🗓️ Planning")}${seg("list", "📋 Jour par jour")}</div>`;
+  if (mode === "grid") return top + planGrid(acts, today);
+  return top + planList(acts, today);
+}
+function planGrid(acts, today) {
+  const slotOk = (i, p) => !((i === 0 && p !== "soir") || (i === DAYS.length - 1 && p !== "matin"));
+  const unplanned = sortedActs().filter((a) => !a.date && votesOf(a.id).up > 0).slice(0, 8);
+  return `<div class="-mx-4 overflow-x-auto px-4 pb-2 no-scrollbar">
+    <div class="grid gap-1.5" style="grid-template-columns:44px repeat(${DAYS.length},112px)">
+      <div></div>${DAYS.map((d) => `<div class="rounded-xl py-1.5 text-center text-xs font-black capitalize ${d === today ? "bg-orange-500 text-white" : "bg-white text-slate-700"}">${dayLabel(d)}</div>`).join("")}
+      ${PARTS.map((p) => `<div class="grid place-items-center rounded-xl bg-white text-xl" title="${p.label}">${p.icon}</div>${DAYS.map((d, i) => {
+        if (!slotOk(i, p.id)) return `<div class="grid min-h-[96px] place-items-center rounded-xl bg-slate-200/60 p-1 text-center text-[11px] font-semibold text-slate-400">${i === 0 ? "🚗 Route" : "🧳 Retour"}</div>`;
+        const list = acts.filter((a) => a.date === d && a.part === p.id);
+        if (!list.length) return `<button onclick="APP.pickForSlot('${d}','${p.id}')" class="press grid min-h-[96px] place-items-center rounded-xl border-2 border-dashed border-slate-300 text-2xl text-slate-300">＋</button>`;
+        return `<div class="min-h-[96px] space-y-1">${list.map((a) => { const r = rsvpOf(a.id); return `<button onclick="APP.openAct('${a.id}')" class="press relative block h-[96px] w-full overflow-hidden rounded-xl bg-gradient-to-br ${catBg[a.category] || catBg.Autre} text-left text-white">
+          ${a.image ? `<img src="${esc(a.image)}" referrerpolicy="no-referrer" loading="lazy" class="absolute inset-0 h-full w-full object-cover" onerror="this.remove()">` : `<span class="absolute right-1 top-1 text-2xl">${CATS[a.category] || "✨"}</span>`}
+          <span class="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 to-transparent p-1.5 pt-6"><span class="line-clamp-2 text-[12px] font-bold leading-tight">${esc(a.title)}</span><span class="text-[10px] text-white/80">${a.time ? esc(a.time) + " · " : ""}✋ ${r.people}${r.mine ? " ✅" : ""}</span></span></button>`; }).join("")}
+          <button onclick="APP.pickForSlot('${d}','${p.id}')" class="w-full text-center text-[11px] font-bold text-slate-400">＋</button></div>`;
+      }).join("")}`).join("")}
+    </div></div>
+  <p class="mt-1 text-center text-xs text-slate-400">← Fais glisser pour voir toute la semaine →</p>
+  ${unplanned.length ? `<div class="mt-5"><div class="mb-2 font-black">❤️ Les plus aimées, pas encore placées</div><div class="-mx-4 flex gap-2 overflow-x-auto px-4 no-scrollbar">${unplanned.map((a) => `<button onclick="APP.openSchedule('${a.id}')" class="press w-36 shrink-0 overflow-hidden rounded-2xl bg-white text-left shadow-sm">
+    <div class="relative h-20 bg-gradient-to-br ${catBg[a.category] || catBg.Autre}">${a.image ? `<img src="${esc(a.image)}" referrerpolicy="no-referrer" class="h-full w-full object-cover" onerror="this.remove()">` : `<span class="grid h-full place-items-center text-3xl">${CATS[a.category] || "✨"}</span>`}</div>
+    <div class="p-2"><div class="truncate text-sm font-bold">${esc(a.title)}</div><div class="text-xs font-bold text-orange-600">❤️ ${votesOf(a.id).up} · 📅 Placer</div></div></button>`).join("")}</div></div>` : ""}`;
+}
+function planList(acts, today) {
+  return `
   <div class="-mx-4 mb-4 flex gap-2 overflow-x-auto px-4 no-scrollbar">${DAYS.map((d) => `<a href="#day-${d}" class="press shrink-0 rounded-2xl px-3 py-2 text-center text-xs font-bold shadow-sm ${d === today ? "bg-orange-500 text-white" : "bg-white"}">${dayLabel(d)}</a>`).join("")}</div>
   <div class="space-y-4">${DAYS.map((d, i) => {
     const special = i === 0 ? `<div class="mb-2 rounded-2xl bg-sky-50 px-3 py-2 text-sm font-semibold text-sky-800">🔑 Arrivée à la villa dès 17h30</div>` : i === DAYS.length - 1 ? `<div class="mb-2 rounded-2xl bg-amber-50 px-3 py-2 text-sm font-semibold text-amber-800">🧳 Départ avant 10h00</div>` : "";
@@ -829,7 +961,7 @@ function viewVilla() {
   const cov = coverId(), lp = listingPhotos(), cu = coverUrl();
   return `${back("La villa", V.name + " · " + V.town)}
   <div class="space-y-4">
-    ${cu ? `<button onclick="${cov ? `APP.viewPhoto('${cov}','villa')` : "APP.viewUrl(0)"}" class="press -mx-4 block w-[calc(100%+2rem)]"><img src="${esc(cu)}" referrerpolicy="no-referrer" class="h-64 w-full object-cover sm:rounded-3xl"></button>` : ""}
+    ${cu ? `<button onclick="${settings().cover ? `APP.viewPhoto('${settings().cover}','villa')` : lp.length ? "APP.viewUrl(0)" : ""}" class="press -mx-4 block w-[calc(100%+2rem)]"><img src="${esc(cu)}" referrerpolicy="no-referrer" class="h-64 w-full object-cover sm:rounded-3xl"></button>` : ""}
     ${card(`<div class="mb-3 flex items-center justify-between"><div class="font-black">🏡 Photos de l'annonce</div><span class="text-xs text-slate-400">${lp.length} photo${lp.length > 1 ? "s" : ""}</span></div>
       ${lp.length ? `<div class="-mx-4 flex snap-x gap-2 overflow-x-auto px-4 no-scrollbar">${lp.map((u, i) => `<button onclick="APP.viewUrl(${i})" class="press h-40 w-60 shrink-0 snap-start overflow-hidden rounded-2xl bg-slate-200"><img src="${esc(u)}" loading="lazy" referrerpolicy="no-referrer" class="h-full w-full object-cover" onerror="this.parentElement.remove()"></button>`).join("")}</div>
       <a href="${V.link}" target="_blank" class="mt-2 block text-xs text-slate-400">Source : annonce Abritel ↗</a>` : `<button onclick="APP.fetchListingPhotos(true)" class="press w-full rounded-2xl bg-sky-50 py-3 text-sm font-bold text-sky-700">📥 Récupérer les photos de l'annonce</button>`}`)}
@@ -950,7 +1082,7 @@ function closeSheet() { $("#modal").innerHTML = ""; document.body.style.overflow
 // ---------- Navigation ----------
 function go(tab, sub) {
   vibrate();
-  if (tab === "acts" && sub === "vote") { S.actFilter = "vote"; sub = null; }
+  
   S.tab = tab; S.sub = sub || null;
   renderView(); window.scrollTo({ top: 0 });
 }
@@ -964,7 +1096,7 @@ function installTip() {
 }
 
 // ---------- Démarrage ----------
-window.APP = { go, login, pick, switchFam, filter: (f) => { S.actFilter = f; renderView(); }, vote, openPropose, fetchPreview, calcRoute, submitAct, proposeIdea,
+window.APP = { planMode: (m) => { S.planMode = m; renderView(); }, actTab: (t) => { S.tab = "acts"; S.actTab = t; renderView(); window.scrollTo({ top: 0 }); }, deckVote, deckSkip, unskip, openIdea, showDetails, pickCat, pasteLink, go, login, pick, switchFam, filter: (f) => { S.actFilter = f; renderView(); }, vote, openPropose, fetchPreview, calcRoute, submitAct, proposeIdea,
   openAct, editAct, delAct, rsvp, addCom, delCom, openSchedule, submitSchedule, unschedule, pickForSlot, exportIcs, openExpense, submitExpense,
   addShop, toggleShop, clearShop, editVilla, saveVilla, editFam, saveFam, addFam, editMember, saveMember, delMember, uploadPhotos, viewPhoto, closeViewer, setCover, delPhoto, viewUrl, fetchListingPhotos, closeSheet, remove, installTip };
 
