@@ -26,7 +26,7 @@ const ls = {
 
 // ---------- État ----------
 const S = {
-  code: ls.get("vac_code") || "",
+  code: (ls.get("vac_code") || "").replace(/\s+/g, "").toLowerCase(),
   me: ls.get("vac_family") || "",
   tab: "home",
   sub: null,
@@ -74,12 +74,15 @@ async function load(force) {
     const j = JSON.stringify(d);
     if (!force && j === S.lastJSON) return;
     S.lastJSON = j;
+    const first = !S.data;
     S.data = d;
+    if (first || !$("#view")) return render();
     const active = document.activeElement;
     const typing = active && /INPUT|TEXTAREA|SELECT/.test(active.tagName) && !$("#modal").contains(active);
     if (!typing) renderView();
   } catch (e) {
     if (e.message !== "code") console.warn(e);
+    if (!S.data && S.code) { S.code = ""; ls.del("vac_code"); render(); }
   }
 }
 
