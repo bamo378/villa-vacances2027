@@ -2,7 +2,7 @@
 import { handlePreview } from "./preview.js";
 import { handlePush, scheduled, broadcast } from "./push.js";
 
-const COLS = ["families", "activities", "votes", "rsvp", "comments", "expenses", "shopping", "settings", "photos", "meals", "chores", "trips", "payments", "polls", "pollvotes", "points", "challenges", "messages"];
+const COLS = ["families", "activities", "votes", "rsvp", "comments", "expenses", "shopping", "settings", "photos", "meals", "chores", "trips", "payments", "polls", "pollvotes", "points", "challenges", "messages", "bets", "betanswers"];
 const ID_RE = /^[A-Za-z0-9_-]{1,100}$/;
 
 const json = (data, status = 200) =>

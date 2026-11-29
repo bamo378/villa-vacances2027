@@ -112,7 +112,7 @@ async function remove(col, id) {
   catch (e) { if (e.message === "403") { toast("🔐 Réservé à l'admin"); load(true); } else toast("⚠️ Pas de réseau"); }
 }
 
-const ALL_COLS = ["families", "activities", "votes", "rsvp", "comments", "expenses", "shopping", "settings", "photos", "meals", "chores", "trips", "payments", "polls", "pollvotes", "points", "challenges", "messages"];
+const ALL_COLS = ["families", "activities", "votes", "rsvp", "comments", "expenses", "shopping", "settings", "photos", "meals", "chores", "trips", "payments", "polls", "pollvotes", "points", "challenges", "messages", "bets", "betanswers"];
 const normalize = (d) => { ALL_COLS.forEach((c) => { if (!Array.isArray(d[c])) d[c] = []; }); return d; };
 // Relit les réglages sur le serveur juste avant de les modifier (évite d'écraser les changements d'une autre famille)
 async function freshSettings() {
@@ -248,14 +248,7 @@ function renderPickFamily(app) {
 function viewHome() {
   const now = new Date();
   const villa = settings().villa;
-  let countdown;
-  if (now < START) {
-    const d = Math.ceil((START - now) / 86400000);
-    countdown = `<div class="text-5xl font-black">J-${d}</div><div class="text-white/80">avant l'arrivée à la villa</div>`;
-  } else if (now < END) {
-    const d = Math.floor((now - new Date("2027-08-07T00:00:00+02:00")) / 86400000) + 1;
-    countdown = `<div class="text-5xl font-black">Jour ${d}</div><div class="text-white/80">profitez ! ☀️</div>`;
-  } else countdown = `<div class="text-3xl font-black">C'était génial 💛</div>`;
+  const countdown = countdownHTML();
 
   const notVoted = pubActs().filter((a) => !votesOf(a.id).mine).length;
   const top = sortedActs().slice(0, 3);
@@ -279,6 +272,7 @@ function viewHome() {
   <div class="space-y-4">
     ${notVoted ? `<button onclick="APP.actTab('vote')" class="press flex w-full items-center gap-3 rounded-3xl bg-amber-100 p-4 text-left shadow-sm"><span class="text-3xl">🗳️</span><span class="flex-1"><span class="block font-black">${notVoted} activité${notVoted > 1 ? "s" : ""} à voter</span><span class="text-sm text-amber-800">Donne ton avis pour ta famille</span></span><span class="text-xl">›</span></button>` : ""}
     ${lastMsgCard()}
+    ${betsTodo() ? `<button onclick="APP.go('more','bets')" class="press flex w-full items-center gap-3 rounded-3xl bg-violet-100 p-4 text-left shadow-sm"><span class="text-3xl">🔮</span><span class="flex-1"><span class="block font-black">${betsTodo()} pronostic${betsTodo() > 1 ? "s" : ""} à faire</span><span class="text-sm text-violet-800">On vérifie à la fin des vacances !</span></span><span class="text-xl">›</span></button>` : ""}
     ${notifCard()}
     ${fams().length < 4 && new Date() < START ? inviteCard() : ""}
     ${birthdaysInHoliday().map((b) => `<div class="flex items-center gap-3 rounded-3xl bg-pink-100 p-4 shadow-sm"><span class="text-3xl">🎂</span><div><div class="font-black">${esc(b.m.name)} fête ses ${b.age} ans</div><div class="text-sm text-pink-800">${dayLabel(b.day, true)} · ${b.f.emoji} ${esc(b.f.name)}</div></div></div>`).join("")}
@@ -1021,7 +1015,7 @@ function submitExpense(ev) {
 
 // ---------- Plus ----------
 function viewMore() {
-  const subs = { shop: viewShop, villa: viewVilla, sos: viewSos, beach: viewBeach, fams: viewFams, album: viewAlbum, meals: viewMeals, chores: viewChores, trips: viewTrips, pay: viewPayments, polls: viewPolls, defis: viewDefis, msgs: viewMessages, trash: viewTrash };
+  const subs = { shop: viewShop, villa: viewVilla, sos: viewSos, beach: viewBeach, fams: viewFams, album: viewAlbum, meals: viewMeals, chores: viewChores, trips: viewTrips, pay: viewPayments, polls: viewPolls, defis: viewDefis, msgs: viewMessages, trash: viewTrash, bets: viewBets };
   if (S.sub && subs[S.sub]) return subs[S.sub]();
   const open = S.data.shopping.filter((x) => !x.done).length;
   const item = (sub, icon, title, desc) => `<button onclick="APP.go('more','${sub}')" class="press flex w-full items-center gap-4 rounded-3xl bg-white p-4 text-left shadow-sm"><span class="text-3xl">${icon}</span><span class="flex-1"><span class="block font-black">${title}</span><span class="text-sm text-slate-500">${desc}</span></span><span class="text-xl text-slate-300">›</span></button>`;
@@ -1036,6 +1030,7 @@ function viewMore() {
     ${item("chores", "🧹", "Tâches en tournus", "Vaisselle, poubelles, piscine")}
     ${item("polls", "📊", "Sondages", S.data.polls.length ? `${S.data.polls.length} sondage${S.data.polls.length > 1 ? "s" : ""}` : "Une question rapide au groupe")}
     ${item("defis", "🏆", "Défis entre familles", "Classement et points")}
+    ${item("bets", "🔮", "Pronostics", betsTodo() ? `${betsTodo()} à faire` : "On parie, on vérifie à la fin")}
     <div class="px-1 pt-3 text-xs font-black uppercase tracking-wider text-slate-400">Avant le départ</div>
     ${item("trips", "🚗", "Trajets aller", "Départs, covoiturage")}
     ${item("pay", "💳", "Paiement de la villa", "Qui a payé sa part")}
@@ -1759,6 +1754,142 @@ async function delFamily(id) {
 }
 // =====================================================================
 
+// =====================================================================
+// ---------- Compte à rebours animé ----------
+const CD_MSGS = [
+  "La piscine de 17 m vous attend déjà 🏊", "Pensez à la crème solaire… dans quelques mois 🧴", "Quelqu'un a proposé une activité ? Allez voter ! 🗳️",
+  "Les pastèques mûrissent pour vous 🍉", "Le tennis en terre battue s'impatiente 🎾", "Mougins compte les jours aussi ☀️",
+  "Qui fera le meilleur plongeon ? 🤽", "La plancha chauffe dans les starting-blocks 🔥", "Avez-vous fait vos pronostics ? 🔮",
+  "Les îles de Lérins, c'est à 20 minutes ⛵", "Une glace à l'italienne à Antibes ? 🍦", "Le ping-pong attend son champion 🏓",
+  "La Méditerranée est à ~25° en août 🌊", "Préparez vos meilleures blagues pour l'apéro 🍹", "Les cigales répètent leur concert 🦗",
+  "Un hectare de terrain pour jouer ⛳", "Le marché Forville ouvre à 7h ! 🧺", "Qui sera le roi de la vaisselle ? 🧽",
+  "Encore un peu de patience… 😎", "Le soleil a déjà réservé sa place 🌞", "Pensez à ajouter vos membres de famille 👨‍👩‍👧‍👦",
+  "Monaco n'est qu'à 50 minutes 🏎️", "Une partie de pétanque sur la place ? 🎯", "Les tongs sont-elles prêtes ? 🩴",
+  "Proposez votre resto préféré 🍽️", "Le pool house a sa propre cuisine 🍳", "Vous avez le droit de rêver de la piscine 💭",
+];
+const pad2 = (n) => String(n).padStart(2, "0");
+function countdownHTML() {
+  const now = new Date();
+  if (now < START) {
+    const ms = START - now, d = Math.floor(ms / 86400000);
+    const dayIdx = Math.floor(now.getTime() / 86400000);
+    const msg = d === 0 ? "C'est AUJOURD'HUI ! 🎉🚗" : d === 1 ? "Demain on part ! Les valises sont prêtes ? 🧳" : d <= 7 ? `Plus que ${d} dodos ! 😴` : CD_MSGS[dayIdx % CD_MSGS.length];
+    const total = START - new Date("2026-11-29T00:00:00+01:00"), pct = Math.max(2, Math.min(100, 100 - (ms / total) * 100));
+    return `<div class="flex items-end gap-3"><div class="cd-pop text-6xl font-black leading-none">J-${d}</div>
+        <div id="cdClock" class="mb-1 font-mono text-lg font-bold tabular-nums text-white/90">${cdClock()}</div></div>
+      <div class="mt-2 text-white/90 cd-fade">${msg}</div>
+      <div class="mt-3 h-2 overflow-hidden rounded-full bg-white/25"><div class="cd-bar h-full rounded-full bg-white" style="width:${pct}%"></div></div>
+      <div class="mt-1 flex justify-between text-[10px] font-bold text-white/70"><span>Aujourd'hui</span><span>🏡 7 août, 17h30</span></div>`;
+  }
+  if (now < END) { const d = Math.floor((now - new Date("2027-08-07T00:00:00+02:00")) / 86400000) + 1; return `<div class="cd-pop text-6xl font-black">Jour ${d}</div><div class="text-white/90">${["Bienvenue à la villa ! 🏡", "Première journée complète ☀️", "Le rythme est pris 😎", "Mi-parcours, on profite ! 🌊", "Encore plein de souvenirs à faire 📸", "Avant-dernier jour, on en profite à fond 🎉", "Dernière soirée ensemble 💛", "Bon retour ! 🚗"][d - 1] || "Profitez ! ☀️"}</div>`; }
+  return `<div class="text-3xl font-black">C'était génial 💛</div><div class="text-white/90">Vivement la prochaine !</div>`;
+}
+function cdClock() { const ms = Math.max(0, START - new Date()); const h = Math.floor(ms / 3600000) % 24, m = Math.floor(ms / 60000) % 60, s = Math.floor(ms / 1000) % 60; return `${pad2(h)}:${pad2(m)}:${pad2(s)}`; }
+setInterval(() => { const el = document.getElementById("cdClock"); if (el) el.textContent = cdClock(); }, 1000);
+
+// ---------- Pronostics ----------
+const BET_IDEAS = [
+  { q: "🏊 Qui tombera (ou sera poussé) dans la piscine le premier ?", type: "person" },
+  { q: "🍉 Combien de pastèques allons-nous manger ?", type: "number" },
+  { q: "😴 Qui se lèvera le plus tard ?", type: "person" },
+  { q: "🍦 Combien de glaces au total ?", type: "number" },
+  { q: "🦞 Combien de coups de soleil dans le groupe ?", type: "number" },
+  { q: "🏆 Quelle famille gagnera les défis ?", type: "family" },
+  { q: "🔑 Qui perdra quelque chose en premier ?", type: "person" },
+  { q: "🌊 Température max de la mer (°C) ?", type: "number" },
+  { q: "🎾 Qui gagnera le tournoi de tennis ?", type: "person" },
+  { q: "🍕 Combien de pizzas commandées ?", type: "number" },
+];
+const BET_TYPES = { person: "👤 Une personne", number: "🔢 Un nombre", family: "👨‍👩‍👧 Une famille" };
+const betWho = () => (S.mePerson && S.mePerson !== "skip" ? S.mePerson : S.me);
+const whoLabel = (w) => { const p = person(w); if (p) return `${fam(p.fam).emoji} ${esc(p.name)}`; const f = fams().find((x) => x.id === w); return f ? `${f.emoji} ${esc(f.name)}` : "?"; };
+const betAnswers = (bid) => S.data.betanswers.filter((a) => a.betId === bid);
+const myBet = (bid) => S.data.betanswers.find((a) => a.betId === bid && a.who === betWho());
+function betWinners(b) {
+  if (b.result == null || b.result === "") return [];
+  const ans = betAnswers(b.id);
+  if (b.type === "number") {
+    const r = Number(b.result); if (!ans.length || isNaN(r)) return [];
+    const best = Math.min(...ans.map((a) => Math.abs(Number(a.value) - r)));
+    return ans.filter((a) => Math.abs(Number(a.value) - r) === best).map((a) => a.who);
+  }
+  return ans.filter((a) => a.value === b.result).map((a) => a.who);
+}
+const valLabel = (b, v) => (b.type === "number" ? `<b>${esc(v)}</b>` : whoLabel(v));
+function betScores() { const sc = {}; S.data.bets.forEach((b) => betWinners(b).forEach((w) => { sc[w] = (sc[w] || 0) + 1; })); return sc; }
+const betsTodo = () => S.data.bets.filter((b) => (b.result == null || b.result === "") && !myBet(b.id)).length;
+function viewBets() {
+  const open = S.data.bets.filter((b) => b.result == null || b.result === "").sort((a, b) => a.createdAt - b.createdAt);
+  const done = S.data.bets.filter((b) => b.result != null && b.result !== "");
+  const sc = betScores(), ranking = Object.entries(sc).sort((a, b) => b[1] - a[1]);
+  const used = new Set(S.data.bets.map((b) => b.question));
+  return `${back("Pronostics", "On parie maintenant, on vérifie à la fin 🔮")}
+  <button onclick="APP.newBet()" class="press mb-4 w-full rounded-2xl bg-violet-600 py-4 font-bold text-white shadow-lg shadow-violet-600/30">＋ Nouveau pronostic</button>
+  ${ranking.length ? card(`<div class="mb-2 font-black">🏆 Les meilleurs devins</div>${ranking.map(([w, n], i) => `<div class="flex items-center justify-between py-1"><span>${["🥇", "🥈", "🥉"][i] || "•"} ${whoLabel(w)}</span><span class="font-black">${n} ✓</span></div>`).join("")}`, "mb-4") : ""}
+  <div class="space-y-3">${open.map((b) => betCard(b)).join("")}</div>
+  ${!open.length && !done.length ? card(`<p class="py-2 text-center text-slate-500">Aucun pronostic. Pioche une idée 👇</p>`) : ""}
+  ${BET_IDEAS.filter((x) => !used.has(x.q)).length ? `<div class="mb-2 mt-5 text-xs font-black uppercase tracking-wider text-slate-400">💡 Idées en un clic</div><div class="flex flex-wrap gap-2">${BET_IDEAS.map((x, i) => used.has(x.q) ? "" : `<button onclick="APP.addBetIdea(${i})" class="press rounded-full bg-white px-3 py-2 text-left text-xs font-bold shadow-sm">${esc(x.q)}</button>`).join("")}</div>` : ""}
+  ${done.length ? `<div class="mb-2 mt-6 text-xs font-black uppercase tracking-wider text-slate-400">✅ Résultats</div><div class="space-y-3">${done.map((b) => betCard(b)).join("")}</div>` : ""}`;
+}
+function betCard(b) {
+  const ans = betAnswers(b.id), mine = myBet(b.id), revealed = b.result != null && b.result !== "";
+  const winners = betWinners(b);
+  return `<div class="rounded-3xl bg-white p-4 shadow-sm ${revealed ? "" : "border-l-4 border-violet-500"}">
+    <div class="flex items-start justify-between gap-2"><div class="font-black leading-tight">${esc(b.question)}</div><span class="shrink-0 rounded-full bg-violet-50 px-2 py-0.5 text-[11px] font-bold text-violet-700">${ans.length} prono${ans.length > 1 ? "s" : ""}</span></div>
+    ${revealed ? `<div class="mt-2 rounded-2xl bg-emerald-50 p-3 text-sm"><div class="font-bold text-emerald-800">Réponse : ${valLabel(b, b.result)}</div>
+        <div class="mt-1 text-emerald-700">${winners.length ? `🏆 ${winners.map(whoLabel).join(", ")}` : "Personne n'a trouvé 😅"}</div></div>
+      <div class="mt-2 flex flex-wrap gap-1">${ans.map((a) => `<span class="rounded-full ${winners.includes(a.who) ? "bg-amber-100" : "bg-slate-100"} px-2 py-0.5 text-xs">${whoLabel(a.who)} → ${b.type === "number" ? esc(a.value) : whoLabel(a.value)}</span>`).join("")}</div>`
+    : `<div class="mt-2 text-sm ${mine ? "text-emerald-700" : "text-violet-700"} font-semibold">${mine ? `✓ Ton prono : ${valLabel(b, mine.value)} <span class="text-xs text-slate-400">(caché aux autres)</span>` : "Tu n'as pas encore parié"}</div>
+      <div class="mt-3 grid grid-cols-2 gap-2"><button onclick="APP.answerBet('${b.id}')" class="press rounded-2xl bg-violet-600 py-2.5 text-sm font-bold text-white">${mine ? "Changer" : "🔮 Parier"}</button>
+      <button onclick="APP.revealBet('${b.id}')" class="press rounded-2xl bg-slate-100 py-2.5 text-sm font-bold">✅ Résultat</button></div>`}
+  </div>`;
+}
+function newBet() {
+  sheet(`<h2 class="text-xl font-black">🔮 Nouveau pronostic</h2><form onsubmit="APP.saveBet(event)" class="mt-4 space-y-4">
+    ${field("q", "La question *", "", "Ex : Qui chantera le premier au karaoké ?", true)}
+    <div><div class="mb-2 text-sm font-bold text-slate-600">On répond par…</div><div class="grid grid-cols-3 gap-2">${Object.entries(BET_TYPES).map(([k, l], i) => `<label class="cursor-pointer"><input type="radio" name="type" value="${k}" ${i === 0 ? "checked" : ""} class="peer hidden"><span class="block rounded-2xl bg-slate-100 py-3 text-center text-xs font-bold peer-checked:bg-violet-600 peer-checked:text-white">${l}</span></label>`).join("")}</div></div>
+    <button class="press w-full rounded-2xl bg-slate-900 py-4 font-bold text-white">Créer</button></form>`);
+}
+function saveBet(e) { e.preventDefault(); const f = e.target; closeSheet(); addBet(f.q.value.trim(), f.type.value); }
+function addBet(question, type) { if (!question) return; save("bets", { id: uid(), question, type, by: S.me, createdAt: Date.now(), result: null }, true); toast("🔮 Pronostic créé"); notify("🔮 Nouveau pronostic", question); }
+function addBetIdea(i) { const x = BET_IDEAS[i]; addBet(x.q, x.type); }
+function choicesFor(type) {
+  if (type === "family") return fams().map((f) => [f.id, `${f.emoji} ${f.name}`]);
+  return fams().flatMap((f) => (f.members || []).map((m) => [m.id, `${f.emoji} ${m.name}`]));
+}
+function answerBet(bid) {
+  const b = S.data.bets.find((x) => x.id === bid); const mine = myBet(bid);
+  const body = b.type === "number"
+    ? `<input name="v" type="number" inputmode="decimal" step="any" required value="${esc(mine?.value ?? "")}" class="w-full rounded-2xl bg-slate-100 px-4 py-4 text-center text-3xl font-black">`
+    : `<div class="grid grid-cols-2 gap-2">${choicesFor(b.type).map(([id, l]) => `<label class="cursor-pointer"><input type="radio" name="v" value="${id}" ${mine?.value === id ? "checked" : ""} class="peer hidden" required><span class="block rounded-2xl bg-slate-100 p-3 text-sm font-bold peer-checked:bg-violet-600 peer-checked:text-white">${esc(l)}</span></label>`).join("") || `<p class="col-span-2 text-sm text-slate-500">Ajoutez d'abord les membres des familles.</p>`}</div>`;
+  sheet(`<h2 class="text-xl font-black leading-tight">${esc(b.question)}</h2><p class="text-sm text-slate-500">Ton pronostic reste caché jusqu'au résultat 🤫</p>
+    <form onsubmit="APP.saveAnswer(event,'${bid}')" class="mt-4 space-y-4">${body}<button class="press w-full rounded-2xl bg-violet-600 py-4 font-bold text-white">🔮 Valider</button></form>`);
+}
+function saveAnswer(e, bid) {
+  e.preventDefault(); const f = e.target; const v = f.querySelector("[name=v]:checked")?.value ?? f.v.value;
+  if (v === "" || v == null) return; closeSheet();
+  save("betanswers", { id: `${bid}__${betWho()}`, betId: bid, who: betWho(), value: String(v), at: Date.now() }, true); toast("🔮 Pari enregistré");
+}
+function revealBet(bid) {
+  const b = S.data.bets.find((x) => x.id === bid);
+  const body = b.type === "number"
+    ? `<input name="r" type="number" inputmode="decimal" step="any" required class="w-full rounded-2xl bg-slate-100 px-4 py-4 text-center text-3xl font-black">`
+    : `<div class="grid grid-cols-2 gap-2">${choicesFor(b.type).map(([id, l]) => `<label class="cursor-pointer"><input type="radio" name="r" value="${id}" class="peer hidden" required><span class="block rounded-2xl bg-slate-100 p-3 text-sm font-bold peer-checked:bg-emerald-600 peer-checked:text-white">${esc(l)}</span></label>`).join("")}</div>`;
+  sheet(`<h2 class="text-xl font-black leading-tight">✅ Résultat</h2><p class="text-sm text-slate-500">${esc(b.question)}</p>
+    <form onsubmit="APP.saveResult(event,'${bid}')" class="mt-4 space-y-4">${body}<p class="text-xs text-slate-400">À faire à la fin des vacances : tous les pronostics seront dévoilés.</p>
+    <button class="press w-full rounded-2xl bg-emerald-600 py-4 font-bold text-white">Dévoiler les pronostics 🎉</button>
+    <button type="button" onclick="if(confirm('Supprimer ce pronostic ?')){APP.closeSheet();APP.remove('bets','${bid}')}" class="w-full py-2 text-sm font-bold text-rose-600">Supprimer le pronostic</button></form>`);
+}
+function saveResult(e, bid) {
+  e.preventDefault(); const f = e.target; const r = f.querySelector("[name=r]:checked")?.value ?? f.r.value; if (r === "" || r == null) return;
+  const b = S.data.bets.find((x) => x.id === bid); closeSheet();
+  save("bets", { ...b, result: String(r), revealedAt: Date.now() }, true);
+  const w = betWinners({ ...b, result: String(r) });
+  toast(w.length ? `🏆 Bravo ${w.map((x) => (person(x) || fam(x)).name).join(", ")} !` : "Personne n'avait trouvé 😅");
+  notify("🔮 Résultat du pronostic", `${b.question} → ${b.type === "number" ? r : (person(r) || fam(r)).name}`);
+}
+// =====================================================================
+
 // ---------- Feuille (bottom sheet) ----------
 function sheet(html) {
   $("#modal").innerHTML = `<div class="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/50" onclick="if(event.target===this)APP.closeSheet()">
@@ -1789,7 +1920,7 @@ function installTip(forNotif) {
 }
 
 // ---------- Démarrage ----------
-window.APP = { setKind: (k) => { S.kind = k; S.actTab = null; S.actFilter = "all"; renderView(); }, toggleShare, pickVis, pickLvl, shareInvite, expenseFromAct, enableNotifs, disableNotifs, sendMsg, delMsg, restore, adminSheet, adminLogin, delFamily, autoChores, takeChore, startOnboarding, onbNext, onbAdd, onbDel, onbMe, onbBack, onbCancel, onbFinish, onbDone, pickPersonScreen, pickPerson, shopType, shopSubmit, addShopItem, lpStart, lpEnd, tileTap, editShop, saveShopSpec, pickDur, editMeal, saveMeal, autoMeals, choreDay: (d) => { S.choreDay = d; renderView(); }, toggleChore, swapChore, setChore, editTrip, saveTrip, addPayment, savePayment, editVillaPrice, saveVillaPrice, newPoll, savePoll, votePoll, delPoll, newDefi, addDefi, givePoints, savePoints, planMode: (m) => { S.planMode = m; renderView(); }, actTab: (t) => { S.tab = "acts"; S.actTab = t; renderView(); window.scrollTo({ top: 0 }); }, deckVote, deckSkip, unskip, openIdea, showDetails, pickCat, pasteLink, go, login, pick, switchFam, filter: (f) => { S.actFilter = f; renderView(); }, vote, openPropose, fetchPreview, calcRoute, submitAct, proposeIdea,
+window.APP = { newBet, saveBet, addBetIdea, answerBet, saveAnswer, revealBet, saveResult, setKind: (k) => { S.kind = k; S.actTab = null; S.actFilter = "all"; renderView(); }, toggleShare, pickVis, pickLvl, shareInvite, expenseFromAct, enableNotifs, disableNotifs, sendMsg, delMsg, restore, adminSheet, adminLogin, delFamily, autoChores, takeChore, startOnboarding, onbNext, onbAdd, onbDel, onbMe, onbBack, onbCancel, onbFinish, onbDone, pickPersonScreen, pickPerson, shopType, shopSubmit, addShopItem, lpStart, lpEnd, tileTap, editShop, saveShopSpec, pickDur, editMeal, saveMeal, autoMeals, choreDay: (d) => { S.choreDay = d; renderView(); }, toggleChore, swapChore, setChore, editTrip, saveTrip, addPayment, savePayment, editVillaPrice, saveVillaPrice, newPoll, savePoll, votePoll, delPoll, newDefi, addDefi, givePoints, savePoints, planMode: (m) => { S.planMode = m; renderView(); }, actTab: (t) => { S.tab = "acts"; S.actTab = t; renderView(); window.scrollTo({ top: 0 }); }, deckVote, deckSkip, unskip, openIdea, showDetails, pickCat, pasteLink, go, login, pick, switchFam, filter: (f) => { S.actFilter = f; renderView(); }, vote, openPropose, fetchPreview, calcRoute, submitAct, proposeIdea,
   openAct, editAct, delAct, rsvp, addCom, delCom, openSchedule, submitSchedule, unschedule, pickForSlot, exportIcs, openExpense, submitExpense,
   toggleShop, clearShop, editVilla, saveVilla, editFam, saveFam, editMember, saveMember, delMember, uploadPhotos, viewPhoto, closeViewer, setCover, delPhoto, viewUrl, fetchListingPhotos, closeSheet, remove, installTip };
 
