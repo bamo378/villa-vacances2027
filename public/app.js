@@ -28,6 +28,7 @@ const ls = {
 const S = {
   code: (ls.get("vac_code") || "").replace(/\s+/g, "").toLowerCase(),
   me: ls.get("vac_family") || "",
+  mePerson: ls.get("vac_person") || "",
   tab: "home",
   sub: null,
   data: null,
@@ -103,7 +104,7 @@ async function remove(col, id) {
   try { await api("DELETE", null, `?col=${col}&id=${encodeURIComponent(id)}`); } catch { toast("⚠️ Pas de réseau"); }
 }
 
-const ALL_COLS = ["activities", "votes", "rsvp", "comments", "expenses", "shopping", "settings", "photos", "meals", "chores", "trips", "payments", "polls", "pollvotes", "points", "challenges"];
+const ALL_COLS = ["families", "activities", "votes", "rsvp", "comments", "expenses", "shopping", "settings", "photos", "meals", "chores", "trips", "payments", "polls", "pollvotes", "points", "challenges"];
 const normalize = (d) => { ALL_COLS.forEach((c) => { if (!Array.isArray(d[c])) d[c] = []; }); return d; };
 // Relit les réglages sur le serveur juste avant de les modifier (évite d'écraser les changements d'une autre famille)
 async function freshSettings() {
@@ -119,11 +120,9 @@ const safeUrl = (u) => (/^https?:\/\//i.test(String(u || "").trim()) ? String(u)
 // ---------- Données dérivées ----------
 function settings() {
   const s = (S.data?.settings || []).find((x) => x.id === "main") || {};
-  const families = s.families && s.families.length ? s.families
-    : [1,2,3,4,5,6].map((n) => ({ id: "f" + n, name: "Famille " + n, emoji: EMOJIS[n - 1], color: COLORS[n - 1], adults: 0, kids: 0, members: [] }));
-  return { id: "main", families, villa: { ...DEFAULT_VILLA, ...(s.villa || {}) }, cover: s.cover || null };
+  return { ...s, id: "main", villa: { ...DEFAULT_VILLA, ...(s.villa || {}) }, cover: s.cover || null };
 }
-const fams = () => settings().families;
+const fams = () => [...(S.data?.families || [])].sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
 const fam = (id) => fams().find((f) => f.id === id) || { id, name: "?", emoji: "❔", color: "#94a3b8", adults: 0, kids: 0 };
 const ageAt = (birth, at = "2027-08-07") => { if (!birth) return null; const b = new Date(birth + "T12:00"), d = new Date(at + "T12:00"); let a = d.getFullYear() - b.getFullYear(); if (d.getMonth() < b.getMonth() || (d.getMonth() === b.getMonth() && d.getDate() < b.getDate())) a--; return a; };
 const famCounts = (f) => { const m = f.members || []; if (m.length) { const k = m.filter((x) => x.type === "enfant").length; return { adults: m.length - k, kids: k }; } return { adults: Number(f.adults) || 0, kids: Number(f.kids) || 0 }; };
@@ -153,7 +152,9 @@ function render() {
   const app = $("#app");
   if (!S.code) return renderLogin(app);
   if (!S.data) { app.innerHTML = `<div class="grid min-h-screen place-items-center text-slate-400"><div class="text-center"><div class="text-5xl animate-bounce">🏖️</div><div class="mt-3 font-semibold">Chargement…</div></div></div>`; load(true); return; }
+  if (S.onb) return renderOnboarding(app);
   if (!S.me || !fams().some((f) => f.id === S.me)) return renderPickFamily(app);
+  if (S.pickPerson || (!S.mePerson && (myFam().members || []).length)) return renderPickPerson(app);
   app.innerHTML = `
     <main id="view" class="mx-auto max-w-xl px-4 pb-28 safe-t"></main>
     <nav class="fixed inset-x-0 bottom-0 z-40 border-t border-slate-200 bg-white/95 backdrop-blur safe-b">
@@ -216,12 +217,14 @@ async function login(e) {
 }
 
 function renderPickFamily(app) {
-  app.innerHTML = `<div class="mx-auto max-w-sm px-6 pt-16 safe-t">
-    <h1 class="text-center text-3xl font-black">Qui es-tu ? 👋</h1>
-    <p class="mt-2 text-center text-slate-500">Choisis ta famille (modifiable ensuite).</p>
-    <div class="mt-8 grid grid-cols-2 gap-3">
-      ${fams().map((f) => `<button onclick="APP.pick('${f.id}')" class="press rounded-3xl bg-white p-5 text-center shadow-md" style="border-bottom:4px solid ${f.color}"><div class="text-4xl">${f.emoji}</div><div class="mt-2 font-bold">${esc(f.name)}</div></button>`).join("")}
-    </div></div>`;
+  const fs = fams();
+  app.innerHTML = `<div class="min-h-screen bg-gradient-to-b from-orange-100 to-slate-100"><div class="mx-auto max-w-sm px-6 pt-16 safe-t">
+    <div class="text-center text-6xl">👋</div>
+    <h1 class="mt-3 text-center text-3xl font-black">${fs.length ? "Quelle est ta famille ?" : "Bienvenue !"}</h1>
+    <p class="mt-2 text-center text-slate-500">${fs.length ? "Choisis ta famille, ou crée-la si elle n'est pas encore là." : "Commence par créer ta famille et ses membres."}</p>
+    ${fs.length ? `<div class="mt-8 grid grid-cols-2 gap-3">${fs.map((f) => `<button onclick="APP.pick('${f.id}')" class="press rounded-3xl bg-white p-5 text-center shadow-md" style="border-bottom:4px solid ${f.color}"><div class="text-4xl">${f.emoji}</div><div class="mt-2 font-bold leading-tight">${esc(f.name)}</div><div class="text-xs text-slate-400">${plural(famSize(f), "personne")}</div></button>`).join("")}</div>` : ""}
+    <button onclick="APP.startOnboarding()" class="press mt-6 w-full rounded-2xl bg-orange-500 py-4 text-lg font-bold text-white shadow-lg shadow-orange-500/30">＋ Créer ma famille</button>
+  </div></div>`;
 }
 
 // ---------- Accueil ----------
@@ -1103,63 +1106,121 @@ function viewFams() {
   const fs = fams();
   const total = fs.reduce((a, f) => a + famSize(f), 0);
   const kids = fs.reduce((a, f) => a + famCounts(f).kids, 0);
-  return `${back("Les familles", `${fs.length} familles · ${total} personnes dont ${kids} enfants`)}
+  return `${back("Les familles", `${plural(fs.length, "famille")} · ${total} personnes dont ${kids} enfants`)}
   <div class="space-y-3">${fs.map((f) => { const c = famCounts(f), m = f.members || []; return `<button onclick="APP.editFam('${f.id}')" class="press block w-full rounded-3xl bg-white p-4 text-left shadow-sm" style="border-left:6px solid ${f.color}">
-    <div class="flex items-center gap-4"><span class="text-3xl">${f.emoji}</span><span class="flex-1"><span class="block font-black">${esc(f.name)} ${f.id === S.me ? `<span class="text-xs text-orange-600">(toi)</span>` : ""}</span><span class="text-sm text-slate-500">${plural(c.adults, "adulte")} · ${plural(c.kids, "enfant")}</span></span><span class="text-slate-300">✏️</span></div>
-    ${m.length ? `<div class="mt-3 flex flex-wrap gap-1.5">${m.map((x) => { const a = ageAt(x.birth); return `<span class="rounded-full ${x.type === "enfant" ? "bg-pink-50 text-pink-700" : "bg-slate-100 text-slate-700"} px-2.5 py-1 text-xs font-bold">${x.type === "enfant" ? "🧒" : "🧑"} ${esc(x.name)}${a != null ? ` · ${a} ans` : ""}</span>`; }).join("")}</div>` : `<div class="mt-2 text-xs font-semibold text-orange-600">＋ Ajoute les membres de la famille</div>`}
+    <div class="flex items-center gap-4"><span class="text-3xl">${f.emoji}</span><span class="flex-1"><span class="block font-black">${esc(f.name)} ${f.id === S.me ? `<span class="text-xs text-orange-600">(vous)</span>` : ""}</span><span class="text-sm text-slate-500">${plural(c.adults, "adulte")} · ${plural(c.kids, "enfant")}</span></span><span class="text-slate-300">✏️</span></div>
+    ${m.length ? `<div class="mt-3 flex flex-wrap gap-1.5">${m.map((x) => { const a = ageAt(x.birth); return `<span class="rounded-full ${x.type === "enfant" ? "bg-pink-50 text-pink-700" : "bg-slate-100 text-slate-700"} px-2.5 py-1 text-xs font-bold">${x.type === "enfant" ? "🧒" : "🧑"} ${esc(x.name)}${a != null ? ` · ${a} ans` : ""}${x.id === S.mePerson ? " ⭐" : ""}</span>`; }).join("")}</div>` : `<div class="mt-2 text-xs font-semibold text-orange-600">＋ Ajoute les membres de la famille</div>`}
   </button>`; }).join("")}
-    <button onclick="APP.addFam()" class="press w-full rounded-3xl border-2 border-dashed border-slate-300 py-4 font-bold text-slate-500">＋ Ajouter une famille</button>
-    <p class="px-2 text-xs text-slate-400">Les âges sont calculés au 7 août 2027. Le nombre de personnes sert aux inscriptions et au partage des dépenses « par personne ».</p></div>`;
+    <button onclick="APP.startOnboarding()" class="press w-full rounded-3xl border-2 border-dashed border-slate-300 py-4 font-bold text-slate-500">＋ Créer une autre famille</button>
+    <p class="px-2 text-xs text-slate-400">⭐ = toi. Les âges sont calculés au 7 août 2027. Les membres servent aux tâches, aux inscriptions et au partage « par personne ».</p></div>`;
 }
 function editFam(id) {
   const f = fam(id), m = f.members || [];
   sheet(`<h2 class="text-xl font-black">${f.emoji} ${esc(f.name)}</h2>
   <form onsubmit="APP.saveFam(event,'${id}')" class="mt-4 space-y-4">${field("name", "Nom de la famille", f.name, "Ex : Famille Morand", true)}
     <div><div class="mb-2 text-sm font-bold text-slate-600">Emoji</div><div class="grid grid-cols-6 gap-2">${EMOJIS.map((e) => `<label class="cursor-pointer"><input type="radio" name="emoji" value="${e}" ${e === f.emoji ? "checked" : ""} class="peer hidden"><span class="block rounded-2xl bg-slate-100 py-2 text-center text-2xl peer-checked:bg-orange-200">${e}</span></label>`).join("")}</div></div>
-    <button class="press w-full rounded-2xl bg-slate-900 py-3 font-bold text-white">Enregistrer le nom</button></form>
+    <button class="press w-full rounded-2xl bg-slate-900 py-3 font-bold text-white">Enregistrer</button></form>
   <div class="mt-6"><div class="mb-2 font-black">👨‍👩‍👧‍👦 Membres (${m.length})</div>
     <div class="space-y-2">${m.map((x) => { const a = ageAt(x.birth); return `<div class="flex items-center gap-3 rounded-2xl bg-slate-50 p-3"><span class="text-2xl">${x.type === "enfant" ? "🧒" : "🧑"}</span>
-      <div class="min-w-0 flex-1"><div class="font-bold">${esc(x.name)}</div><div class="text-xs text-slate-500">${x.type === "enfant" ? "Enfant" : "Adulte"}${x.birth ? ` · né(e) le ${new Date(x.birth + "T12:00").toLocaleDateString("fr-CH")} · ${a} ans en août 2027` : ""}</div></div>
+      <div class="min-w-0 flex-1"><div class="font-bold">${esc(x.name)}${x.id === S.mePerson ? ` <span class="text-xs text-orange-600">⭐ toi</span>` : ""}</div><div class="text-xs text-slate-500">${x.type === "enfant" ? "Enfant" : "Adulte"}${x.birth ? ` · ${new Date(x.birth + "T12:00").toLocaleDateString("fr-CH")} · ${a} ans en août 2027` : ""}</div></div>
       <button onclick="APP.editMember('${id}','${x.id}')" class="px-2 text-slate-400">✏️</button><button onclick="APP.delMember('${id}','${x.id}')" class="px-2 text-slate-400">✕</button></div>`; }).join("") || `<p class="text-sm text-slate-400">Aucun membre pour l'instant.</p>`}</div>
-    <button onclick="APP.editMember('${id}')" class="press mt-3 w-full rounded-2xl bg-orange-500 py-3 font-bold text-white">＋ Ajouter un membre</button></div>`);
+    <button onclick="APP.editMember('${id}')" class="press mt-3 w-full rounded-2xl bg-orange-500 py-3 font-bold text-white">＋ Ajouter un membre</button>
+    ${id === S.me && m.length ? `<button onclick="APP.closeSheet();APP.pickPersonScreen()" class="mt-2 w-full py-2 text-sm font-bold text-slate-500">Ce n'est pas moi ⭐ → choisir qui je suis</button>` : ""}</div>`);
+}
+function memberForm(x, action) {
+  return `<form onsubmit="${action}" class="space-y-4">
+    ${field("mname", "Prénom *", x.name, "Ex : Léa", true)}
+    <div class="grid grid-cols-2 gap-2">${[["adulte", "🧑 Adulte"], ["enfant", "🧒 Enfant"]].map(([t, l]) => `<label class="cursor-pointer"><input type="radio" name="type" value="${t}" ${t === (x.type || "adulte") ? "checked" : ""} class="peer hidden"><span class="block rounded-2xl bg-slate-100 py-3 text-center font-bold peer-checked:bg-slate-900 peer-checked:text-white">${l}</span></label>`).join("")}</div>
+    <label class="block"><span class="text-sm font-bold text-slate-600">Date de naissance <span class="font-normal text-slate-400">(facultatif)</span></span><input type="date" name="birth" value="${x.birth || ""}" max="2027-08-14" class="mt-1 w-full rounded-2xl bg-slate-100 px-4 py-3"></label>
+    <button class="press w-full rounded-2xl bg-slate-900 py-4 font-bold text-white">${x.id ? "Enregistrer" : "＋ Ajouter"}</button></form>`;
+}
+function readMember(f, id) {
+  const birth = f.birth.value; let type = f.type.value; const age = ageAt(birth);
+  if (age != null) type = age < 18 ? "enfant" : "adulte";
+  return { id: id || uid(), name: f.mname.value.trim(), type, birth };
 }
 function editMember(fid, mid) {
   const f = fam(fid), x = (f.members || []).find((m) => m.id === mid) || { type: "adulte" };
-  sheet(`<h2 class="text-xl font-black">${mid ? "Modifier" : "Nouveau membre"}</h2><p class="text-sm text-slate-500">${f.emoji} ${esc(f.name)}</p>
-  <form onsubmit="APP.saveMember(event,'${fid}','${mid || ""}')" class="mt-4 space-y-4">
-    ${field("mname", "Prénom *", x.name, "Ex : Léa", true)}
-    <div class="grid grid-cols-2 gap-2">${[["adulte", "🧑 Adulte"], ["enfant", "🧒 Enfant"]].map(([t, l]) => `<label class="cursor-pointer"><input type="radio" name="type" value="${t}" ${t === x.type ? "checked" : ""} class="peer hidden"><span class="block rounded-2xl bg-slate-100 py-3 text-center font-bold peer-checked:bg-slate-900 peer-checked:text-white">${l}</span></label>`).join("")}</div>
-    <label class="block"><span class="text-sm font-bold text-slate-600">Date de naissance</span><input type="date" name="birth" value="${x.birth || ""}" max="2027-08-14" class="mt-1 w-full rounded-2xl bg-slate-100 px-4 py-3"></label>
-    <p class="text-xs text-slate-400">Sert à calculer les âges (activités adaptées) et à repérer les anniversaires pendant les vacances 🎂</p>
-    <button class="press w-full rounded-2xl bg-slate-900 py-4 font-bold text-white">Enregistrer</button></form>`);
-  setTimeout(() => document.querySelector("[name=mname]")?.focus(), 250);
+  sheet(`<h2 class="text-xl font-black">${mid ? "Modifier" : "Nouveau membre"}</h2><p class="mb-4 text-sm text-slate-500">${f.emoji} ${esc(f.name)}</p>${memberForm(x, `APP.saveMember(event,'${fid}','${mid || ""}')`)}`);
+  if (!mid) setTimeout(() => document.querySelector("[name=mname]")?.focus(), 250);
 }
 async function saveMember(e, fid, mid) {
-  e.preventDefault(); const f = e.target; const s = await freshSettings();
-  const birth = f.birth.value;
-  let type = f.type.value;
-  const age = ageAt(birth);
-  if (age != null) type = age < 18 ? "enfant" : "adulte";
-  const member = { id: mid || uid(), name: f.mname.value.trim(), type, birth };
-  s.families = s.families.map((x) => { if (x.id !== fid) return x; const ms = [...(x.members || [])]; const i = ms.findIndex((m) => m.id === member.id); if (i >= 0) ms[i] = member; else ms.push(member); return { ...x, members: ms }; });
-  await save("settings", s, true); toast("Membre enregistré ✓"); editFam(fid);
+  e.preventDefault(); const member = readMember(e.target, mid);
+  await freshSettings(); const f = { ...fam(fid) }; const ms = [...(f.members || [])];
+  const i = ms.findIndex((m) => m.id === member.id); if (i >= 0) ms[i] = member; else ms.push(member);
+  await save("families", { ...f, members: ms }, true); toast("Membre enregistré ✓"); editFam(fid);
 }
 async function delMember(fid, mid) {
   if (!confirm("Retirer ce membre ?")) return;
-  const s = await freshSettings();
-  s.families = s.families.map((x) => x.id === fid ? { ...x, members: (x.members || []).filter((m) => m.id !== mid) } : x);
-  await save("settings", s, true); editFam(fid);
+  await freshSettings(); const f = fam(fid);
+  await save("families", { ...f, members: (f.members || []).filter((m) => m.id !== mid) }, true); editFam(fid);
 }
 async function saveFam(e, id) {
-  e.preventDefault(); const f = e.target; const name = f.name.value.trim(), emoji = f.emoji.value; const s = await freshSettings();
-  s.families = s.families.map((x) => x.id === id ? { ...x, name, emoji } : x);
-  await save("settings", s); editFam(id);
+  e.preventDefault(); const f = e.target; const name = f.name.value.trim(), emoji = f.emoji.value;
+  await freshSettings(); await save("families", { ...fam(id), name, emoji }); editFam(id);
 }
-async function addFam() {
-  const s = await freshSettings(); const n = s.families.length + 1;
-  s.families.push({ id: "f" + uid().slice(-5), name: "Famille " + n, emoji: EMOJIS[(n - 1) % EMOJIS.length], color: COLORS[(n - 1) % COLORS.length], adults: 0, kids: 0, members: [] });
-  save("settings", s);
+
+// ---------- Onboarding ----------
+function startOnboarding() {
+  closeSheet();
+  const n = fams().length;
+  const used = new Set(fams().map((f) => f.emoji));
+  S.onb = { step: 1, fam: { id: "f" + uid(), name: "", emoji: EMOJIS.find((e) => !used.has(e)) || EMOJIS[n % EMOJIS.length], color: COLORS[n % COLORS.length], members: [], createdAt: Date.now() }, me: null };
+  render();
 }
+function renderOnboarding(app) {
+  const o = S.onb, f = o.fam;
+  const dots = `<div class="flex justify-center gap-1.5">${[1, 2, 3].map((i) => `<span class="h-1.5 rounded-full ${i <= o.step ? "w-8 bg-orange-500" : "w-4 bg-slate-300"}"></span>`).join("")}</div>`;
+  let body = "";
+  if (o.step === 1) body = `
+    <h1 class="mt-6 text-3xl font-black">Votre famille 🏡</h1><p class="mt-1 text-slate-500">Comment s'appelle votre famille dans l'appli ?</p>
+    <form onsubmit="APP.onbNext(event)" class="mt-6 space-y-5">
+      <input name="name" required value="${esc(f.name)}" placeholder="Ex : Famille Dupont" autocomplete="off" class="w-full rounded-2xl bg-white px-5 py-4 text-lg font-bold shadow-sm outline-none focus:ring-4 focus:ring-orange-200">
+      <div><div class="mb-2 text-sm font-bold text-slate-600">Votre emoji</div><div class="grid grid-cols-6 gap-2">${EMOJIS.map((e) => `<label class="cursor-pointer"><input type="radio" name="emoji" value="${e}" ${e === f.emoji ? "checked" : ""} class="peer hidden"><span class="block rounded-2xl bg-white py-2.5 text-center text-2xl shadow-sm peer-checked:bg-orange-200 peer-checked:ring-2 peer-checked:ring-orange-400">${e}</span></label>`).join("")}</div></div>
+      <div><div class="mb-2 text-sm font-bold text-slate-600">Votre couleur</div><div class="flex flex-wrap gap-3">${COLORS.map((c) => `<label class="cursor-pointer"><input type="radio" name="color" value="${c}" ${c === f.color ? "checked" : ""} class="peer hidden"><span class="block h-10 w-10 rounded-full ring-offset-2 peer-checked:ring-4" style="background:${c};--tw-ring-color:${c}"></span></label>`).join("")}</div></div>
+      <button class="press w-full rounded-2xl bg-slate-900 py-4 text-lg font-bold text-white">Continuer →</button>
+    </form>`;
+  if (o.step === 2) body = `
+    <h1 class="mt-6 text-3xl font-black">${f.emoji} Qui vient ?</h1><p class="mt-1 text-slate-500">Ajoutez chaque membre de ${esc(f.name)}. Vous pourrez corriger plus tard.</p>
+    <div class="mt-5 space-y-2">${f.members.map((x) => { const a = ageAt(x.birth); return `<div class="flex items-center gap-3 rounded-2xl bg-white p-3 shadow-sm"><span class="text-2xl">${x.type === "enfant" ? "🧒" : "🧑"}</span>
+      <div class="min-w-0 flex-1"><div class="font-bold">${esc(x.name)}</div><div class="text-xs text-slate-500">${x.type === "enfant" ? "Enfant" : "Adulte"}${a != null ? ` · ${a} ans` : ""}</div></div>
+      <button onclick="APP.onbMe('${x.id}')" class="rounded-full px-2.5 py-1 text-xs font-bold ${o.me === x.id ? "bg-orange-500 text-white" : "bg-slate-100 text-slate-500"}">${o.me === x.id ? "⭐ C'est moi" : "C'est moi ?"}</button>
+      <button onclick="APP.onbDel('${x.id}')" class="px-1 text-slate-300">✕</button></div>`; }).join("")}</div>
+    <div class="mt-4 rounded-3xl bg-white p-4 shadow-sm"><div class="mb-3 font-black">${f.members.length ? "＋ Un autre membre" : "＋ Premier membre"}</div>${memberForm({ type: f.members.some((m) => m.type === "adulte") ? "enfant" : "adulte" }, "APP.onbAdd(event)")}</div>
+    <div class="mt-4 grid grid-cols-3 gap-2"><button onclick="APP.onbBack()" class="press rounded-2xl bg-slate-200 py-4 font-bold">←</button>
+      <button onclick="APP.onbFinish()" ${f.members.length ? "" : "disabled"} class="press col-span-2 rounded-2xl py-4 text-lg font-bold ${f.members.length ? "bg-orange-500 text-white" : "bg-slate-200 text-slate-400"}">Terminer ✓</button></div>`;
+  if (o.step === 3) { const c = famCounts(f); body = `
+    <div class="mt-10 text-center"><div class="text-7xl">${f.emoji}</div><h1 class="mt-4 text-3xl font-black">Bienvenue ${esc(f.name)} !</h1>
+    <p class="mt-2 text-slate-500">${plural(c.adults, "adulte")} · ${plural(c.kids, "enfant")} enregistrés.</p>
+    <div class="mt-6 space-y-2 text-left text-[15px]">${["🎯 Proposez et votez pour les activités", "📅 Construisez le planning de la semaine", "💶 Partagez les dépenses sans prise de tête", "🛒 Faites la liste de courses ensemble"].map((t) => `<div class="rounded-2xl bg-white p-3 shadow-sm">${t}</div>`).join("")}</div>
+    <button onclick="APP.onbDone()" class="press mt-8 w-full rounded-2xl bg-slate-900 py-4 text-lg font-bold text-white">C'est parti ☀️</button></div>`; }
+  app.innerHTML = `<div class="min-h-screen bg-gradient-to-b from-orange-100 to-slate-100"><div class="mx-auto max-w-md px-5 pb-16 pt-6 safe-t">
+    <div class="flex items-center justify-between"><button onclick="APP.onbCancel()" class="text-sm font-bold text-slate-400">${o.step === 3 ? "" : "Annuler"}</button>${dots}<span class="w-12"></span></div>${body}</div></div>`;
+  if (o.step === 1) setTimeout(() => { const i = document.querySelector("[name=name]"); if (i && !i.value) i.focus(); }, 100);
+}
+function onbNext(e) { e.preventDefault(); const f = e.target; Object.assign(S.onb.fam, { name: f.name.value.trim(), emoji: f.emoji.value, color: f.color.value }); S.onb.step = 2; render(); }
+function onbAdd(e) { e.preventDefault(); const m = readMember(e.target); S.onb.fam.members.push(m); if (!S.onb.me && m.type === "adulte") S.onb.me = m.id; render(); setTimeout(() => document.querySelector("[name=mname]")?.focus(), 50); }
+function onbDel(id) { S.onb.fam.members = S.onb.fam.members.filter((m) => m.id !== id); if (S.onb.me === id) S.onb.me = null; render(); }
+function onbMe(id) { S.onb.me = id; render(); }
+function onbBack() { S.onb.step = 1; render(); }
+function onbCancel() { S.onb = null; render(); }
+async function onbFinish() {
+  const o = S.onb; if (!o.fam.members.length) return;
+  await save("families", { ...o.fam }, true);
+  S.me = o.fam.id; ls.set("vac_family", S.me);
+  if (o.me) { S.mePerson = o.me; ls.set("vac_person", o.me); }
+  o.step = 3; render();
+}
+function onbDone() { S.onb = null; S.tab = "home"; render(); }
+function pickPersonScreen() { S.pickPerson = true; render(); }
+function renderPickPerson(app) {
+  const f = myFam();
+  app.innerHTML = `<div class="mx-auto max-w-sm px-6 pt-16 safe-t"><div class="text-center text-5xl">${f.emoji}</div>
+    <h1 class="mt-3 text-center text-3xl font-black">Et toi, qui es-tu ?</h1><p class="mt-2 text-center text-slate-500">Pour t'attribuer tes tâches.</p>
+    <div class="mt-8 space-y-2">${(f.members || []).map((m) => `<button onclick="APP.pickPerson('${m.id}')" class="press flex w-full items-center gap-3 rounded-2xl bg-white p-4 text-left shadow-sm"><span class="text-2xl">${m.type === "enfant" ? "🧒" : "🧑"}</span><span class="flex-1 font-bold">${esc(m.name)}</span>${m.id === S.mePerson ? "⭐" : ""}</button>`).join("")}</div>
+    <button onclick="APP.pickPerson('')" class="mt-6 w-full py-2 text-sm font-bold text-slate-400">Passer</button></div>`;
+}
+function pickPerson(id) { S.mePerson = id || "skip"; ls.set("vac_person", S.mePerson); S.pickPerson = false; render(); }
 
 // =====================================================================
 // ---------- Infos rapides activités ----------
@@ -1271,32 +1332,42 @@ const CHORES = [
   { id: "piscine", label: "Terrasse & piscine rangées", icon: "🏊" },
 ];
 const choreDays = () => DAYS.slice(1, -1);
-function choreFam(d, c) {
+const people = () => fams().flatMap((f) => (f.members || []).map((m) => ({ ...m, fam: f.id })));
+const person = (pid) => people().find((p) => p.id === pid);
+const choreEligible = () => people().filter((p) => { const a = ageAt(p.birth); return a == null ? true : a >= 8; });
+const personChip = (pid) => { const p = person(pid); if (!p) return `<span class="text-xs text-slate-400">—</span>`; const f = fam(p.fam); return `<span class="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[12px] font-bold" style="background:${f.color}22;color:${f.color}">${f.emoji} ${esc(p.name)}</span>`; };
+function choreWho(d, c) {
   const o = S.data.chores.find((x) => x.id === `${d}__${c}`);
-  if (o && o.fam) return o.fam;
-  const fs = fams(), di = choreDays().indexOf(d), ci = CHORES.findIndex((x) => x.id === c);
-  return fs[(Math.max(0, di) + ci) % fs.length].id;
+  if (o && o.person && person(o.person)) return o.person;
+  const el = choreEligible(); if (!el.length) return null;
+  const di = Math.max(0, choreDays().indexOf(d)), ci = CHORES.findIndex((x) => x.id === c);
+  return el[(di * CHORES.length + ci) % el.length].id;
 }
 const choreDone = (d, c) => !!S.data.chores.find((x) => x.id === `${d}__${c}`)?.done;
+const isMine = (pid) => (S.mePerson && S.mePerson !== "skip" ? pid === S.mePerson : person(pid)?.fam === S.me);
 function viewChores() {
   const today = localDate();
   const day = S.choreDay || (choreDays().includes(today) ? today : choreDays()[0]);
-  const mine = choreDays().reduce((n, d) => n + CHORES.filter((c) => choreFam(d, c.id) === S.me).length, 0);
-  return `${back("Tâches", `Tournus automatique · ${mine} tâches pour ${esc(myFam().name)}`)}
+  if (!people().length) return `${back("Tâches", "Tournus nominatif")}${card(`<div class="py-6 text-center"><div class="text-4xl">👨‍👩‍👧‍👦</div><p class="mt-2 font-bold">Ajoutez d'abord les membres des familles</p><div class="mt-4">${btn("Les familles", "APP.go('more','fams')")}</div></div>`)}`;
+  const mine = choreDays().reduce((n, d) => n + CHORES.filter((c) => isMine(choreWho(d, c.id))).length, 0);
+  const meName = S.mePerson && person(S.mePerson) ? person(S.mePerson).name : myFam().name;
+  return `${back("Tâches", `Tournus par personne · ${mine} tâche${mine > 1 ? "s" : ""} pour ${esc(meName)}`)}
   <div class="-mx-4 mb-4 flex gap-2 overflow-x-auto px-4 no-scrollbar">${choreDays().map((d) => `<button onclick="APP.choreDay('${d}')" class="press shrink-0 rounded-2xl px-3 py-2 text-xs font-bold ${d === day ? "bg-slate-900 text-white" : "bg-white shadow-sm"}">${dayLabel(d)}${d === today ? " •" : ""}</button>`).join("")}</div>
-  ${card(CHORES.map((c) => { const fid = choreFam(day, c.id), done = choreDone(day, c.id); return `<div class="flex items-center gap-3 border-t border-slate-100 py-3 first:border-0">
+  ${card(CHORES.map((c) => { const pid = choreWho(day, c.id), done = choreDone(day, c.id); return `<div class="flex items-center gap-3 border-t border-slate-100 py-3 first:border-0">
     <button onclick="APP.toggleChore('${day}','${c.id}')" class="press grid h-10 w-10 shrink-0 place-items-center rounded-xl border-2 ${done ? "border-emerald-500 bg-emerald-500 text-white" : "border-slate-300 text-xl"}">${done ? "✓" : c.icon}</button>
-    <div class="min-w-0 flex-1"><div class="font-bold ${done ? "text-slate-400 line-through" : ""}">${c.label}</div><div class="mt-0.5">${famChip(fid, true)}${fid === S.me ? ` <span class="text-xs font-bold text-orange-600">c'est vous</span>` : ""}</div></div>
+    <div class="min-w-0 flex-1"><div class="font-bold ${done ? "text-slate-400 line-through" : ""}">${c.label}</div><div class="mt-0.5">${personChip(pid)}${isMine(pid) ? ` <span class="text-xs font-bold text-orange-600">${S.mePerson && S.mePerson !== "skip" ? "toi" : "ta famille"}</span>` : ""}</div></div>
     <button onclick="APP.swapChore('${day}','${c.id}')" class="press rounded-xl bg-slate-100 px-3 py-2 text-xs font-bold">⇄</button></div>`; }).join(""))}
-  <p class="mt-3 px-2 text-xs text-slate-400">Le tournus change chaque jour. ⇄ pour échanger avec une autre famille.</p>`;
+  ${(() => { const counts = {}; choreDays().forEach((d) => CHORES.forEach((c) => { const p = choreWho(d, c.id); if (p) counts[p] = (counts[p] || 0) + 1; })); return card(`<div class="mb-2 font-black">📊 Sur la semaine</div><div class="flex flex-wrap gap-1.5">${choreEligible().map((p) => `<span class="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-bold">${fam(p.fam).emoji} ${esc(p.name)} · ${counts[p.id] || 0}</span>`).join("")}</div>`, "mt-3"); })()}
+  <p class="mt-3 px-2 text-xs text-slate-400">Réparti équitablement entre toutes les personnes (enfants dès 8 ans). ⇄ pour échanger.</p>`;
 }
-function toggleChore(d, c) { vibrate(); const id = `${d}__${c}`; const o = S.data.chores.find((x) => x.id === id) || { id, fam: choreFam(d, c) }; save("chores", { ...o, done: !o.done }, true); }
+function toggleChore(d, c) { vibrate(); const id = `${d}__${c}`; const o = S.data.chores.find((x) => x.id === id) || { id }; save("chores", { ...o, person: o.person || choreWho(d, c), done: !o.done }, true); }
 function swapChore(d, c) {
+  const cur = choreWho(d, c);
   sheet(`<h2 class="text-xl font-black">Qui s'en occupe ?</h2><p class="text-sm text-slate-500">${CHORES.find((x) => x.id === c).label} · ${dayLabel(d, true)}</p>
-    <div class="mt-4 grid grid-cols-2 gap-2">${fams().map((f) => `<button onclick="APP.setChore('${d}','${c}','${f.id}')" class="press rounded-2xl bg-slate-100 p-3 text-left font-bold ${choreFam(d, c) === f.id ? "ring-2 ring-orange-400" : ""}">${f.emoji} ${esc(f.name)}</button>`).join("")}</div>`);
+    ${fams().map((f) => (f.members || []).length ? `<div class="mt-4 mb-2 text-xs font-black uppercase tracking-wider text-slate-400">${f.emoji} ${esc(f.name)}</div><div class="grid grid-cols-2 gap-2">${f.members.map((m) => `<button onclick="APP.setChore('${d}','${c}','${m.id}')" class="press rounded-2xl bg-slate-100 p-3 text-left font-bold ${cur === m.id ? "ring-2 ring-orange-400" : ""}">${m.type === "enfant" ? "🧒" : "🧑"} ${esc(m.name)}</button>`).join("")}</div>` : "").join("")}`);
 }
-function setChore(d, c, fid) { const id = `${d}__${c}`; const o = S.data.chores.find((x) => x.id === id) || { id }; closeSheet(); save("chores", { ...o, fam: fid }); }
-function myChoresToday() { const t = localDate(); if (!choreDays().includes(t)) return []; return CHORES.filter((c) => choreFam(t, c.id) === S.me).map((c) => ({ ...c, done: choreDone(t, c.id), day: t })); }
+function setChore(d, c, pid) { const id = `${d}__${c}`; const o = S.data.chores.find((x) => x.id === id) || { id }; closeSheet(); save("chores", { ...o, person: pid }); }
+function myChoresToday() { const t = localDate(); if (!choreDays().includes(t)) return []; return CHORES.filter((c) => isMine(choreWho(t, c.id))).map((c) => ({ ...c, done: choreDone(t, c.id), day: t, who: choreWho(t, c.id) })); }
 
 // ---------- Trajet aller ----------
 function viewTrips() {
@@ -1437,8 +1508,8 @@ function go(tab, sub) {
   S.tab = tab; S.sub = sub || null;
   renderView(); window.scrollTo({ top: 0 });
 }
-function switchFam() { S.me = ""; ls.del("vac_family"); render(); }
-function pick(id) { S.me = id; ls.set("vac_family", id); S.tab = "home"; render(); }
+function switchFam() { S.me = ""; S.mePerson = ""; ls.del("vac_family"); ls.del("vac_person"); render(); }
+function pick(id) { S.me = id; ls.set("vac_family", id); S.tab = "home"; if (!(fam(id).members || []).some((m) => m.id === S.mePerson)) { S.mePerson = ""; ls.del("vac_person"); } render(); }
 function installTip() {
   const ios = /iphone|ipad/i.test(navigator.userAgent);
   sheet(`<h2 class="text-xl font-black">📱 Installer l'appli</h2><ol class="mt-4 list-decimal space-y-3 pl-5 text-[15px]">
@@ -1447,9 +1518,9 @@ function installTip() {
 }
 
 // ---------- Démarrage ----------
-window.APP = { shopType, shopSubmit, addShopItem, lpStart, lpEnd, tileTap, editShop, saveShopSpec, pickDur, editMeal, saveMeal, autoMeals, choreDay: (d) => { S.choreDay = d; renderView(); }, toggleChore, swapChore, setChore, editTrip, saveTrip, addPayment, savePayment, editVillaPrice, saveVillaPrice, newPoll, savePoll, votePoll, delPoll, newDefi, addDefi, givePoints, savePoints, planMode: (m) => { S.planMode = m; renderView(); }, actTab: (t) => { S.tab = "acts"; S.actTab = t; renderView(); window.scrollTo({ top: 0 }); }, deckVote, deckSkip, unskip, openIdea, showDetails, pickCat, pasteLink, go, login, pick, switchFam, filter: (f) => { S.actFilter = f; renderView(); }, vote, openPropose, fetchPreview, calcRoute, submitAct, proposeIdea,
+window.APP = { startOnboarding, onbNext, onbAdd, onbDel, onbMe, onbBack, onbCancel, onbFinish, onbDone, pickPersonScreen, pickPerson, shopType, shopSubmit, addShopItem, lpStart, lpEnd, tileTap, editShop, saveShopSpec, pickDur, editMeal, saveMeal, autoMeals, choreDay: (d) => { S.choreDay = d; renderView(); }, toggleChore, swapChore, setChore, editTrip, saveTrip, addPayment, savePayment, editVillaPrice, saveVillaPrice, newPoll, savePoll, votePoll, delPoll, newDefi, addDefi, givePoints, savePoints, planMode: (m) => { S.planMode = m; renderView(); }, actTab: (t) => { S.tab = "acts"; S.actTab = t; renderView(); window.scrollTo({ top: 0 }); }, deckVote, deckSkip, unskip, openIdea, showDetails, pickCat, pasteLink, go, login, pick, switchFam, filter: (f) => { S.actFilter = f; renderView(); }, vote, openPropose, fetchPreview, calcRoute, submitAct, proposeIdea,
   openAct, editAct, delAct, rsvp, addCom, delCom, openSchedule, submitSchedule, unschedule, pickForSlot, exportIcs, openExpense, submitExpense,
-  toggleShop, clearShop, editVilla, saveVilla, editFam, saveFam, addFam, editMember, saveMember, delMember, uploadPhotos, viewPhoto, closeViewer, setCover, delPhoto, viewUrl, fetchListingPhotos, closeSheet, remove, installTip };
+  toggleShop, clearShop, editVilla, saveVilla, editFam, saveFam, editMember, saveMember, delMember, uploadPhotos, viewPhoto, closeViewer, setCover, delPhoto, viewUrl, fetchListingPhotos, closeSheet, remove, installTip };
 
 render();
 setInterval(() => { if (document.visibilityState === "visible") load(); }, 15000);
