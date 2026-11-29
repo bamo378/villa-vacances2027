@@ -2,6 +2,27 @@
 import { handlePreview } from "./preview.js";
 import { handlePush, scheduled, broadcast } from "./push.js";
 
+// Notifications pour l'organisateur (admin) : inscriptions et ajouts
+function adminMessage(col, item, old, who) {
+  const w = who || "Quelqu'un";
+  if (col === "families") {
+    if (!old) return { title: "👨‍👩‍👧 Nouvelle famille inscrite", body: `${item.name} (${(item.members || []).length} membre(s)) : ${(item.members || []).map((m) => m.name).join(", ")}` };
+    const before = new Set((old.members || []).map((m) => m.id));
+    const added = (item.members || []).filter((m) => !before.has(m.id));
+    if (added.length) return { title: `➕ ${item.name}`, body: `${added.map((m) => m.name).join(", ")} ajouté(s) par ${w}` };
+    return null;
+  }
+  if (old) return null;
+  if (col === "activities" && item.visibility !== "private") return { title: item.kind === "resto" ? "🍽️ Nouveau resto proposé" : "🎯 Nouvelle activité proposée", body: `${w} : ${item.title}` };
+  if (col === "expenses") return { title: "💶 Nouvelle dépense", body: `${w} : ${item.label} (${item.amount} ${item.currency || ""})` };
+  if (col === "payments") return { title: "💳 Paiement villa noté", body: `${w} : ${item.amount}` };
+  if (col === "messages") return { title: `💬 ${w}`, body: item.text };
+  if (col === "polls") return { title: "📊 Nouveau sondage", body: `${w} : ${item.question}` };
+  if (col === "bets") return { title: "🔮 Nouveau pronostic", body: `${w} : ${item.question}` };
+  if (col === "trips") return { title: "🚗 Trajet renseigné", body: `${w} a ajouté son départ` };
+  return null;
+}
+
 const COLS = ["families", "activities", "votes", "rsvp", "comments", "expenses", "shopping", "settings", "photos", "meals", "chores", "trips", "payments", "polls", "pollvotes", "points", "challenges", "messages", "bets", "betanswers", "famitems"];
 const ID_RE = /^[A-Za-z0-9_-]{1,100}$/;
 
@@ -28,7 +49,7 @@ async function isAdmin(req, env) {
 }
 const ADMIN_ONLY_DELETE = ["families", "payments"];
 
-async function handleData(req, env) {
+async function handleData(req, env, ctx) {
   const url = new URL(req.url);
   if (req.method === "GET") {
     const ver = await env.DB.prepare("SELECT v FROM meta WHERE k = 'version'").first();
@@ -57,6 +78,13 @@ async function handleData(req, env) {
     item.updatedAt = Date.now();
     const raw = JSON.stringify(item);
     if (raw.length > 60000) return json({ error: "Élément trop grand" }, 413);
+    const watched = ["families", "activities", "expenses", "payments", "messages", "polls", "bets", "trips"];
+    if (watched.includes(col) && !(await isAdmin(req, env))) {
+      const prev = await env.DB.prepare("SELECT data FROM items WHERE col = ?1 AND id = ?2").bind(col, item.id).first();
+      let who = ""; try { who = decodeURIComponent(req.headers.get("x-who") || ""); } catch {}
+      const msg = adminMessage(col, item, prev ? JSON.parse(prev.data) : null, who);
+      if (msg) ctx.waitUntil(broadcast(env, msg, null, true));
+    }
     await env.DB.batch([
       env.DB.prepare("INSERT OR REPLACE INTO items (col, id, data, updated) VALUES (?1, ?2, ?3, ?4)").bind(col, item.id, raw, item.updatedAt),
       env.DB.prepare("UPDATE meta SET v = v + 1 WHERE k = 'version'"),
@@ -97,7 +125,7 @@ async function handleTrash(req, env) {
   return json({ error: "Méthode non gérée" }, 405);
 }
 
-async function handlePhoto(req, env) {
+async function handlePhoto(req, env, ctx) {
   const url = new URL(req.url);
   if (req.method === "GET") {
     const id = url.searchParams.get("id");
@@ -123,6 +151,7 @@ async function handlePhoto(req, env) {
       env.DB.prepare("INSERT OR REPLACE INTO items (col, id, data, updated) VALUES ('photos', ?1, ?2, ?3)").bind(meta.id, JSON.stringify(meta), meta.updatedAt),
       env.DB.prepare("UPDATE meta SET v = v + 1 WHERE k = 'version'"),
     ]);
+    if (!(await isAdmin(req, env))) { let who = ""; try { who = decodeURIComponent(req.headers.get("x-who") || ""); } catch {} ctx.waitUntil(broadcast(env, { title: "📸 Nouvelle photo", body: `${who || "Quelqu'un"} a ajouté une photo (${meta.album === "villa" ? "villa" : "album souvenirs"})` }, null, true)); }
     return json({ ok: true, item: meta });
   }
   if (req.method === "DELETE") {
@@ -144,11 +173,11 @@ export default {
     if (pathname.startsWith("/api/")) {
       try {
         if (!(await authed(req, env))) return json({ error: "Code de groupe incorrect" }, 401);
-        if (pathname === "/api/data") return await handleData(req, env);
-        if (pathname === "/api/photo") return await handlePhoto(req, env);
+        if (pathname === "/api/data") return await handleData(req, env, ctx);
+        if (pathname === "/api/photo") return await handlePhoto(req, env, ctx);
         if (pathname === "/api/trash") return await handleTrash(req, env);
         if (pathname === "/api/admin/check") return json({ admin: await isAdmin(req, env) });
-        if (pathname.startsWith("/api/push/")) return await handlePush(req, env, json, ctx);
+        if (pathname.startsWith("/api/push/")) return await handlePush(req, env, json, ctx, isAdmin);
         if (pathname === "/api/preview") return await handlePreview(req, json);
         return json({ error: "Introuvable" }, 404);
       } catch (e) {

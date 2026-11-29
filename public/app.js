@@ -59,10 +59,13 @@ function toast(msg) {
 }
 
 // ---------- API ----------
+function whoName() {
+  try { const f = (S.data?.families || []).find((x) => x.id === S.me); const m = f && (f.members || []).find((x) => x.id === S.mePerson); return m ? `${m.name} (${f.name})` : f ? f.name : ""; } catch { return ""; }
+}
 async function api(method, body, qs = "", path = "/api/data") {
   const r = await fetch(path + qs, {
     method,
-    headers: { "content-type": "application/json", "x-group-code": S.code, ...(ls.get("vac_admin") ? { "x-admin-code": ls.get("vac_admin") } : {}) },
+    headers: { "content-type": "application/json", "x-group-code": S.code, "x-who": encodeURIComponent(whoName()), ...(ls.get("vac_admin") ? { "x-admin-code": ls.get("vac_admin") } : {}) },
     body: body ? JSON.stringify(body) : undefined,
   });
   if (r.status === 401) { S.code = ""; ls.del("vac_code"); render(); throw new Error("code"); }
@@ -169,7 +172,7 @@ function render() {
   if (!S.data) { app.innerHTML = `<div class="grid min-h-screen place-items-center text-slate-400"><div class="text-center"><div class="text-5xl animate-bounce">🏖️</div><div class="mt-3 font-semibold">Chargement…</div></div></div>`; load(true); return; }
   if (S.onb) return renderOnboarding(app);
   if (!S.me || !fams().some((f) => f.id === S.me)) return renderPickFamily(app);
-  if (S.pickPerson || (!S.mePerson && (myFam().members || []).length)) return renderPickPerson(app);
+  if (S.pickPerson || !S.mePerson || S.mePerson === "skip" || !(myFam().members || []).some((m) => m.id === S.mePerson)) return renderPickPerson(app);
   app.innerHTML = `
     <main id="view" class="mx-auto max-w-xl px-4 pb-28 safe-t"></main>
     <nav class="fixed inset-x-0 bottom-0 z-40 border-t border-slate-200 bg-white/95 backdrop-blur safe-b">
@@ -259,7 +262,7 @@ function viewHome() {
   ${(() => { const c = coverUrl(); return c ? `<div class="-mx-4 mb-4 overflow-hidden rounded-b-[36px] bg-cover bg-center text-white shadow-lg" style="background-image:url('${esc(c)}')"><div class="bg-gradient-to-b from-black/50 via-black/10 to-black/70 px-5 pb-6 pt-6">` : `<div class="-mx-4 mb-4 rounded-b-[36px] bg-gradient-to-br from-orange-500 via-rose-500 to-sky-600 text-white shadow-lg"><div class="px-5 pb-6 pt-6">`; })()}
     <div class="flex items-center justify-between">
       <div class="text-xs font-bold uppercase tracking-[0.2em] text-white/80">La Californian · Mougins</div>
-      <button onclick="APP.switchFam()" class="press rounded-full bg-white/20 px-3 py-1 text-sm font-bold">${myFam().emoji} ${esc(myFam().name)}</button>
+      <button onclick="APP.pickPersonScreen()" class="press rounded-full bg-white/20 px-3 py-1 text-sm font-bold backdrop-blur">${myFam().emoji} ${esc(person(S.mePerson)?.name || myFam().name)}</button>
     </div>
     <div class="mt-5">${countdown}</div>
     <div class="mt-4 flex gap-2 overflow-x-auto no-scrollbar text-sm">
@@ -271,6 +274,7 @@ function viewHome() {
   </div></div>
   <div class="space-y-4">
     ${notVoted ? `<button onclick="APP.actTab('vote')" class="press flex w-full items-center gap-3 rounded-3xl bg-amber-100 p-4 text-left shadow-sm"><span class="text-3xl">🗳️</span><span class="flex-1"><span class="block font-black">${notVoted} activité${notVoted > 1 ? "s" : ""} à voter</span><span class="text-sm text-amber-800">Donne ton avis pour ta famille</span></span><span class="text-xl">›</span></button>` : ""}
+    ${installCard()}
     ${lastMsgCard()}
     ${new Date() < END ? famSpaceCard() : ""}
     ${betsTodo() ? `<button onclick="APP.go('more','bets')" class="press flex w-full items-center gap-3 rounded-3xl bg-violet-100 p-4 text-left shadow-sm"><span class="text-3xl">🔮</span><span class="flex-1"><span class="block font-black">${betsTodo()} pronostic${betsTodo() > 1 ? "s" : ""} à faire</span><span class="text-sm text-violet-800">On vérifie à la fin des vacances !</span></span><span class="text-xl">›</span></button>` : ""}
@@ -1261,7 +1265,7 @@ function startOnboarding() {
 }
 function renderOnboarding(app) {
   const o = S.onb, f = o.fam;
-  const dots = `<div class="flex justify-center gap-1.5">${[1, 2, 3].map((i) => `<span class="h-1.5 rounded-full ${i <= o.step ? "w-8 bg-orange-500" : "w-4 bg-slate-300"}"></span>`).join("")}</div>`;
+  const dots = `<div class="flex justify-center gap-1.5">${[1, 2, 3, 4].map((i) => `<span class="h-1.5 rounded-full ${i <= o.step ? "w-8 bg-orange-500" : "w-4 bg-slate-300"}"></span>`).join("")}</div>`;
   let body = "";
   if (o.step === 1) body = `
     <h1 class="mt-6 text-3xl font-black">Votre famille 🏡</h1><p class="mt-1 text-slate-500">Comment s'appelle votre famille dans l'appli ?</p>
@@ -1280,14 +1284,19 @@ function renderOnboarding(app) {
     <div class="mt-4 rounded-3xl bg-white p-4 shadow-sm"><div class="mb-3 font-black">${f.members.length ? "＋ Un autre membre" : "＋ Premier membre"}</div>${memberForm({ type: f.members.some((m) => m.type === "adulte") ? "enfant" : "adulte" }, "APP.onbAdd(event)")}</div>
     <div class="mt-4 grid grid-cols-3 gap-2"><button onclick="APP.onbBack()" class="press rounded-2xl bg-slate-200 py-4 font-bold">←</button>
       <button onclick="APP.onbFinish()" ${f.members.length ? "" : "disabled"} class="press col-span-2 rounded-2xl py-4 text-lg font-bold ${f.members.length ? "bg-orange-500 text-white" : "bg-slate-200 text-slate-400"}">Terminer ✓</button></div>`;
-  if (o.step === 3) { const c = famCounts(f); body = `
+  if (o.step === 3) body = `
+    <h1 class="mt-6 text-3xl font-black">📱 Dernière étape, importante !</h1><p class="mt-1 text-slate-500">Installe l'appli sur ton écran d'accueil.</p>
+    <div class="mt-5">${installWhy()}</div><div class="mt-5 rounded-3xl bg-white p-4 shadow-sm">${installSteps()}</div>
+    <button onclick="APP.onbStep(4)" class="press mt-6 w-full rounded-2xl bg-slate-900 py-4 text-lg font-bold text-white">${isStandalone() ? "C'est déjà fait ✓" : "OK, je le fais ✓"}</button>`;
+  if (o.step === 4) { const c = famCounts(f); body = `
     <div class="mt-10 text-center"><div class="text-7xl">${f.emoji}</div><h1 class="mt-4 text-3xl font-black">Bienvenue ${esc(f.name)} !</h1>
     <p class="mt-2 text-slate-500">${plural(c.adults, "adulte")} · ${plural(c.kids, "enfant")} enregistrés.</p>
     <div class="mt-6 space-y-2 text-left text-[15px]">${["🎯 Proposez et votez pour les activités", "📅 Construisez le planning de la semaine", "💶 Partagez les dépenses sans prise de tête", "🛒 Faites la liste de courses ensemble"].map((t) => `<div class="rounded-2xl bg-white p-3 shadow-sm">${t}</div>`).join("")}</div>
+    <p class="mt-4 text-sm text-slate-500">Les autres membres peuvent se connecter avec leur propre téléphone : invite-les 👇 (tu peux compléter ta famille à tout moment dans Plus → Les familles).</p>
     ${f.members.filter((m) => m.type === "adulte" && m.id !== o.me).map((m) => `<button onclick="APP.shareInvite('${f.id}','${m.id}')" class="press mt-3 w-full rounded-2xl bg-orange-100 py-3 font-bold text-orange-700">📨 Inviter ${esc(m.name)} sur l'appli</button>`).join("")}
     <button onclick="APP.onbDone()" class="press mt-6 w-full rounded-2xl bg-slate-900 py-4 text-lg font-bold text-white">C'est parti ☀️</button></div>`; }
   app.innerHTML = `<div class="min-h-screen bg-gradient-to-b from-orange-100 to-slate-100"><div class="mx-auto max-w-md px-5 pb-16 pt-6 safe-t">
-    <div class="flex items-center justify-between"><button onclick="APP.onbCancel()" class="text-sm font-bold text-slate-400">${o.step === 3 ? "" : "Annuler"}</button>${dots}<span class="w-12"></span></div>${body}</div></div>`;
+    <div class="flex items-center justify-between"><button onclick="APP.onbCancel()" class="text-sm font-bold text-slate-400">${o.step >= 3 ? "" : "Annuler"}</button>${dots}<span class="w-12"></span></div>${body}</div></div>`;
   if (o.step === 1) setTimeout(() => { const i = document.querySelector("[name=name]"); if (i && !i.value) i.focus(); }, 100);
 }
 function onbNext(e) { e.preventDefault(); const f = e.target; Object.assign(S.onb.fam, { name: f.name.value.trim(), emoji: f.emoji.value, color: f.color.value }); S.onb.step = 2; render(); }
@@ -1301,18 +1310,28 @@ async function onbFinish() {
   await save("families", { ...o.fam }, true);
   S.me = o.fam.id; ls.set("vac_family", S.me);
   if (o.me) { S.mePerson = o.me; ls.set("vac_person", o.me); }
-  o.step = 3; render();
+  o.step = isStandalone() ? 4 : 3; render();
 }
+function onbStep(n) { S.onb.step = n; render(); }
 function onbDone() { S.onb = null; S.tab = "home"; render(); }
 function pickPersonScreen() { S.pickPerson = true; render(); }
 function renderPickPerson(app) {
-  const f = myFam();
-  app.innerHTML = `<div class="mx-auto max-w-sm px-6 pt-16 safe-t"><div class="text-center text-5xl">${f.emoji}</div>
-    <h1 class="mt-3 text-center text-3xl font-black">Et toi, qui es-tu ?</h1><p class="mt-2 text-center text-slate-500">Pour t'attribuer tes tâches.</p>
-    <div class="mt-8 space-y-2">${(f.members || []).map((m) => `<button onclick="APP.pickPerson('${m.id}')" class="press flex w-full items-center gap-3 rounded-2xl bg-white p-4 text-left shadow-sm"><span class="text-2xl">${m.type === "enfant" ? "🧒" : "🧑"}</span><span class="flex-1 font-bold">${esc(m.name)}</span>${m.id === S.mePerson ? "⭐" : ""}</button>`).join("")}</div>
-    <button onclick="APP.pickPerson('')" class="mt-6 w-full py-2 text-sm font-bold text-slate-400">Passer</button></div>`;
+  const f = myFam(), ms = f.members || [];
+  app.innerHTML = `<div class="min-h-screen bg-gradient-to-b from-orange-100 to-slate-100"><div class="mx-auto max-w-sm px-6 pb-16 pt-14 safe-t"><div class="text-center text-5xl">${f.emoji}</div>
+    <h1 class="mt-3 text-center text-3xl font-black">Et toi, qui es-tu ?</h1><p class="mt-2 text-center text-slate-500">${esc(f.name)} · pour que tout le monde sache qui fait quoi (votes, tâches, messages).</p>
+    ${ms.length ? `<div class="mt-8 space-y-2">${ms.map((m) => `<button onclick="APP.pickPerson('${m.id}')" class="press flex w-full items-center gap-3 rounded-2xl bg-white p-4 text-left shadow-sm"><span class="text-2xl">${m.type === "enfant" ? "🧒" : "🧑"}</span><span class="flex-1 font-bold">${esc(m.name)}</span>${m.id === S.mePerson ? "⭐" : "›"}</button>`).join("")}</div>` : ""}
+    <div class="mt-6 rounded-3xl bg-white p-4 shadow-sm"><div class="mb-3 font-black">${ms.length ? "Je ne suis pas dans la liste" : "Ajoute-toi dans la famille"}</div>${memberForm({ type: "adulte" }, "APP.addSelf(event)")}</div>
+    <button onclick="APP.switchFam()" class="mt-4 w-full py-2 text-sm font-bold text-slate-400">← Ce n'est pas ma famille</button></div></div>`;
 }
-function pickPerson(id) { S.mePerson = id || "skip"; ls.set("vac_person", S.mePerson); S.pickPerson = false; render(); }
+function pickPerson(id) { S.mePerson = id; ls.set("vac_person", id); S.pickPerson = false; if (notifsOn()) enableNotifs(true); render(); }
+async function addSelf(e) {
+  e.preventDefault(); const m = readMember(e.target);
+  await freshSettings(); const f = myFam();
+  await save("families", { ...f, members: [...(f.members || []), m] }, true);
+  pickPerson(m.id); toast(`Bienvenue ${m.name} ! 👋`);
+  setTimeout(() => { if (!(f.members || []).length) return; }, 0);
+}
+
 
 // =====================================================================
 // ---------- Infos rapides activités ----------
@@ -1596,15 +1615,17 @@ function givePoints(cid) {
 function savePoints(e, cid) { e.preventDefault(); const f = e.target; const fid = (f.querySelector("[name=fam]:checked") || {}).value; if (!fid) return; closeSheet(); save("points", { id: uid(), challengeId: cid, fam: fid, pts: Number(f.querySelector("[name=pts]:checked").value), by: S.me, at: Date.now() }); toast("Points donnés 🏆"); }
 // =====================================================================
 
-// =====================================================================
 // ---------- 1. Invitation ----------
 const inviteLink = (fid, pid) => `${location.origin}/?c=${encodeURIComponent(S.code)}${fid ? `&f=${encodeURIComponent(fid)}` : ""}${pid ? `&p=${encodeURIComponent(pid)}` : ""}`;
 async function shareInvite(fid, pid) {
   const p = pid ? person(pid) : null, f = fid ? fam(fid) : null;
   const url = inviteLink(fid, pid);
+  const install = `\n\n📱 IMPORTANT : installe-la sur ton téléphone, sinon tu ne recevras aucune notification (nouveaux votes, messages, programme du lendemain) :\n• iPhone : ouvre le lien dans Safari → bouton Partager (carré avec flèche) → « Sur l'écran d'accueil »\n• Android : menu ⋮ de Chrome → « Ajouter à l'écran d'accueil »\nPuis ouvre-la depuis l'icône et active les notifications 🔔`;
   const text = p
-    ? `Salut ${p.name} ! ☀️ Voici l'appli de nos vacances à Mougins (7–14 août 2027) : activités, restos, planning, courses… Ouvre le lien, tu es déjà inscrit(e) dans ${f.name} 👇\nCode d'accès si besoin : ${S.code}`
-    : `☀️ Vacances à Mougins (7–14 août 2027) : voici notre appli pour tout organiser ! Ouvre le lien et crée ta famille 👇\nCode d'accès : ${S.code}`;
+    ? `Salut ${p.name} ! ☀️ Voici l'appli de nos vacances à Mougins (7–14 août 2027) : activités, restos, planning, courses… Ouvre le lien, tu es déjà inscrit(e) dans ${f.name} 👇\nCode d'accès si besoin : ${S.code}${install}`
+    : f
+    ? `☀️ Voici l'appli de nos vacances à Mougins (7–14 août 2027) ! Ouvre le lien, choisis ton prénom dans ${f.name} (ou ajoute-toi) 👇\nCode d'accès : ${S.code}${install}`
+    : `☀️ Vacances à Mougins (7–14 août 2027) : voici notre appli pour tout organiser ! 👇\n\n1️⃣ Ouvre le lien et crée ta famille\n2️⃣ Ajoute TOUS les membres de ta famille (prénom, adulte/enfant, date de naissance) : ça sert aux tâches, aux inscriptions et au partage des frais\n3️⃣ Invite ton/ta conjoint(e) depuis l'appli (Plus → Les familles → 📨)\n\nCode d'accès : ${S.code}${install}`;
   try { if (navigator.share) { await navigator.share({ title: "Mougins 2027", text, url }); return; } } catch { return; }
   try { await navigator.clipboard.writeText(`${text}\n${url}`); toast("Lien copié 📋 colle-le dans WhatsApp"); }
   catch { sheet(`<h2 class="text-xl font-black">Lien d'invitation</h2><p class="mt-2 break-all rounded-2xl bg-slate-100 p-3 text-sm">${esc(url)}</p>`); }
@@ -1663,8 +1684,9 @@ const isStandalone = () => window.matchMedia("(display-mode: standalone)").match
 const isIOS = () => /iphone|ipad|ipod/i.test(navigator.userAgent);
 function u8(b64) { const p = "=".repeat((4 - (b64.length % 4)) % 4); const s = atob((b64 + p).replace(/-/g, "+").replace(/_/g, "/")); return Uint8Array.from(s, (c) => c.charCodeAt(0)); }
 async function storeCodeForSW() { try { const c = await caches.open("cfg"); await c.put("/__code", new Response(S.code)); } catch {} }
-async function enableNotifs() {
-  if (isIOS() && !isStandalone()) { installTip(true); return; }
+async function enableNotifs(silent) {
+  if (silent === true && Notification.permission !== "granted") return;
+  if (isIOS() && !isStandalone()) { installTip(); return; }
   if (!pushSupported()) return toast("Ton navigateur ne gère pas les notifications");
   const perm = await Notification.requestPermission();
   if (perm !== "granted") return toast("Notifications refusées (réglages du téléphone)");
@@ -1673,8 +1695,8 @@ async function enableNotifs() {
     const { key } = await api("GET", null, "", "/api/push/key");
     const sub = (await reg.pushManager.getSubscription()) || (await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: u8(key) }));
     await storeCodeForSW();
-    await api("POST", { sub: sub.toJSON(), fam: S.me, person: S.mePerson }, "", "/api/push/subscribe");
-    ls.set("vac_push", "1"); toast("🔔 Notifications activées"); renderView();
+    await api("POST", { sub: sub.toJSON(), fam: S.me, person: S.mePerson, admin: isAdminMode() }, "", "/api/push/subscribe");
+    ls.set("vac_push", "1"); if (!silent) toast(isAdminMode() ? "🔔 Notifications activées (+ alertes admin)" : "🔔 Notifications activées"); renderView();
   } catch (e) { console.warn(e); toast("Impossible d'activer les notifications"); }
 }
 async function disableNotifs() {
@@ -1683,7 +1705,7 @@ async function disableNotifs() {
 }
 const notifsOn = () => ls.get("vac_push") === "1" && pushSupported() && Notification.permission === "granted";
 function notify(title, body) { api("POST", { title, body, fam: S.me }, "", "/api/push/notify").catch(() => {}); }
-const notifCard = () => notifsOn() || ls.get("vac_push_dismiss") ? "" : `<div class="flex items-center gap-3 rounded-3xl bg-sky-50 p-4 shadow-sm"><span class="text-3xl">🔔</span><span class="flex-1"><span class="block font-black">Recevoir les notifications</span><span class="text-sm text-sky-800">Nouveaux sondages, messages, programme du lendemain</span></span>
+const notifCard = () => notifsOn() || ls.get("vac_push_dismiss") || (isIOS() && !isStandalone()) ? "" : `<div class="flex items-center gap-3 rounded-3xl bg-sky-50 p-4 shadow-sm"><span class="text-3xl">🔔</span><span class="flex-1"><span class="block font-black">Recevoir les notifications</span><span class="text-sm text-sky-800">Nouveaux sondages, messages, programme du lendemain</span></span>
   <span class="flex flex-col gap-1"><button onclick="APP.enableNotifs()" class="press rounded-xl bg-sky-600 px-3 py-2 text-xs font-bold text-white">Activer</button><button onclick="localStorage.setItem('vac_push_dismiss','1');APP.go('home')" class="text-[11px] font-bold text-sky-700">Plus tard</button></span></div>`;
 
 // ---------- 7. Messages ----------
@@ -1736,6 +1758,8 @@ async function restore(col, id) {
 function adminSheet() {
   if (isAdminMode()) {
     sheet(`<h2 class="text-xl font-black">🔐 Mode admin actif</h2><p class="mt-2 text-sm text-slate-500">Tu peux modifier le prix de la villa, supprimer une famille ou un paiement.</p>
+      <div class="mt-4 rounded-2xl bg-sky-50 p-3 text-sm text-sky-900"><b>🔔 Alertes organisateur</b><br>Tu reçois une notification quand une famille s'inscrit, ajoute des membres, propose une activité/un resto, ajoute une dépense, une photo, un message…</div>
+      <button onclick="APP.enableNotifs()" class="press mt-2 w-full rounded-2xl bg-sky-600 py-3 font-bold text-white">${notifsOn() ? "🔔 Alertes actives · réactiver" : "🔔 Activer les alertes"}</button>
       <button onclick="localStorage.removeItem('vac_admin');APP.closeSheet();APP.go('more')" class="press mt-4 w-full rounded-2xl bg-slate-200 py-3 font-bold">Quitter le mode admin</button>`);
     return;
   }
@@ -1746,7 +1770,7 @@ function adminSheet() {
 async function adminLogin(e) {
   e.preventDefault(); const pin = e.target.pin.value.trim();
   ls.set("vac_admin", pin);
-  try { const r = await api("GET", null, "", "/api/admin/check"); if (r.admin) { closeSheet(); toast("🔐 Mode admin activé"); renderView(); return; } } catch {}
+  try { const r = await api("GET", null, "", "/api/admin/check"); if (r.admin) { closeSheet(); toast("🔐 Mode admin activé"); if (notifsOn()) enableNotifs(true); renderView(); return; } } catch {}
   ls.del("vac_admin"); toast("Code admin incorrect");
 }
 async function delFamily(id) {
@@ -1921,9 +1945,10 @@ function famPacking(items) {
   const groups = {}; items.forEach((x) => (groups[x.cat || "📦 Autres"] ||= []).push(x));
   const members = myFam().members || [];
   return `${items.length ? card(`<div class="flex items-center justify-between"><div class="font-black">${pct === 100 ? "🎉 Valises prêtes !" : "Préparation"}</div><div class="text-sm font-black text-orange-600">${done}/${items.length}</div></div><div class="mt-2 h-3 overflow-hidden rounded-full bg-slate-100"><div class="h-full rounded-full bg-gradient-to-r from-orange-400 to-emerald-500" style="width:${pct}%"></div></div>`, "mb-4") : ""}
-  <form onsubmit="APP.addFamItem(event,'valise')" class="mb-4 flex gap-2"><input name="t" placeholder="Ajouter à la valise…" autocomplete="off" class="min-w-0 flex-1 rounded-2xl bg-white px-4 py-3.5 shadow-sm outline-none focus:ring-2 focus:ring-orange-300">
-    <select name="cat" class="w-24 rounded-2xl bg-white px-2 text-sm shadow-sm">${cats.map((c) => `<option value="${c}" ${c === "📦 Autres" ? "selected" : ""}>${c.split(" ")[0]}</option>`).join("")}</select>
+  <form onsubmit="APP.addFamItem(event,'valise')" class="mb-1 flex gap-2"><input name="t" placeholder="Ajouter à la valise…" autocomplete="off" autocorrect="off" oninput="APP.famType('valise',this.value)" class="min-w-0 flex-1 rounded-2xl bg-white px-4 py-3.5 shadow-sm outline-none focus:ring-2 focus:ring-orange-300">
+
     <button class="press rounded-2xl bg-orange-500 px-4 text-xl font-black text-white">＋</button></form>
+  <div id="famSug" class="mb-4"></div>
   ${!items.length ? card(`<div class="py-4 text-center"><div class="text-5xl">🧳</div><p class="mt-2 font-bold">Liste de valise vide</p><p class="text-sm text-slate-500">Partez d'une liste type (papiers, plage, santé…) puis adaptez-la.</p><div class="mt-4">${btn("✨ Remplir avec la liste type", "APP.fillPacking()", "bg-orange-500 text-white")}</div></div>`) : ""}
   ${cats.filter((c) => groups[c]).map((c) => card(`<div class="mb-1 flex items-center justify-between"><div class="font-black">${c}</div><span class="text-xs font-bold text-slate-400">${groups[c].filter((x) => x.done).length}/${groups[c].length}</span></div>
     ${groups[c].sort((a, b) => a.done - b.done || a.createdAt - b.createdAt).map((x) => `<div class="flex items-center gap-3 border-t border-slate-100 py-2 first:border-0">
@@ -1936,7 +1961,8 @@ function famPacking(items) {
 function famShopping(items) {
   const todo = items.filter((x) => !x.done), done = items.filter((x) => x.done);
   const spent = done.reduce((n, x) => n + (Number(x.price) || 0), 0);
-  return `<form onsubmit="APP.addFamItem(event,'achats')" class="mb-4 flex gap-2"><input name="t" placeholder="À acheter avant le départ…" autocomplete="off" class="min-w-0 flex-1 rounded-2xl bg-white px-4 py-3.5 shadow-sm outline-none focus:ring-2 focus:ring-orange-300"><button class="press rounded-2xl bg-orange-500 px-4 text-xl font-black text-white">＋</button></form>
+  return `<form onsubmit="APP.addFamItem(event,'achats')" class="mb-1 flex gap-2"><input name="t" placeholder="À acheter avant le départ…" autocomplete="off" autocorrect="off" oninput="APP.famType('achats',this.value)" class="min-w-0 flex-1 rounded-2xl bg-white px-4 py-3.5 shadow-sm outline-none focus:ring-2 focus:ring-orange-300"><button class="press rounded-2xl bg-orange-500 px-4 text-xl font-black text-white">＋</button></form>
+  <div id="famSug" class="mb-4"></div>
   ${card(`<div class="mb-1 font-black">🛍️ À acheter</div>${todo.map((x) => `<div class="flex items-center gap-3 border-t border-slate-100 py-2.5 first:border-0">
       <button onclick="APP.buyFamItem('${x.id}')" class="press grid h-8 w-8 shrink-0 place-items-center rounded-lg border-2 border-slate-300"></button>
       <span class="flex-1 font-semibold">${esc(x.text)}</span><button onclick="APP.remove('famitems','${x.id}')" class="px-1 text-slate-300">✕</button></div>`).join("") || `<p class="py-2 text-sm text-slate-400">Rien à acheter 👍 (ex : nouveaux maillots, crème solaire, gourdes…)</p>`}`, "mb-3")}
@@ -1944,10 +1970,39 @@ function famShopping(items) {
       <button onclick="APP.toggleFamItem('${x.id}')" class="press grid h-8 w-8 shrink-0 place-items-center rounded-lg border-2 border-emerald-500 bg-emerald-500 text-white">✓</button>
       <span class="flex-1 text-slate-500">${esc(x.text)}${x.who && person(x.who) ? ` <span class="text-xs">· ${esc(person(x.who).name)}</span>` : ""}</span>${x.price ? `<span class="text-sm font-bold">${fmtMoney(Number(x.price), "CHF")}</span>` : ""}</div>`).join("")}`) : ""}`;
 }
+let PACK_FLAT = null;
+function famSource(list) {
+  if (!PACK_FLAT) { PACK_FLAT = []; Object.entries(PACK_TEMPLATE).forEach(([cat, arr]) => arr.forEach((name) => PACK_FLAT.push({ name, cat, emoji: cat.split(" ")[0], key: normTxt(name) }))); }
+  const shop = catList().map((c) => ({ name: c.name, cat: "📦 Autres", emoji: c.emoji, key: c.key }));
+  return list === "valise" ? [...PACK_FLAT, ...shop] : [...shop, ...PACK_FLAT.map((x) => ({ ...x, cat: "" }))];
+}
+function famRank(list, q) {
+  const seen = new Set();
+  const src = famSource(list).map((x, i) => ({ ...x, i }));
+  const wordStart = (k) => k.split(/[^a-z0-9]+/).some((w) => w.startsWith(q));
+  return src.filter((x) => x.key.includes(q) && !seen.has(x.key) && seen.add(x.key))
+    .sort((a, b) => (b.key.startsWith(q) - a.key.startsWith(q)) || (wordStart(b.key) - wordStart(a.key)) || (list === "valise" ? a.i - b.i : a.name.length - b.name.length));
+}
+function famCatFor(name) { const k = normTxt(name); const hit = famSource("valise").find((x) => x.key === k || x.key.startsWith(k) || k.startsWith(x.key)); return hit && hit.cat ? hit.cat : "📦 Autres"; }
+function famType(list, v) {
+  const box = $("#famSug"); if (!box) return;
+  const q = normTxt(v); if (!q) { box.innerHTML = ""; return; }
+  const have = new Set(famItems(list).map((x) => normTxt(x.text)));
+  const res = famRank(list, q).slice(0, 8);
+  const exact = res.some((x) => x.key === q);
+  const tiles = [...res, ...(exact ? [] : [{ name: v.trim().charAt(0).toUpperCase() + v.trim().slice(1), emoji: "➕", cat: list === "valise" ? famCatFor(v) : "", custom: true }])];
+  box.innerHTML = `<div class="flex flex-wrap gap-2">${tiles.map((x) => { const has = have.has(normTxt(x.name)); return `<button type="button" onclick="APP.famPick('${list}','${esc(x.name).replace(/'/g, "\\'")}','${esc(x.cat || "")}')" class="press rounded-full px-3 py-2 text-sm font-bold ${has ? "bg-emerald-100 text-emerald-700" : x.custom ? "border-2 border-dashed border-orange-300 bg-white" : "bg-white shadow-sm"}">${x.emoji} ${esc(x.name)}${has ? " ✓" : ""}</button>`; }).join("")}</div>`;
+}
+function famPick(list, name, cat) {
+  vibrate();
+  const k = normTxt(name);
+  if (famItems(list).some((x) => normTxt(x.text) === k && !x.done)) { toast("Déjà dans la liste ✓"); }
+  else save("famitems", { id: uid(), fam: S.me, list, text: name, cat: list === "valise" ? cat || famCatFor(name) : "", done: false, by: betWho(), createdAt: Date.now() }, true);
+  setTimeout(() => { const i = document.querySelector("form [name=t]"); if (i) { i.value = ""; i.focus(); } const b = $("#famSug"); if (b) b.innerHTML = ""; }, 20);
+}
 function addFamItem(e, list) {
   e.preventDefault(); const f = e.target; const text = f.t.value.trim(); if (!text) return;
-  text.split(/[\n,;]+/).map((t) => t.trim()).filter(Boolean).forEach((t) => save("famitems", { id: uid(), fam: S.me, list, text: t, cat: f.cat ? f.cat.value : "", done: false, by: betWho(), createdAt: Date.now() }, true));
-  setTimeout(() => { const i = document.querySelector("form [name=t]"); if (i) i.focus(); }, 30);
+  text.split(/[\n,;]+/).map((t) => t.trim()).filter(Boolean).forEach((t) => { const q = normTxt(t); const hit = q.length >= 3 ? famRank(list, q)[0] : null; famPick(list, hit ? hit.name : t.charAt(0).toUpperCase() + t.slice(1), hit ? hit.cat : ""); });
 }
 function fillPacking() {
   const kids = famCounts(myFam()).kids > 0; let n = 0;
@@ -1999,15 +2054,30 @@ function go(tab, sub) {
 }
 function switchFam() { S.me = ""; S.mePerson = ""; ls.del("vac_family"); ls.del("vac_person"); render(); }
 function pick(id) { S.me = id; ls.set("vac_family", id); S.tab = "home"; if (!(fam(id).members || []).some((m) => m.id === S.mePerson)) { S.mePerson = ""; ls.del("vac_person"); } render(); }
-function installTip(forNotif) {
-  const ios = /iphone|ipad/i.test(navigator.userAgent);
-  sheet(`<h2 class="text-xl font-black">📱 Installer l'appli</h2><ol class="mt-4 list-decimal space-y-3 pl-5 text-[15px]">
-    ${ios ? `<li>Ouvre ce site dans <b>Safari</b></li><li>Touche le bouton <b>Partager</b> (carré avec flèche)</li><li>Choisis <b>« Sur l'écran d'accueil »</b></li>` : `<li>Ouvre ce site dans <b>Chrome</b></li><li>Touche le menu <b>⋮</b> en haut à droite</li><li>Choisis <b>« Ajouter à l'écran d'accueil »</b></li>`}</ol>
-    <p class="mt-4 text-sm text-slate-500">L'icône s'ouvre ensuite comme une vraie appli, en plein écran.${forNotif ? " <b>Sur iPhone, les notifications ne marchent qu'une fois l'appli installée ainsi</b> : ouvre-la depuis l'écran d'accueil puis réactive les notifications dans Plus." : ""}</p>`);
+function installSteps() {
+  const ios = isIOS();
+  return ios ? `<ol class="space-y-3 text-[15px]">
+      <li class="flex gap-3"><span class="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-slate-900 text-sm font-black text-white">1</span><span>Ouvre ce lien dans <b>Safari</b> (pas dans WhatsApp ni Chrome)</span></li>
+      <li class="flex gap-3"><span class="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-slate-900 text-sm font-black text-white">2</span><span>Touche le bouton <b>Partager</b> <span class="rounded bg-slate-100 px-1">⬆️</span> (carré avec une flèche, en bas ou en haut)</span></li>
+      <li class="flex gap-3"><span class="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-slate-900 text-sm font-black text-white">3</span><span>Fais défiler et choisis <b>« Sur l'écran d'accueil »</b>, puis <b>Ajouter</b></span></li>
+      <li class="flex gap-3"><span class="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-slate-900 text-sm font-black text-white">4</span><span>Ouvre l'appli depuis la <b>nouvelle icône</b> ☀️ et active les <b>notifications</b> 🔔</span></li></ol>`
+    : `<ol class="space-y-3 text-[15px]">
+      <li class="flex gap-3"><span class="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-slate-900 text-sm font-black text-white">1</span><span>Ouvre ce lien dans <b>Chrome</b></span></li>
+      <li class="flex gap-3"><span class="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-slate-900 text-sm font-black text-white">2</span><span>Touche le menu <b>⋮</b> en haut à droite</span></li>
+      <li class="flex gap-3"><span class="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-slate-900 text-sm font-black text-white">3</span><span>Choisis <b>« Ajouter à l'écran d'accueil »</b> ou <b>« Installer l'application »</b></span></li>
+      <li class="flex gap-3"><span class="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-slate-900 text-sm font-black text-white">4</span><span>Ouvre l'appli depuis l'icône ☀️ et active les <b>notifications</b> 🔔</span></li></ol>`;
 }
+const installWhy = () => `<div class="rounded-2xl bg-amber-50 p-3 text-sm text-amber-900"><b>Pourquoi c'est indispensable ?</b>
+  <ul class="mt-1 space-y-1"><li>🔔 <b>Sans ça, pas de notifications</b> sur iPhone : tu rateras les votes, les messages et le programme du lendemain.</li><li>⚡ Elle s'ouvre en 1 touche, en plein écran, comme une vraie appli.</li><li>📴 Elle marche même sans réseau (courses, planning).</li><li>🔑 Tu restes connecté, plus besoin du code.</li></ul></div>`;
+function installTip() {
+  sheet(`<h2 class="text-2xl font-black">📱 Installe l'appli</h2><p class="mb-3 text-sm text-slate-500">30 secondes, une seule fois.</p>${installWhy()}<div class="mt-4">${installSteps()}</div>
+    <button onclick="APP.closeSheet()" class="press mt-5 w-full rounded-2xl bg-slate-900 py-4 font-bold text-white">J'ai compris</button>`);
+}
+const installCard = () => isStandalone() || ls.get("vac_install_dismiss") ? "" : `<div class="rounded-3xl bg-slate-900 p-4 text-white shadow-md"><div class="flex items-center gap-3"><span class="text-3xl">📱</span><span class="flex-1"><span class="block font-black">Installe l'appli sur ton téléphone</span><span class="text-sm text-white/70">Indispensable pour recevoir les notifications</span></span></div>
+  <div class="mt-3 grid grid-cols-3 gap-2"><button onclick="APP.installTip()" class="press col-span-2 rounded-xl bg-orange-500 py-2.5 text-sm font-bold">Comment faire ?</button><button onclick="localStorage.setItem('vac_install_dismiss','1');APP.go('home')" class="rounded-xl bg-white/10 py-2.5 text-xs font-bold">C'est fait</button></div></div>`;
 
 // ---------- Démarrage ----------
-window.APP = { famTab: (t) => { S.famTab = t; renderView(); }, addFamItem, fillPacking, toggleFamItem, buyFamItem, saveBuy, assignFamItem, setFamWho, resetPacking, newBet, saveBet, addBetIdea, answerBet, saveAnswer, revealBet, saveResult, setKind: (k) => { S.kind = k; S.actTab = null; S.actFilter = "all"; renderView(); }, toggleShare, pickVis, pickLvl, shareInvite, expenseFromAct, enableNotifs, disableNotifs, sendMsg, delMsg, restore, adminSheet, adminLogin, delFamily, autoChores, takeChore, startOnboarding, onbNext, onbAdd, onbDel, onbMe, onbBack, onbCancel, onbFinish, onbDone, pickPersonScreen, pickPerson, shopType, shopSubmit, addShopItem, lpStart, lpEnd, tileTap, editShop, saveShopSpec, pickDur, editMeal, saveMeal, autoMeals, choreDay: (d) => { S.choreDay = d; renderView(); }, toggleChore, swapChore, setChore, editTrip, saveTrip, addPayment, savePayment, editVillaPrice, saveVillaPrice, newPoll, savePoll, votePoll, delPoll, newDefi, addDefi, givePoints, savePoints, planMode: (m) => { S.planMode = m; renderView(); }, actTab: (t) => { S.tab = "acts"; S.actTab = t; renderView(); window.scrollTo({ top: 0 }); }, deckVote, deckSkip, unskip, openIdea, showDetails, pickCat, pasteLink, go, login, pick, switchFam, filter: (f) => { S.actFilter = f; renderView(); }, vote, openPropose, fetchPreview, calcRoute, submitAct, proposeIdea,
+window.APP = { addSelf, onbStep, famType, famPick, installTip, famTab: (t) => { S.famTab = t; renderView(); }, addFamItem, fillPacking, toggleFamItem, buyFamItem, saveBuy, assignFamItem, setFamWho, resetPacking, newBet, saveBet, addBetIdea, answerBet, saveAnswer, revealBet, saveResult, setKind: (k) => { S.kind = k; S.actTab = null; S.actFilter = "all"; renderView(); }, toggleShare, pickVis, pickLvl, shareInvite, expenseFromAct, enableNotifs, disableNotifs, sendMsg, delMsg, restore, adminSheet, adminLogin, delFamily, autoChores, takeChore, startOnboarding, onbNext, onbAdd, onbDel, onbMe, onbBack, onbCancel, onbFinish, onbDone, pickPersonScreen, pickPerson, shopType, shopSubmit, addShopItem, lpStart, lpEnd, tileTap, editShop, saveShopSpec, pickDur, editMeal, saveMeal, autoMeals, choreDay: (d) => { S.choreDay = d; renderView(); }, toggleChore, swapChore, setChore, editTrip, saveTrip, addPayment, savePayment, editVillaPrice, saveVillaPrice, newPoll, savePoll, votePoll, delPoll, newDefi, addDefi, givePoints, savePoints, planMode: (m) => { S.planMode = m; renderView(); }, actTab: (t) => { S.tab = "acts"; S.actTab = t; renderView(); window.scrollTo({ top: 0 }); }, deckVote, deckSkip, unskip, openIdea, showDetails, pickCat, pasteLink, go, login, pick, switchFam, filter: (f) => { S.actFilter = f; renderView(); }, vote, openPropose, fetchPreview, calcRoute, submitAct, proposeIdea,
   openAct, editAct, delAct, rsvp, addCom, delCom, openSchedule, submitSchedule, unschedule, pickForSlot, exportIcs, openExpense, submitExpense,
   toggleShop, clearShop, editVilla, saveVilla, editFam, saveFam, editMember, saveMember, delMember, uploadPhotos, viewPhoto, closeViewer, setCover, delPhoto, viewUrl, fetchListingPhotos, closeSheet, remove, installTip };
 

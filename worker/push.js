@@ -19,13 +19,15 @@ async function vapidHeader(env, endpoint) {
   return `vapid t=${head}.${body}.${b64u(sig)}, k=${pub}`;
 }
 
-export async function broadcast(env, msg, exceptFam) {
+export async function broadcast(env, msg, exceptFam, adminOnly) {
   msg = { title: String(msg.title || "Mougins 2027").slice(0, 80), body: String(msg.body || "").slice(0, 240), url: msg.url || "/", at: Date.now() };
-  await env.DB.prepare("INSERT OR REPLACE INTO config (k, v) VALUES ('last_notif', ?1)").bind(JSON.stringify(msg)).run();
-  const { results } = await env.DB.prepare("SELECT endpoint, fam FROM push_subs").all();
+  const raw = JSON.stringify(msg);
+  if (!adminOnly) await env.DB.prepare("INSERT OR REPLACE INTO config (k, v) VALUES ('last_notif', ?1)").bind(raw).run();
+  const { results } = await env.DB.prepare(adminOnly ? "SELECT endpoint, fam FROM push_subs WHERE admin = 1" : "SELECT endpoint, fam FROM push_subs").all();
   let sent = 0;
   await Promise.all(results.filter((r) => !exceptFam || r.fam !== exceptFam).map(async (r) => {
     try {
+      await env.DB.prepare("UPDATE push_subs SET last = ?1 WHERE endpoint = ?2").bind(raw, r.endpoint).run();
       const res = await fetch(r.endpoint, { method: "POST", headers: { TTL: "43200", Urgency: "normal", Authorization: await vapidHeader(env, r.endpoint), "Content-Length": "0" } });
       if (res.status === 404 || res.status === 410) await env.DB.prepare("DELETE FROM push_subs WHERE endpoint = ?1").bind(r.endpoint).run();
       else if (res.ok) sent++;
@@ -34,15 +36,20 @@ export async function broadcast(env, msg, exceptFam) {
   return sent;
 }
 
-export async function handlePush(req, env, json, ctx) {
+export async function handlePush(req, env, json, ctx, isAdmin) {
   const url = new URL(req.url);
   const p = url.pathname;
   if (p === "/api/push/key") return json({ key: await cfg(env, "vapid_pub") });
-  if (p === "/api/push/latest") { const m = await cfg(env, "last_notif"); return json(m ? JSON.parse(m) : { title: "Mougins 2027", body: "Du nouveau dans l'appli !" }); }
+  if (p === "/api/push/latest") {
+    const ep = url.searchParams.get("endpoint");
+    if (ep) { const r = await env.DB.prepare("SELECT last FROM push_subs WHERE endpoint = ?1").bind(ep).first(); if (r && r.last) return json(JSON.parse(r.last)); }
+    const m = await cfg(env, "last_notif"); return json(m ? JSON.parse(m) : { title: "Mougins 2027", body: "Du nouveau dans l'appli !" });
+  }
   if (p === "/api/push/subscribe" && req.method === "POST") {
-    const { sub, fam, person } = await req.json();
+    const { sub, fam, person, admin } = await req.json();
     if (!sub || !/^https:\/\//.test(sub.endpoint || "")) return json({ error: "Abonnement invalide" }, 400);
-    await env.DB.prepare("INSERT OR REPLACE INTO push_subs (endpoint, data, fam, person, created) VALUES (?1, ?2, ?3, ?4, ?5)").bind(sub.endpoint, JSON.stringify(sub), fam || null, person || null, Date.now()).run();
+    const adm = admin && (await isAdmin(req, env)) ? 1 : 0;
+    await env.DB.prepare("INSERT OR REPLACE INTO push_subs (endpoint, data, fam, person, created, admin) VALUES (?1, ?2, ?3, ?4, ?5, ?6)").bind(sub.endpoint, JSON.stringify(sub), fam || null, person || null, Date.now(), adm).run();
     return json({ ok: true });
   }
   if (p === "/api/push/unsubscribe" && req.method === "POST") {
