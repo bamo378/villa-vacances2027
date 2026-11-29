@@ -1214,7 +1214,9 @@ function editFam(id) {
   <div class="mt-6"><div class="mb-2 font-black">👨‍👩‍👧‍👦 Membres (${m.length})</div>
     <div class="space-y-2">${m.map((x) => { const a = ageAt(x.birth); return `<div class="flex items-center gap-3 rounded-2xl bg-slate-50 p-3"><span class="text-2xl">${x.type === "enfant" ? "🧒" : "🧑"}</span>
       <div class="min-w-0 flex-1"><div class="font-bold">${esc(x.name)}${x.id === S.mePerson ? ` <span class="text-xs text-orange-600">⭐ toi</span>` : ""}</div><div class="text-xs text-slate-500">${x.type === "enfant" ? "Enfant" : "Adulte"}${x.birth ? ` · ${new Date(x.birth + "T12:00").toLocaleDateString("fr-CH")} · ${a} ans en août 2027` : ""}</div></div>
+      ${x.id !== S.mePerson && x.type === "adulte" ? `<button onclick="APP.shareInvite('${id}','${x.id}')" class="rounded-full bg-orange-100 px-2.5 py-1 text-xs font-bold text-orange-700">📨 Inviter</button>` : ""}
       <button onclick="APP.editMember('${id}','${x.id}')" class="px-2 text-slate-400">✏️</button><button onclick="APP.delMember('${id}','${x.id}')" class="px-2 text-slate-400">✕</button></div>`; }).join("") || `<p class="text-sm text-slate-400">Aucun membre pour l'instant.</p>`}</div>
+    ${m.length ? `<button onclick="APP.shareInvite('${id}')" class="press mt-2 w-full rounded-2xl bg-orange-50 py-3 text-sm font-bold text-orange-700">📨 Inviter quelqu'un de ${esc(f.name)}</button>` : ""}
     <button onclick="APP.editMember('${id}')" class="press mt-3 w-full rounded-2xl bg-orange-500 py-3 font-bold text-white">＋ Ajouter un membre</button>
     ${isAdminMode() ? `<button onclick="APP.delFamily('${id}')" class="mt-4 w-full rounded-2xl bg-rose-50 py-3 text-sm font-bold text-rose-600">🔐 Supprimer cette famille</button>` : ""}
     ${id === S.me && m.length ? `<button onclick="APP.closeSheet();APP.pickPersonScreen()" class="mt-2 w-full py-2 text-sm font-bold text-slate-500">Ce n'est pas moi ⭐ → choisir qui je suis</button>` : ""}</div>`);
@@ -1285,7 +1287,8 @@ function renderOnboarding(app) {
     <div class="mt-10 text-center"><div class="text-7xl">${f.emoji}</div><h1 class="mt-4 text-3xl font-black">Bienvenue ${esc(f.name)} !</h1>
     <p class="mt-2 text-slate-500">${plural(c.adults, "adulte")} · ${plural(c.kids, "enfant")} enregistrés.</p>
     <div class="mt-6 space-y-2 text-left text-[15px]">${["🎯 Proposez et votez pour les activités", "📅 Construisez le planning de la semaine", "💶 Partagez les dépenses sans prise de tête", "🛒 Faites la liste de courses ensemble"].map((t) => `<div class="rounded-2xl bg-white p-3 shadow-sm">${t}</div>`).join("")}</div>
-    <button onclick="APP.onbDone()" class="press mt-8 w-full rounded-2xl bg-slate-900 py-4 text-lg font-bold text-white">C'est parti ☀️</button></div>`; }
+    ${f.members.filter((m) => m.type === "adulte" && m.id !== o.me).map((m) => `<button onclick="APP.shareInvite('${f.id}','${m.id}')" class="press mt-3 w-full rounded-2xl bg-orange-100 py-3 font-bold text-orange-700">📨 Inviter ${esc(m.name)} sur l'appli</button>`).join("")}
+    <button onclick="APP.onbDone()" class="press mt-6 w-full rounded-2xl bg-slate-900 py-4 text-lg font-bold text-white">C'est parti ☀️</button></div>`; }
   app.innerHTML = `<div class="min-h-screen bg-gradient-to-b from-orange-100 to-slate-100"><div class="mx-auto max-w-md px-5 pb-16 pt-6 safe-t">
     <div class="flex items-center justify-between"><button onclick="APP.onbCancel()" class="text-sm font-bold text-slate-400">${o.step === 3 ? "" : "Annuler"}</button>${dots}<span class="w-12"></span></div>${body}</div></div>`;
   if (o.step === 1) setTimeout(() => { const i = document.querySelector("[name=name]"); if (i && !i.value) i.focus(); }, 100);
@@ -1598,10 +1601,13 @@ function savePoints(e, cid) { e.preventDefault(); const f = e.target; const fid 
 
 // =====================================================================
 // ---------- 1. Invitation ----------
-const inviteLink = () => `${location.origin}/?c=${encodeURIComponent(S.code)}`;
-async function shareInvite() {
-  const url = inviteLink();
-  const text = `☀️ Vacances à Mougins (7–14 août 2027) : voici notre appli pour tout organiser ! Ouvre le lien et crée ta famille 👇`;
+const inviteLink = (fid, pid) => `${location.origin}/?c=${encodeURIComponent(S.code)}${fid ? `&f=${encodeURIComponent(fid)}` : ""}${pid ? `&p=${encodeURIComponent(pid)}` : ""}`;
+async function shareInvite(fid, pid) {
+  const p = pid ? person(pid) : null, f = fid ? fam(fid) : null;
+  const url = inviteLink(fid, pid);
+  const text = p
+    ? `Salut ${p.name} ! ☀️ Voici l'appli de nos vacances à Mougins (7–14 août 2027) : activités, restos, planning, courses… Ouvre le lien, tu es déjà inscrit(e) dans ${f.name} 👇\nCode d'accès si besoin : ${S.code}`
+    : `☀️ Vacances à Mougins (7–14 août 2027) : voici notre appli pour tout organiser ! Ouvre le lien et crée ta famille 👇\nCode d'accès : ${S.code}`;
   try { if (navigator.share) { await navigator.share({ title: "Mougins 2027", text, url }); return; } } catch { return; }
   try { await navigator.clipboard.writeText(`${text}\n${url}`); toast("Lien copié 📋 colle-le dans WhatsApp"); }
   catch { sheet(`<h2 class="text-xl font-black">Lien d'invitation</h2><p class="mt-2 break-all rounded-2xl bg-slate-100 p-3 text-sm">${esc(url)}</p>`); }
@@ -1787,7 +1793,7 @@ window.APP = { setKind: (k) => { S.kind = k; S.actTab = null; S.actFilter = "all
   toggleShop, clearShop, editVilla, saveVilla, editFam, saveFam, editMember, saveMember, delMember, uploadPhotos, viewPhoto, closeViewer, setCover, delPhoto, viewUrl, fetchListingPhotos, closeSheet, remove, installTip };
 
 // Lien d'invitation : ?c=code
-(() => { try { const q = new URLSearchParams(location.search); const c = q.get("c"); if (c) { const code = c.replace(/\s+/g, "").toLowerCase(); if (code !== S.code) { S.code = code; ls.set("vac_code", code); } history.replaceState(null, "", location.pathname); } } catch {} })();
+(() => { try { const q = new URLSearchParams(location.search); const c = q.get("c"); if (c) { const code = c.replace(/\s+/g, "").toLowerCase(); if (code !== S.code) { S.code = code; ls.set("vac_code", code); } const f = q.get("f"), pp = q.get("p"); if (f) { S.me = f; ls.set("vac_family", f); S.mePerson = pp || ""; if (pp) ls.set("vac_person", pp); else ls.del("vac_person"); } history.replaceState(null, "", location.pathname); } } catch {} })();
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").then(() => { if (S.code) storeCodeForSW(); }).catch(() => {});
 render();
 setInterval(() => { if (document.visibilityState === "visible") load(); }, 15000);
