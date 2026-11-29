@@ -1335,14 +1335,18 @@ const choreDays = () => DAYS.slice(1, -1);
 const people = () => fams().flatMap((f) => (f.members || []).map((m) => ({ ...m, fam: f.id })));
 const person = (pid) => people().find((p) => p.id === pid);
 const choreEligible = () => people().filter((p) => { const a = ageAt(p.birth); return a == null ? true : a >= 8; });
-const personChip = (pid) => { const p = person(pid); if (!p) return `<span class="text-xs text-slate-400">—</span>`; const f = fam(p.fam); return `<span class="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[12px] font-bold" style="background:${f.color}22;color:${f.color}">${f.emoji} ${esc(p.name)}</span>`; };
+const personChip = (pid) => { const p = person(pid); if (!p) return `<span class="text-xs font-semibold text-slate-400">Personne pour l'instant</span>`; const f = fam(p.fam); return `<span class="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[12px] font-bold" style="background:${f.color}22;color:${f.color}">${f.emoji} ${esc(p.name)}</span>`; };
 function choreWho(d, c) {
   const o = S.data.chores.find((x) => x.id === `${d}__${c}`);
-  if (o && o.person && person(o.person)) return o.person;
-  const el = choreEligible(); if (!el.length) return null;
-  const di = Math.max(0, choreDays().indexOf(d)), ci = CHORES.findIndex((x) => x.id === c);
-  return el[(di * CHORES.length + ci) % el.length].id;
+  return o && o.person && person(o.person) ? o.person : null;
 }
+function autoChores() {
+  const el = choreEligible(); if (!el.length) return;
+  if (!confirm("Répartir automatiquement les tâches encore libres entre toutes les personnes ?")) return;
+  choreDays().forEach((d, di) => CHORES.forEach((c, ci) => { if (choreWho(d, c.id)) return; const id = `${d}__${c.id}`; const o = S.data.chores.find((x) => x.id === id) || { id }; save("chores", { ...o, person: el[(di * CHORES.length + ci) % el.length].id }, true); }));
+  toast("Tâches réparties 🎲 (modifiables)");
+}
+function takeChore(d, c) { if (!S.mePerson || S.mePerson === "skip") return swapChore(d, c); const id = `${d}__${c}`; const o = S.data.chores.find((x) => x.id === id) || { id }; vibrate(); save("chores", { ...o, person: S.mePerson }, true); toast("C'est noté, merci 🙌"); }
 const choreDone = (d, c) => !!S.data.chores.find((x) => x.id === `${d}__${c}`)?.done;
 const isMine = (pid) => (S.mePerson && S.mePerson !== "skip" ? pid === S.mePerson : person(pid)?.fam === S.me);
 function viewChores() {
@@ -1351,14 +1355,16 @@ function viewChores() {
   if (!people().length) return `${back("Tâches", "Tournus nominatif")}${card(`<div class="py-6 text-center"><div class="text-4xl">👨‍👩‍👧‍👦</div><p class="mt-2 font-bold">Ajoutez d'abord les membres des familles</p><div class="mt-4">${btn("Les familles", "APP.go('more','fams')")}</div></div>`)}`;
   const mine = choreDays().reduce((n, d) => n + CHORES.filter((c) => isMine(choreWho(d, c.id))).length, 0);
   const meName = S.mePerson && person(S.mePerson) ? person(S.mePerson).name : myFam().name;
-  return `${back("Tâches", `Tournus par personne · ${mine} tâche${mine > 1 ? "s" : ""} pour ${esc(meName)}`)}
+  const free = choreDays().reduce((n, d) => n + CHORES.filter((c) => !choreWho(d, c.id)).length, 0);
+  return `${back("Tâches", `${mine} tâche${mine > 1 ? "s" : ""} pour ${esc(meName)} · ${free} libre${free > 1 ? "s" : ""}`)}
   <div class="-mx-4 mb-4 flex gap-2 overflow-x-auto px-4 no-scrollbar">${choreDays().map((d) => `<button onclick="APP.choreDay('${d}')" class="press shrink-0 rounded-2xl px-3 py-2 text-xs font-bold ${d === day ? "bg-slate-900 text-white" : "bg-white shadow-sm"}">${dayLabel(d)}${d === today ? " •" : ""}</button>`).join("")}</div>
   ${card(CHORES.map((c) => { const pid = choreWho(day, c.id), done = choreDone(day, c.id); return `<div class="flex items-center gap-3 border-t border-slate-100 py-3 first:border-0">
     <button onclick="APP.toggleChore('${day}','${c.id}')" class="press grid h-10 w-10 shrink-0 place-items-center rounded-xl border-2 ${done ? "border-emerald-500 bg-emerald-500 text-white" : "border-slate-300 text-xl"}">${done ? "✓" : c.icon}</button>
     <div class="min-w-0 flex-1"><div class="font-bold ${done ? "text-slate-400 line-through" : ""}">${c.label}</div><div class="mt-0.5">${personChip(pid)}${isMine(pid) ? ` <span class="text-xs font-bold text-orange-600">${S.mePerson && S.mePerson !== "skip" ? "toi" : "ta famille"}</span>` : ""}</div></div>
-    <button onclick="APP.swapChore('${day}','${c.id}')" class="press rounded-xl bg-slate-100 px-3 py-2 text-xs font-bold">⇄</button></div>`; }).join(""))}
-  ${(() => { const counts = {}; choreDays().forEach((d) => CHORES.forEach((c) => { const p = choreWho(d, c.id); if (p) counts[p] = (counts[p] || 0) + 1; })); return card(`<div class="mb-2 font-black">📊 Sur la semaine</div><div class="flex flex-wrap gap-1.5">${choreEligible().map((p) => `<span class="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-bold">${fam(p.fam).emoji} ${esc(p.name)} · ${counts[p.id] || 0}</span>`).join("")}</div>`, "mt-3"); })()}
-  <p class="mt-3 px-2 text-xs text-slate-400">Réparti équitablement entre toutes les personnes (enfants dès 8 ans). ⇄ pour échanger.</p>`;
+    ${pid ? `<button onclick="APP.swapChore('${day}','${c.id}')" class="press rounded-xl bg-slate-100 px-3 py-2 text-xs font-bold">⇄</button>` : `<button onclick="APP.takeChore('${day}','${c.id}')" class="press rounded-xl bg-orange-500 px-3 py-2 text-xs font-bold text-white">${S.mePerson && S.mePerson !== "skip" ? "Je prends" : "Attribuer"}</button>`}</div>`; }).join(""))}
+  ${(() => { const counts = {}; choreDays().forEach((d) => CHORES.forEach((c) => { const p = choreWho(d, c.id); if (p) counts[p] = (counts[p] || 0) + 1; })); return card(`<div class="mb-2 font-black">📊 Sur la semaine</div><div class="flex flex-wrap gap-1.5">${people().map((p) => `<span class="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-bold">${fam(p.fam).emoji} ${esc(p.name)} · ${counts[p.id] || 0}</span>`).join("")}</div>`, "mt-3"); })()}
+  ${free ? `<button onclick="APP.autoChores()" class="mt-3 w-full py-2 text-sm font-bold text-slate-500">🎲 Répartir automatiquement les tâches libres</button>` : ""}
+  <p class="mt-1 px-2 text-xs text-slate-400">Chacun prend ses tâches · ⇄ pour échanger. Le décompte de la semaine aide à rester équitable.</p>`;
 }
 function toggleChore(d, c) { vibrate(); const id = `${d}__${c}`; const o = S.data.chores.find((x) => x.id === id) || { id }; save("chores", { ...o, person: o.person || choreWho(d, c), done: !o.done }, true); }
 function swapChore(d, c) {
@@ -1518,7 +1524,7 @@ function installTip() {
 }
 
 // ---------- Démarrage ----------
-window.APP = { startOnboarding, onbNext, onbAdd, onbDel, onbMe, onbBack, onbCancel, onbFinish, onbDone, pickPersonScreen, pickPerson, shopType, shopSubmit, addShopItem, lpStart, lpEnd, tileTap, editShop, saveShopSpec, pickDur, editMeal, saveMeal, autoMeals, choreDay: (d) => { S.choreDay = d; renderView(); }, toggleChore, swapChore, setChore, editTrip, saveTrip, addPayment, savePayment, editVillaPrice, saveVillaPrice, newPoll, savePoll, votePoll, delPoll, newDefi, addDefi, givePoints, savePoints, planMode: (m) => { S.planMode = m; renderView(); }, actTab: (t) => { S.tab = "acts"; S.actTab = t; renderView(); window.scrollTo({ top: 0 }); }, deckVote, deckSkip, unskip, openIdea, showDetails, pickCat, pasteLink, go, login, pick, switchFam, filter: (f) => { S.actFilter = f; renderView(); }, vote, openPropose, fetchPreview, calcRoute, submitAct, proposeIdea,
+window.APP = { autoChores, takeChore, startOnboarding, onbNext, onbAdd, onbDel, onbMe, onbBack, onbCancel, onbFinish, onbDone, pickPersonScreen, pickPerson, shopType, shopSubmit, addShopItem, lpStart, lpEnd, tileTap, editShop, saveShopSpec, pickDur, editMeal, saveMeal, autoMeals, choreDay: (d) => { S.choreDay = d; renderView(); }, toggleChore, swapChore, setChore, editTrip, saveTrip, addPayment, savePayment, editVillaPrice, saveVillaPrice, newPoll, savePoll, votePoll, delPoll, newDefi, addDefi, givePoints, savePoints, planMode: (m) => { S.planMode = m; renderView(); }, actTab: (t) => { S.tab = "acts"; S.actTab = t; renderView(); window.scrollTo({ top: 0 }); }, deckVote, deckSkip, unskip, openIdea, showDetails, pickCat, pasteLink, go, login, pick, switchFam, filter: (f) => { S.actFilter = f; renderView(); }, vote, openPropose, fetchPreview, calcRoute, submitAct, proposeIdea,
   openAct, editAct, delAct, rsvp, addCom, delCom, openSchedule, submitSchedule, unschedule, pickForSlot, exportIcs, openExpense, submitExpense,
   toggleShop, clearShop, editVilla, saveVilla, editFam, saveFam, editMember, saveMember, delMember, uploadPhotos, viewPhoto, closeViewer, setCover, delPhoto, viewUrl, fetchListingPhotos, closeSheet, remove, installTip };
 
