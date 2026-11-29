@@ -86,3 +86,27 @@ window.IDEAS = [
     price: "Gratuit", url: "https://cotedazurfrance.fr/decouvrir/votre-sejour/mougins/",
     description: "Apéro et pétanque sur la place, l'office de tourisme prête les boules en été." },
 ];
+
+// Restaurants repérés (fiches des offices de tourisme, 2026) — à vérifier et réserver pour un grand groupe
+window.RESTO_IDEAS = [
+  { kind: "resto", title: "Le Patio du Moulin de Mougins", category: "Provençal", priceLevel: "€€€", kids: true, groups: true, booking: true, lat: 43.594, lon: 7.004, place: "1028 av. Notre-Dame-de-Vie, Mougins", url: "https://cotedazurfrance.com/offers/le-patio-du-moulin-de-mougins-mougins-en-5039115",
+    description: "Cuisine méditerranéenne maison, accueil des enfants, grande capacité (180 couverts) : idéal pour tout le groupe." },
+  { kind: "resto", title: "La Méditerranée (vieux village)", category: "Poisson", priceLevel: "€€€", kids: false, groups: true, booking: true, lat: 43.6000, lon: 6.9952, place: "Place du Cdt Lamy, Mougins", url: "https://cotedazurfrance.fr/offres/la-mediterranee-mougins-fr-2830353/",
+    description: "Ardoise du jour selon le marché, grande terrasse (120 couverts), formules sur mesure pour les groupes." },
+  { kind: "resto", title: "L'Amandier de Mougins", category: "Provençal", priceLevel: "€€€", kids: true, groups: true, booking: true, lat: 43.5998, lon: 6.9953, place: "48 av. Jean-Charles Mallet, Mougins", url: "https://amandier.fr/en/repas-de-groupe/",
+    description: "Adresse historique de cuisine provençale, terrasse panoramique, spécialiste des repas de groupe." },
+  { kind: "resto", title: "Le Bistrot de Mougins", category: "Provençal", priceLevel: "€€€", kids: false, groups: false, booking: true, lat: 43.6001, lon: 6.9950, place: "Place du Cdt Lamy, Mougins", url: "https://cotedazurfrance.fr/offres/le-bistrot-de-mougins-mougins-fr-2830858/",
+    description: "Ancienne écurie voûtée, cuisine provençale. Menus 39 € et 49 €. Plutôt pour une soirée entre adultes." },
+  { kind: "resto", title: "Le Grillon Brasserie", category: "Pizza", priceLevel: "€€", kids: true, groups: true, booking: true, lat: 43.6015, lon: 6.9890, place: "16 chemin du Refuge, Mougins", url: "https://cotedazurfrance.fr/offres/le-grillon-brasserie-mougins-fr-2829756/",
+    description: "Brasserie-pizzeria familiale, 100 couverts + terrasse couverte, parking gratuit. Simple et pratique avec les enfants." },
+  { kind: "resto", title: "Restaurant de l'Aubarède", category: "Brasserie", priceLevel: "€€", kids: true, groups: true, booking: true, lat: 43.5900, lon: 7.0060, place: "2 av. de l'Aubarède, Mougins", url: "https://cotedazurfrance.fr/offres/restaurant-de-laubarede-mougins-fr-2828367/",
+    description: "Cuisine simple et traditionnelle, carte dès 18 €, grande terrasse. Fermé dimanche et lundi." },
+  { kind: "resto", title: "Belle Plage (Cannes)", category: "Resto plage", priceLevel: "€€€", kids: true, groups: false, booking: true, lat: 43.5452, lon: 6.9935, place: "31 bd Jean Hibert, Cannes", url: "https://www.belleplagecannes.fr",
+    description: "Pieds dans l'eau sur les plages du Midi, ambiance familiale, vue sur les îles de Lérins. L'été : 12h-16h et 19h-23h." },
+  { kind: "resto", title: "Waikiki Plage (Cannes)", category: "Resto plage", priceLevel: "€€€", kids: true, groups: false, booking: true, lat: 43.5462, lon: 6.9900, place: "Bd du Midi Jean Hibert, Cannes", url: "https://cotedazurfrance.fr/offres/waikiki-plage-cannes-fr-3466811/",
+    description: "Restaurant de plage les pieds dans le sable, chaises bébé, ouvert tous les jours 12h-22h30." },
+  { kind: "resto", title: "La Petite Plage (Golfe-Juan)", category: "Resto plage", priceLevel: "€€", kids: true, groups: false, booking: true, lat: 43.5672, lon: 7.0748, place: "Plages du Soleil, Golfe-Juan", url: "https://cotedazurfrance.fr/offres/la-petite-plage-vallauris-golfe-juan-fr-2828314/",
+    description: "Déjeuner et dîner les pieds dans l'eau, animations le soir, parking." },
+  { kind: "resto", title: "Tonton Marcel Café", category: "Brasserie", priceLevel: "€€", kids: true, groups: true, booking: true, lat: 43.6085, lon: 7.0120, place: "65 chemin de Faissole, Mougins", url: "https://cotedazurfrance.fr/offres/tonton-marcel-cafe-mougins-fr-3036073/",
+    description: "Fait maison, grande terrasse (70 couverts), menu enfant 12 €, carte dès 19 €. Midis en semaine + jeudi et vendredi soir." },
+];
