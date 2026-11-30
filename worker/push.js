@@ -59,7 +59,7 @@ export async function handlePush(req, env, json, ctx, isAdmin) {
     return json({ ok: true });
   }
   if (p === "/api/push/notify" && req.method === "POST") {
-    const { title, body, fam, tournee, endpoint, test } = await req.json();
+    const { title, body, fam, tournee, endpoint, test, famOnly } = await req.json();
     if (test) {
       if (!endpoint) return json({ error: "Pas d'abonnement" }, 400);
       await broadcast(env, { title: "🔔 Test de notification", body: "Ça marche ! Tu recevras les alertes de l'appli Mougins 2027 🎉" }, null, false, null, null, endpoint);
@@ -69,7 +69,7 @@ export async function handlePush(req, env, json, ctx, isAdmin) {
       // Mode démo : jusqu'à 2 jours avant les vacances, seule la famille de l'expéditeur est notifiée
       const paris = new Date(new Date().toLocaleString("en-US", { timeZone: "Europe/Paris" }));
       const demo = paris < new Date(2027, 7, 5);
-      ctx.waitUntil(broadcast(env, { title, body }, null, false, demo ? fam : null, endpoint));
+      ctx.waitUntil(broadcast(env, { title, body }, null, false, demo || famOnly ? fam : null, endpoint));
       return json({ ok: true, demo });
     }
     ctx.waitUntil(broadcast(env, { title, body }, fam));

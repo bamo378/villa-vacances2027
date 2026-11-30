@@ -901,17 +901,17 @@ function restoOuting(a) {
   if (!a.date) return `<button onclick="APP.planOuting('${a.id}')" class="press mt-3 w-full rounded-2xl bg-gradient-to-r from-orange-500 to-rose-500 py-4 text-lg font-black text-white shadow-lg shadow-orange-500/30">🍽️ On y va ? Proposer au groupe</button>
     ${tel ? `<a href="tel:${tel}" class="press mt-2 block rounded-2xl bg-white py-3 text-center text-sm font-bold text-slate-800 ring-1 ring-slate-200">📞 Appeler ${esc(a.phone)}</a>` : ""}`;
   const r = rsvpOf(a.id), no = S.data.rsvp.filter((x) => x.activityId === a.id && x.no);
-  const kids = r.list.reduce((n, x) => { const f = fam(x.familyId), c = famCounts(f); return n + (Number(x.count) === c.adults + c.kids ? c.kids : 0); }, 0);
+  const kids = kidsIn(r.list);
   const waiting = fams().filter((f) => !r.list.some((x) => x.familyId === f.id) && !no.some((x) => x.familyId === f.id));
   return `<div class="mt-3 rounded-3xl bg-orange-50 p-4">
     <div class="flex items-center justify-between"><div><div class="text-xs font-bold uppercase tracking-wide text-orange-700">🍽️ On y va</div><div class="text-lg font-black first-letter:uppercase">${outingWhen(a)}${a.time ? ` · ${esc(a.time)}` : ""}</div></div>
       <button onclick="APP.planOuting('${a.id}')" class="press rounded-xl bg-white px-3 py-2 text-xs font-bold shadow-sm">Modifier</button></div>
     <div class="mt-3 grid grid-cols-2 gap-2">
-      <button onclick="APP.rsvp('${a.id}',${r.mine ? 0 : famSize(myFam()) || 1})" class="press rounded-2xl py-3 font-black ${r.mine ? "bg-emerald-500 text-white" : "bg-white text-slate-800 shadow-sm"}">${r.mine ? "✅ On vient" : "🙋 On vient"}</button>
+      <button onclick="APP.rsvpAll('${a.id}')" class="press rounded-2xl py-3 font-black ${r.mine ? "bg-emerald-500 text-white" : "bg-white text-slate-800 shadow-sm"}">${r.mine ? "✅ On vient" : "🙋 On vient"}</button>
       <button onclick="APP.rsvpNo('${a.id}')" class="press rounded-2xl py-3 font-black ${no.some((x) => x.familyId === S.me) ? "bg-slate-700 text-white" : "bg-white text-slate-500 shadow-sm"}">🙅 Pas nous</button></div>
-    ${r.mine ? `<div class="mt-2 flex items-center justify-center gap-3 text-sm"><span class="text-slate-500">Nous serons</span><button onclick="APP.rsvp('${a.id}',${Math.max(1, r.mine.count - 1)})" class="press h-9 w-9 rounded-xl bg-white font-black shadow-sm">−</button><b>${r.mine.count}</b><button onclick="APP.rsvp('${a.id}',${r.mine.count + 1})" class="press h-9 w-9 rounded-xl bg-white font-black shadow-sm">+</button></div>` : ""}
+    ${r.mine ? whoPicker(a.id, "Qui vient chez vous ?") : ""}
     <div class="mt-3 rounded-2xl bg-white p-3"><div class="flex items-baseline justify-between"><span class="font-black">👥 ${r.people} personne${r.people > 1 ? "s" : ""}</span><span class="text-xs text-slate-500">${r.fams} famille${r.fams > 1 ? "s" : ""}${kids ? ` · dont ${kids} enfant${kids > 1 ? "s" : ""}` : ""}</span></div>
-      <div class="mt-1 text-xs text-slate-500">${r.list.map((x) => `${fam(x.familyId).emoji} ${esc(fam(x.familyId).name)} (${x.count})`).join(" · ") || "Personne pour l'instant"}</div>
+      <div class="mt-1 space-y-0.5 text-xs text-slate-500">${r.list.map((x) => `<div>${fam(x.familyId).emoji || "🙂"} <b>${esc(fam(x.familyId).name)}</b> : ${esc(rsvpNames(x))}</div>`).join("") || "Personne pour l'instant"}</div>
       ${no.length ? `<div class="mt-1 text-xs text-slate-400">🙅 ${no.map((x) => esc(fam(x.familyId).name)).join(", ")}</div>` : ""}
       ${waiting.length ? `<div class="mt-1 text-xs text-amber-700">⏳ En attente : ${waiting.map((f) => esc(f.name)).join(", ")}</div>` : ""}</div>
     ${r.people ? `<div class="mt-3 grid ${tel ? "grid-cols-2" : "grid-cols-1"} gap-2">${tel ? `<a href="tel:${tel}" class="press rounded-2xl bg-slate-900 py-3 text-center text-sm font-bold text-white">📞 Réserver</a>` : ""}<button onclick="APP.copyBooking('${a.id}')" class="press rounded-2xl bg-white py-3 text-sm font-bold text-slate-800 shadow-sm">💬 Message de résa</button></div>
@@ -919,6 +919,7 @@ function restoOuting(a) {
     ${closedDays(a) && a.date && closedDays(a).includes(DAY_FR[(new Date(a.date + "T12:00").getDay() + 6) % 7]) ? `<div class="mt-2 rounded-xl bg-rose-100 p-2 text-center text-xs font-bold text-rose-700">⚠️ Attention : fermé le ${DAY_FR[(new Date(a.date + "T12:00").getDay() + 6) % 7]} !</div>` : ""}
   </div>`;
 }
+const kidsIn = (list) => list.reduce((n, x) => { if (x.people) return n + x.people.filter((id) => person(id)?.type === "enfant").length; const c = famCounts(fam(x.familyId)); return n + (Number(x.count) === c.adults + c.kids ? c.kids : 0); }, 0);
 function planOuting(id) {
   const a = S.data.activities.find((x) => x.id === id); const t = localDate();
   const d = a.date || (DAYS.includes(t) ? t : DAYS[1]), p = a.part === "aprem" ? "midi" : "soir";
@@ -936,7 +937,7 @@ async function saveOuting(e, id) {
   const isNew = !a.date;
   closeSheet();
   await save("activities", { ...a, date: f.day.value, part, time, visibility: "public" }, true);
-  if (!rsvpOf(id).mine) await save("rsvp", { id: `${id}__${S.me}`, activityId: id, familyId: S.me, count: famSize(myFam()) || 1 }, true);
+  if (!rsvpOf(id).mine) { const pp = defaultPeople(); await save("rsvp", { id: `${id}__${S.me}`, activityId: id, familyId: S.me, count: pp ? pp.length : famSize(myFam()) || 1, ...(pp ? { people: pp } : {}) }, true); }
   const n = S.data.activities.find((x) => x.id === id);
   notify(`🍽️ ${isNew ? "On va au resto ?" : "Resto modifié"} · ${a.title}`, `${myFam().name} propose ${outingWhen(n)} à ${time}. Tu viens ? Réponds dans l'appli`);
   toast("🔔 Proposé au groupe"); openAct(id);
@@ -948,7 +949,7 @@ function rsvpNo(aid) {
 }
 async function copyBooking(id) {
   const a = S.data.activities.find((x) => x.id === id), r = rsvpOf(id);
-  const kids = r.list.reduce((n, x) => { const c = famCounts(fam(x.familyId)); return n + (Number(x.count) === c.adults + c.kids ? c.kids : 0); }, 0);
+  const kids = kidsIn(r.list);
   const d = new Date(a.date + "T12:00").toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long" });
   const me = person(meWho())?.name || myFam().name;
   const txt = `Bonjour, je souhaiterais réserver une table pour ${r.people} personnes${kids ? ` (dont ${kids} enfant${kids > 1 ? "s" : ""})` : ""} le ${d} ${a.part === "soir" ? "soir" : "midi"}, vers ${a.time || (a.part === "soir" ? "19h30" : "12h30")}. Au nom de ${me}. Merci beaucoup !`;
@@ -958,14 +959,35 @@ async function copyBooking(id) {
 const outingsToday = () => S.data.activities.filter((a) => isResto(a) && a.date === localDate());
 const outingCard = () => outingsToday().map((a) => { const r = rsvpOf(a.id); return `<button onclick="APP.openAct('${a.id}')" class="press flex w-full items-center gap-3 rounded-3xl bg-gradient-to-r from-orange-500 to-rose-500 p-4 text-left text-white shadow-md"><span class="text-3xl">🍽️</span><span class="min-w-0 flex-1"><span class="block text-xs font-bold uppercase text-white/80">Resto ${a.part === "soir" ? "ce soir" : "ce midi"}${a.time ? " · " + esc(a.time) : ""}</span><span class="block truncate text-lg font-black">${esc(a.title)}</span><span class="text-sm text-white/90">👥 ${r.people} pers. · ${r.mine ? "✅ vous venez" : "👉 Tu viens ?"}</span></span><span class="text-2xl">›</span></button>`; }).join("");
 
+// Qui de ma famille participe ? (sélection personne par personne)
+const myMembers = () => myFam().members || [];
+const rsvpNames = (x) => (x.people && x.people.length ? x.people.map((id) => (person(id) || {}).name).filter(Boolean).join(", ") : `${x.count} pers.`);
+function whoPicker(aid, label) {
+  const r = rsvpOf(aid), mine = r.mine, sel = new Set(mine?.people || (mine ? myMembers().map((m) => m.id) : []));
+  const ms = myMembers();
+  if (!ms.length) return `<div class="mt-2 flex items-center justify-center gap-2"><button onclick="APP.rsvp('${aid}',${mine ? 0 : 1})" class="press flex-1 rounded-2xl py-3 text-sm font-black ${mine ? "bg-emerald-500 text-white" : "bg-white shadow-sm"}">${mine ? "✅ " : "🙋 "}${label}</button>${mine ? `<button onclick="APP.rsvp('${aid}',${Math.max(1, mine.count - 1)})" class="press h-11 w-11 rounded-xl bg-white font-black shadow-sm">−</button><b>${mine.count}</b><button onclick="APP.rsvp('${aid}',${mine.count + 1})" class="press h-11 w-11 rounded-xl bg-white font-black shadow-sm">+</button>` : ""}</div>`;
+  const all = ms.every((m) => sel.has(m.id));
+  return `<div class="mt-2"><div class="mb-1.5 flex items-center justify-between text-xs font-bold text-slate-500"><span>${label} : touche les prénoms</span><button onclick="APP.rsvpAll('${aid}')" class="press rounded-full ${all ? "bg-slate-200" : "bg-emerald-500 text-white"} px-2.5 py-1 font-black">${all ? "Personne" : "👨‍👩‍👧‍👦 Toute la famille"}</button></div>
+    <div class="flex flex-wrap gap-1.5">${ms.map((m) => `<button onclick="APP.rsvpToggle('${aid}','${m.id}')" class="press rounded-full px-3 py-2 text-sm font-bold ${sel.has(m.id) ? "bg-emerald-500 text-white shadow" : "bg-white text-slate-600 shadow-sm"}">${sel.has(m.id) ? "✓ " : ""}${m.type === "enfant" ? "🧒" : "🧑"} ${esc(m.name)}</button>`).join("")}</div></div>`;
+}
+async function setRsvpPeople(aid, ids) {
+  vibrate(); const id = `${aid}__${S.me}`;
+  if (!ids.length) await remove("rsvp", id); else await save("rsvp", { id, activityId: aid, familyId: S.me, count: ids.length, people: ids }, true);
+  if ($("#modal").innerHTML) openAct(aid);
+}
+function rsvpToggle(aid, pid) {
+  const mine = rsvpOf(aid).mine; const sel = new Set(mine?.people || (mine ? myMembers().map((m) => m.id) : []));
+  sel.has(pid) ? sel.delete(pid) : sel.add(pid);
+  setRsvpPeople(aid, myMembers().map((m) => m.id).filter((x) => sel.has(x)));
+}
+function rsvpAll(aid) { const mine = rsvpOf(aid).mine; const all = mine && myMembers().every((m) => (mine.people || myMembers().map((x) => x.id)).includes(m.id)); setRsvpPeople(aid, all ? [] : myMembers().map((m) => m.id)); }
+const defaultPeople = () => { const ms = myMembers(); return ms.length ? ms.map((m) => m.id) : null; };
 function rsvpBlock(a) {
-  const r = rsvpOf(a.id), me = r.mine;
+  const r = rsvpOf(a.id);
   return `<div class="mt-3 border-t border-slate-200 pt-3">
-    <div class="text-sm text-slate-600">✋ ${r.fams ? `${r.fams} famille${r.fams > 1 ? "s" : ""} · ${r.people} pers. ${r.list.map((x) => fam(x.familyId).emoji).join(" ")}` : "Personne inscrit pour l'instant"}</div>
-    <div class="mt-2 flex items-center gap-2">
-      <button onclick="APP.rsvp('${a.id}',${me ? 0 : famSize(myFam()) || 1})" class="press flex-1 rounded-2xl py-3 text-sm font-black ${me ? "bg-emerald-500 text-white" : "bg-white text-slate-800 shadow-sm"}">${me ? "✅ On participe" : "✋ On participe"}</button>
-      ${me ? `<button onclick="APP.rsvp('${a.id}',${Math.max(1, me.count - 1)})" class="press h-12 w-12 rounded-2xl bg-white text-xl font-black shadow-sm">−</button><span class="w-8 text-center font-black">${me.count}</span><button onclick="APP.rsvp('${a.id}',${me.count + 1})" class="press h-12 w-12 rounded-2xl bg-white text-xl font-black shadow-sm">+</button>` : ""}
-    </div></div>`;
+    <div class="text-sm font-bold text-slate-700">✋ ${r.people ? `${r.people} participant${r.people > 1 ? "s" : ""}` : "Personne inscrit pour l'instant"}</div>
+    ${r.list.map((x) => `<div class="text-xs text-slate-500">${fam(x.familyId).emoji || "🙂"} ${esc(fam(x.familyId).name)} : ${esc(rsvpNames(x))}</div>`).join("")}
+    ${whoPicker(a.id, "Qui participe chez vous ?")}</div>`;
 }
 async function rsvp(aid, count) {
   vibrate();
@@ -2377,7 +2399,7 @@ const meWho = () => (S.mePerson && S.mePerson !== "skip" ? S.mePerson : S.me);
 const whoName2 = (w) => person(w)?.name || fam(w)?.name || "?";
 const drinkEmoji = (d) => (DRINKS.find((x) => x[1] === d) || ["🥂"])[0];
 async function myEndpoint() { try { const reg = await navigator.serviceWorker.ready; const sub = await reg.pushManager.getSubscription(); return sub ? sub.endpoint : null; } catch { return null; } }
-async function notifyTournee(title, body) { api("POST", { title, body, fam: S.me, tournee: true, endpoint: await myEndpoint() }, "", "/api/push/notify").catch(() => {}); }
+async function notifyTournee(title, body, famOnly) { api("POST", { title, body, fam: S.me, tournee: true, famOnly: !!famOnly, endpoint: await myEndpoint() }, "", "/api/push/notify").catch(() => {}); }
 
 function tourneeCard() {
   const r = activeRound();
@@ -2394,6 +2416,7 @@ function newRound() {
     <p class="text-center text-sm text-slate-500">Les autres reçoivent une notification et choisissent leur boisson.</p>
     ${tourneeDemo() ? `<div class="mt-3 rounded-2xl bg-sky-50 p-3 text-xs text-sky-900">🧪 <b>Mode démo</b> jusqu'au 5 août 2027 : seule <b>ta famille</b> reçoit la notification. Tout le groupe la recevra 2 jours avant les vacances.</div>` : ""}
     <form onsubmit="APP.startRound(event)" class="mt-4 space-y-4">
+      <div><div class="mb-2 text-sm font-bold text-slate-600">🔔 Qui prévenir ?</div><div class="grid grid-cols-2 gap-2">${[["all", "🌍 Tout le groupe"], ["fam", `🏠 ${esc(myFam().name)}`]].map(([v, l], i) => `<label class="cursor-pointer"><input type="radio" name="scope" value="${v}" ${i === 0 ? "checked" : ""} class="peer hidden"><span class="block truncate rounded-2xl bg-slate-100 px-2 py-3 text-center text-sm font-bold peer-checked:bg-slate-900 peer-checked:text-white">${l}</span></label>`).join("")}</div></div>
       ${field("note", "Où et quand ?", "", "Ex : Apéro sur la terrasse, 19h")}
       <div><div class="mb-2 text-sm font-bold text-slate-600">🙋 Inviter quelqu'un à m'aider (facultatif)</div>
         <div class="flex flex-wrap gap-2"><label class="cursor-pointer"><input type="radio" name="helper" value="" checked class="peer hidden"><span class="block rounded-full bg-slate-100 px-3 py-2 text-sm font-bold peer-checked:bg-slate-900 peer-checked:text-white">Personne</span></label>
@@ -2404,17 +2427,19 @@ async function startRound(e) {
   e.preventDefault(); const f = e.target;
   const helper = (f.querySelector("[name=helper]:checked") || {}).value || "";
   const note = f.note.value.trim();
-  const r = { id: uid(), by: meWho(), fam: S.me, helper, note, status: "open", createdAt: Date.now() };
+  const scope = (f.querySelector("[name=scope]:checked") || {}).value || "all";
+  const r = { id: uid(), by: meWho(), fam: S.me, helper, note, scope, status: "open", createdAt: Date.now() };
   closeSheet();
   await save("rounds", r, true);
   const me = whoName2(r.by);
-  notifyTournee(`🍹 ${me} prépare une tournée !`, `${note ? note + " · " : ""}Choisis ta boisson dans l'appli${helper ? ` · ${whoName2(helper)}, tu es invité(e) à l'aider 🙋` : ""}`);
-  toast(tourneeDemo() ? "🍹 Tournée lancée (démo : ta famille notifiée)" : "🍹 Tournée lancée, tout le monde est notifié");
+  notifyTournee(`🍹 ${me} prépare une tournée !`, `${note ? note + " · " : ""}Choisis ta boisson dans l'appli${helper ? ` · ${whoName2(helper)}, tu es invité(e) à l'aider 🙋` : ""}`, scope === "fam");
+  toast(scope === "fam" || tourneeDemo() ? "🍹 Tournée lancée, ta famille est notifiée" : "🍹 Tournée lancée, tout le monde est notifié");
   openRound(r.id);
 }
+const roundFor = () => (S.roundFor && myMembers().some((m) => m.id === S.roundFor) ? S.roundFor : meWho());
 function openRound(rid) {
   const r = S.data.rounds.find((x) => x.id === rid); if (!r) return;
-  const ords = roundOrders(rid), mine = ords.find((o) => o.who === meWho());
+  const ords = roundOrders(rid), forWho = roundFor(), mine = ords.find((o) => o.who === forWho);
   const isBoss = r.by === meWho() || r.helper === meWho();
   const counts = {}; ords.filter((o) => o.drink).forEach((o) => { (counts[o.drink] ||= []).push(o.who); });
   const helpers = [...new Set([r.helper, ...ords.filter((o) => o.helping).map((o) => o.who)].filter(Boolean))];
@@ -2423,7 +2448,8 @@ function openRound(rid) {
   sheet(`<div class="text-center text-5xl">🍹</div><h2 class="mt-1 text-center text-2xl font-black">${served ? "Tournée servie ✓" : "Tournée !"}</h2>
     <p class="text-center text-sm text-slate-500">par ${esc(whoName2(r.by))}${r.note ? ` · ${esc(r.note)}` : ""}</p>
     ${helpers.length ? `<p class="mt-1 text-center text-sm font-bold text-orange-600">🙋 Aide : ${helpers.map((h) => esc(whoName2(h))).join(", ")}</p>` : ""}
-    ${served ? "" : `<div class="mt-4"><div class="mb-2 text-sm font-bold text-slate-600">Ta boisson ${mine?.drink ? `: <span class="text-orange-600">${drinkEmoji(mine.drink)} ${esc(mine.drink)}</span>` : ""}</div>
+    ${served ? "" : `<div class="mt-4">${myMembers().length > 1 ? `<div class="mb-1.5 text-xs font-bold text-slate-500">Commander pour :</div><div class="-mx-5 mb-3 flex gap-1.5 overflow-x-auto px-5 no-scrollbar">${myMembers().map((m) => { const o = ords.find((x) => x.who === m.id); return `<button onclick="APP.roundFor('${rid}','${m.id}')" class="press shrink-0 rounded-full px-3 py-2 text-sm font-bold ${m.id === forWho ? "bg-orange-500 text-white shadow" : "bg-slate-100"}">${m.type === "enfant" ? "🧒" : "🧑"} ${esc(m.name)}${o?.drink ? ` ${drinkEmoji(o.drink)}` : ""}</button>`; }).join("")}</div>` : ""}
+      <div class="mb-2 text-sm font-bold text-slate-600">${forWho === meWho() ? "Ta boisson" : `Boisson de ${esc(whoName2(forWho))}`} ${mine?.drink ? `: <span class="text-orange-600">${drinkEmoji(mine.drink)} ${esc(mine.drink)}</span>` : ""}</div>
       <div class="grid grid-cols-3 gap-2">${[...DRINKS, ...customs.map((c) => ["🥂", c])].map(([e, d]) => `<button onclick="APP.orderDrink('${rid}','${esc(d).replace(/'/g, "\\'")}')" class="press flex flex-col items-center rounded-2xl py-3 text-sm font-bold ${mine?.drink === d ? "bg-orange-500 text-white shadow-md" : "bg-slate-100"}"><span class="text-3xl">${e}</span>${esc(d)}</button>`).join("")}</div>
       <form onsubmit="event.preventDefault();APP.orderDrink('${rid}',this.d.value.trim())" class="mt-2 flex gap-2"><input name="d" placeholder="Autre boisson…" class="min-w-0 flex-1 rounded-2xl bg-slate-100 px-4 py-3"><button class="press rounded-2xl bg-slate-900 px-4 font-bold text-white">OK</button></form>
       <div class="mt-2 grid grid-cols-2 gap-2">
@@ -2436,8 +2462,8 @@ function openRound(rid) {
     ${r.by === meWho() ? `<button onclick="if(confirm('Annuler la tournée ?')){APP.closeSheet();APP.remove('rounds','${rid}')}" class="mt-2 w-full py-2 text-sm font-bold text-rose-600">Annuler la tournée</button>` : ""}`);
 }
 function orderDrink(rid, drink) {
-  vibrate();
-  const id = `${rid}__${meWho()}`; const cur = S.data.roundorders.find((o) => o.id === id) || { id, roundId: rid, who: meWho() };
+  vibrate(); const w = roundFor();
+  const id = `${rid}__${w}`; const cur = S.data.roundorders.find((o) => o.id === id) || { id, roundId: rid, who: w };
   save("roundorders", { ...cur, drink: drink || "", at: Date.now() }, true).then(() => openRound(rid));
   if (drink) toast(`${drinkEmoji(drink)} ${drink} noté !`);
 }
@@ -2445,7 +2471,7 @@ function helpRound(rid) {
   const id = `${rid}__${meWho()}`; const cur = S.data.roundorders.find((o) => o.id === id) || { id, roundId: rid, who: meWho() };
   const helping = !cur.helping;
   save("roundorders", { ...cur, helping }, true).then(() => openRound(rid));
-  if (helping) { const r = S.data.rounds.find((x) => x.id === rid); notifyTournee(`🙋 ${whoName2(meWho())} vient aider pour la tournée`, `Tournée de ${whoName2(r.by)}`); toast("🙋 Merci !"); }
+  if (helping) { const r = S.data.rounds.find((x) => x.id === rid); notifyTournee(`🙋 ${whoName2(meWho())} vient aider pour la tournée`, `Tournée de ${whoName2(r.by)}`, r.scope === "fam"); toast("🙋 Merci !"); }
 }
 function serveRound(rid) {
   const r = S.data.rounds.find((x) => x.id === rid); closeSheet();
@@ -2549,7 +2575,7 @@ const installCard = () => isStandalone() || ls.get("vac_install_dismiss") ? "" :
   <div class="mt-3 grid grid-cols-3 gap-2"><button onclick="APP.installTip()" class="press col-span-2 rounded-xl bg-orange-500 py-2.5 text-sm font-bold">Comment faire ?</button><button onclick="localStorage.setItem('vac_install_dismiss','1');APP.go('home')" class="rounded-xl bg-white/10 py-2.5 text-xs font-bold">C'est fait</button></div></div>`;
 
 // ---------- Démarrage ----------
-window.APP = { copyAdminLink, remindFam, remindAll, refreshStatus: () => { S.status = null; renderView(); }, mapVilla, mapMe, mapKind: (k) => { S.mapKind = k; renderView(); }, planOuting, saveOuting, rsvpNo, copyBooking, searchAny, quickHeart, guideOS: setGuideOS, nativeInstall, testNotif, geoToggle, geoRefresh, newRound, startRound, openRound, orderDrink, helpRound, serveRound, addSelf, onbStep, famType, famPick, installTip, famTab: (t) => { S.famTab = t; renderView(); }, addFamItem, fillPacking, toggleFamItem, buyFamItem, saveBuy, assignFamItem, setFamWho, resetPacking, newBet, saveBet, addBetIdea, answerBet, saveAnswer, revealBet, saveResult, setKind: (k) => { S.kind = k; S.actTab = null; S.actFilter = "all"; renderView(); }, toggleShare, pickVis, pickLvl, shareInvite, expenseFromAct, enableNotifs, disableNotifs, sendMsg, delMsg, restore, adminSheet, adminLogin, delFamily, autoChores, takeChore, startOnboarding, onbNext, onbAdd, onbDel, onbMe, onbBack, onbCancel, onbFinish, onbDone, pickPersonScreen, pickPerson, shopType, shopSubmit, addShopItem, lpStart, lpEnd, tileTap, editShop, saveShopSpec, pickDur, editMeal, saveMeal, autoMeals, choreDay: (d) => { S.choreDay = d; renderView(); }, toggleChore, swapChore, setChore, editTrip, saveTrip, addPayment, savePayment, editVillaPrice, saveVillaPrice, newPoll, savePoll, votePoll, delPoll, newDefi, addDefi, givePoints, savePoints, planMode: (m) => { S.planMode = m; renderView(); }, actTab: (t) => { S.tab = "acts"; S.actTab = t; renderView(); window.scrollTo({ top: 0 }); }, deckVote, deckSkip, unskip, openIdea, showDetails, pickCat, pasteLink, go, login, pick, switchFam, filter: (f) => { S.actFilter = f; renderView(); }, vote, openPropose, fetchPreview, calcRoute, submitAct, proposeIdea,
+window.APP = { roundFor: (rid, pid) => { S.roundFor = pid; openRound(rid); }, rsvpToggle, rsvpAll, copyAdminLink, remindFam, remindAll, refreshStatus: () => { S.status = null; renderView(); }, mapVilla, mapMe, mapKind: (k) => { S.mapKind = k; renderView(); }, planOuting, saveOuting, rsvpNo, copyBooking, searchAny, quickHeart, guideOS: setGuideOS, nativeInstall, testNotif, geoToggle, geoRefresh, newRound, startRound, openRound, orderDrink, helpRound, serveRound, addSelf, onbStep, famType, famPick, installTip, famTab: (t) => { S.famTab = t; renderView(); }, addFamItem, fillPacking, toggleFamItem, buyFamItem, saveBuy, assignFamItem, setFamWho, resetPacking, newBet, saveBet, addBetIdea, answerBet, saveAnswer, revealBet, saveResult, setKind: (k) => { S.kind = k; S.actTab = null; S.actFilter = "all"; renderView(); }, toggleShare, pickVis, pickLvl, shareInvite, expenseFromAct, enableNotifs, disableNotifs, sendMsg, delMsg, restore, adminSheet, adminLogin, delFamily, autoChores, takeChore, startOnboarding, onbNext, onbAdd, onbDel, onbMe, onbBack, onbCancel, onbFinish, onbDone, pickPersonScreen, pickPerson, shopType, shopSubmit, addShopItem, lpStart, lpEnd, tileTap, editShop, saveShopSpec, pickDur, editMeal, saveMeal, autoMeals, choreDay: (d) => { S.choreDay = d; renderView(); }, toggleChore, swapChore, setChore, editTrip, saveTrip, addPayment, savePayment, editVillaPrice, saveVillaPrice, newPoll, savePoll, votePoll, delPoll, newDefi, addDefi, givePoints, savePoints, planMode: (m) => { S.planMode = m; renderView(); }, actTab: (t) => { S.tab = "acts"; S.actTab = t; renderView(); window.scrollTo({ top: 0 }); }, deckVote, deckSkip, unskip, openIdea, showDetails, pickCat, pasteLink, go, login, pick, switchFam, filter: (f) => { S.actFilter = f; renderView(); }, vote, openPropose, fetchPreview, calcRoute, submitAct, proposeIdea,
   openAct, editAct, delAct, rsvp, addCom, delCom, openSchedule, submitSchedule, unschedule, pickForSlot, exportIcs, openExpense, submitExpense,
   toggleShop, clearShop, editVilla, saveVilla, editFam, saveFam, editMember, saveMember, delMember, uploadPhotos, viewPhoto, closeViewer, setCover, delPhoto, viewUrl, fetchListingPhotos, closeSheet, remove, installTip };
 
