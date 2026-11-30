@@ -2745,6 +2745,7 @@ function openBeach(id) {
       ${row("🌳", "Ombre naturelle", yn(b.ombre))}${row("⛱️", "Plages privées (transats)", yn(b.prive))}${row("👥", "Affluence en août", FOULE[b.foule])}
     </div>
     <div class="mt-3 grid grid-cols-2 gap-2"><button onclick="APP.vote('${id}',1);APP.openBeach('${id}')" class="press rounded-2xl py-3 font-black ${v.mine > 0 ? "bg-emerald-500 text-white" : "bg-slate-50 text-emerald-700"}">👍 ${v.up}</button><button onclick="APP.vote('${id}',-1);APP.openBeach('${id}')" class="press rounded-2xl py-3 font-black ${v.mine < 0 ? "bg-rose-500 text-white" : "bg-slate-50 text-rose-600"}">👎 ${v.down}</button></div>
+    ${googleLinks(b.name + " " + b.town.split(" (")[0])}
     ${goButtons(b.lat, b.lon)}
     ${parkingBlock("beach:" + id, b.lat, b.lon, b.parking)}
     <div class="mt-3 grid grid-cols-2 gap-2"><button onclick="APP.reportJelly('${id}')" class="press rounded-2xl bg-rose-50 py-3 text-sm font-bold text-rose-700">🪼 Signaler des méduses</button><button onclick="APP.beachToPlan('${id}')" class="press rounded-2xl bg-orange-50 py-3 text-sm font-bold text-orange-700">📅 Au programme</button></div>`);
@@ -2763,6 +2764,13 @@ function beachToPlan(id) {
   closeSheet(); save("activities", withTravel(a), true).then(() => { toast("📅 Ajoutée, choisis le jour"); openAct(a.id); });
 }
 
+// ---------- Liens Google : fiche, avis, photos ----------
+const googleLinks = (q) => { const e = encodeURIComponent(q);
+  return `<div class="mt-3 rounded-2xl bg-slate-50 p-3"><div class="mb-2 text-sm font-black">Sur Google</div><div class="grid grid-cols-3 gap-2 text-center text-xs font-bold">
+    <a href="https://www.google.com/maps/search/?api=1&query=${e}" target="_blank" rel="noopener" class="press rounded-xl bg-white py-3 shadow-sm"><div class="text-xl">📍</div>Fiche Maps</a>
+    <a href="https://www.google.com/search?q=${e}+avis" target="_blank" rel="noopener" class="press rounded-xl bg-white py-3 shadow-sm"><div class="text-xl">⭐</div>Avis</a>
+    <a href="https://www.google.com/search?tbm=isch&q=${e}" target="_blank" rel="noopener" class="press rounded-xl bg-white py-3 shadow-sm"><div class="text-xl">📷</div>Photos</a></div>
+    <p class="mt-2 text-[11px] text-slate-400">La fiche Maps montre aussi les avis et les photos des visiteurs.</p></div>`; };
 // ---------- 🧭 Itinéraire avec trafic (Waze / Google Maps) ----------
 const goButtons = (lat, lon) => `<div class="mt-3 grid grid-cols-2 gap-2"><a href="https://waze.com/ul?ll=${lat},${lon}&navigate=yes" target="_blank" class="press rounded-2xl bg-sky-500 py-3 text-center text-sm font-bold text-white">🚗 Waze (trafic)</a><a href="https://www.google.com/maps/dir/?api=1&destination=${lat},${lon}&travelmode=driving" target="_blank" class="press rounded-2xl bg-sky-50 py-3 text-center text-sm font-bold text-sky-700">🧭 Google Maps</a></div>`;
 
