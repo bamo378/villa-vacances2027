@@ -1,3 +1,4 @@
+import { handleReceipt } from "./receipt.js";
 // Worker Cloudflare : API des familles (D1) + lecture de liens. Le reste = fichiers de /public.
 import { handlePreview } from "./preview.js";
 import { handlePush, scheduled, broadcast } from "./push.js";
@@ -151,7 +152,7 @@ async function handlePhoto(req, env, ctx) {
       env.DB.prepare("INSERT OR REPLACE INTO items (col, id, data, updated) VALUES ('photos', ?1, ?2, ?3)").bind(meta.id, JSON.stringify(meta), meta.updatedAt),
       env.DB.prepare("UPDATE meta SET v = v + 1 WHERE k = 'version'"),
     ]);
-    if (!(await isAdmin(req, env))) { let who = ""; try { who = decodeURIComponent(req.headers.get("x-who") || ""); } catch {} ctx.waitUntil(broadcast(env, { title: "📸 Nouvelle photo", body: `${who || "Quelqu'un"} a ajouté une photo (${meta.album === "villa" ? "villa" : "album souvenirs"})` }, null, true)); }
+    if (meta.album !== "receipt" && !(await isAdmin(req, env))) { let who = ""; try { who = decodeURIComponent(req.headers.get("x-who") || ""); } catch {} ctx.waitUntil(broadcast(env, { title: "📸 Nouvelle photo", body: `${who || "Quelqu'un"} a ajouté une photo (${meta.album === "villa" ? "villa" : "album souvenirs"})` }, null, true)); }
     return json({ ok: true, item: meta });
   }
   if (req.method === "DELETE") {
@@ -175,6 +176,7 @@ export default {
         if (!(await authed(req, env))) return json({ error: "Code de groupe incorrect" }, 401);
         if (pathname === "/api/data") return await handleData(req, env, ctx);
         if (pathname === "/api/photo") return await handlePhoto(req, env, ctx);
+        if (pathname === "/api/receipt" && req.method === "POST") return await handleReceipt(req, env, json);
         if (pathname === "/api/trash") return await handleTrash(req, env);
         if (pathname === "/api/admin/check") return json({ admin: await isAdmin(req, env) });
         if (pathname.startsWith("/api/push/")) return await handlePush(req, env, json, ctx, isAdmin);

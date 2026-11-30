@@ -1165,7 +1165,144 @@ function balances() {
   }
   return byCur;
 }
+// ---------- 🧾 Tickets de caisse : scan, lecture automatique, archivage ----------
+const MAX_STORE = 1_400_000; // limite par image stockée
+function loadImg(file) {
+  return new Promise((res, rej) => { const u = URL.createObjectURL(file); const img = new Image(); img.onload = () => res(img); img.onerror = () => rej(new Error("image")); img.src = u; });
+}
+// Découpe une portion (sy, sh) de l'image source, à la largeur outW
+function slice(img, sy, sh, outW) {
+  const W = img.naturalWidth, r = outW / W, c = document.createElement("canvas");
+  c.width = Math.round(outW); c.height = Math.max(1, Math.round(sh * r));
+  const g = c.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height);
+  g.drawImage(img, 0, sy, W, sh, 0, 0, c.width, c.height);
+  return c;
+}
+// JPEG sous une taille max : baisse la qualité, puis la résolution si besoin
+function jpegUnder(c, max) {
+  for (const q of [0.82, 0.72, 0.62, 0.52, 0.42]) { const d = c.toDataURL("image/jpeg", q); if (d.length <= max) return d; }
+  const s = document.createElement("canvas"); s.width = Math.round(c.width * 0.75); s.height = Math.round(c.height * 0.75);
+  s.getContext("2d").drawImage(c, 0, 0, s.width, s.height); return jpegUnder(s, max);
+}
+// Archive : largeur ≤ 1000 px, morceaux de ≤ 3000 px de haut (un long ticket = plusieurs morceaux empilés)
+function storeParts(img) {
+  const W = img.naturalWidth, H = img.naturalHeight, outW = Math.min(1000, W), r = outW / W, srcH = Math.floor(3000 / r), out = [];
+  for (let y = 0; y < H; y += srcH) out.push(jpegUnder(slice(img, y, Math.min(srcH, H - y), outW), MAX_STORE));
+  return out;
+}
+// Lecture IA : un ticket très allongé est découpé en tuiles lisibles qui se chevauchent (12 %)
+function aiTiles(img) {
+  const W = img.naturalWidth, H = img.naturalHeight, outW = Math.min(1100, W);
+  if (H <= W * 2.2) { const r = Math.min(1, 1600 / Math.max(W, H)); return [jpegUnder(slice(img, 0, H, W * r), 1_200_000)]; }
+  const tileH = Math.round(W * 1.6), step = Math.round(tileH * 0.88), out = [];
+  for (let y = 0; y < H; y += step) { out.push(jpegUnder(slice(img, y, Math.min(tileH, H - y), outW), 1_200_000)); if (y + tileH >= H) break; }
+  return out;
+}
+const RX = { state: null };
+function receiptBox() {
+  const st = RX.state;
+  return `<div id="rxbox" class="rounded-3xl bg-gradient-to-br from-slate-900 to-slate-700 p-4 text-white">
+    ${!st ? `<div class="flex items-center gap-3"><span class="text-3xl">🧾</span><div class="flex-1"><div class="font-black">Scanner le ticket</div><div class="text-xs text-white/70">Montant, magasin et date se remplissent tout seuls. Le ticket est gardé.</div></div></div>
+      <div class="mt-3 grid grid-cols-2 gap-2"><label class="press cursor-pointer rounded-2xl bg-orange-500 py-3 text-center text-sm font-black">📷 Photo<input type="file" accept="image/*" capture="environment" class="hidden" onchange="APP.rxAdd(this)"></label>
+      <label class="press cursor-pointer rounded-2xl bg-white/15 py-3 text-center text-sm font-black">🖼️ Galerie<input type="file" accept="image/*" multiple class="hidden" onchange="APP.rxAdd(this)"></label></div>
+      <p class="mt-2 text-[11px] text-white/60">Ticket très long ? Prends-le en plusieurs photos de haut en bas, puis « Ajouter la suite ».</p>`
+    : `<div class="flex items-center gap-3"><div class="flex -space-x-2">${st.previews.slice(0, 4).map((p) => `<img src="${p}" class="h-14 w-10 rounded-lg object-cover object-top ring-2 ring-slate-800">`).join("")}</div>
+        <div class="min-w-0 flex-1"><div class="font-black">${st.busy ? "⏳ Lecture du ticket…" : st.error ? "⚠️ Lecture incomplète" : "✅ Ticket lu"}</div><div class="truncate text-xs text-white/70">${esc(st.msg || "")}</div></div></div>
+      ${st.busy ? `<div class="mt-3 h-2 overflow-hidden rounded-full bg-white/15"><div class="h-full rounded-full bg-orange-500 transition-all" style="width:${Math.round((st.done / Math.max(1, st.total)) * 100)}%"></div></div>` : ""}
+      ${!st.busy && st.res && st.res.items.length ? `<details class="mt-3 rounded-2xl bg-white/10 p-3 text-sm"><summary class="cursor-pointer font-bold">🧾 ${st.res.items.length} article${st.res.items.length > 1 ? "s" : ""} lus${st.check ? ` · ${st.check}` : ""}</summary><div class="mt-2 max-h-48 space-y-1 overflow-y-auto">${st.res.items.map((x) => `<div class="flex justify-between gap-2 text-xs"><span class="truncate">${x.qty && x.qty !== 1 ? x.qty + " × " : ""}${esc(x.name)}</span><span class="font-bold">${x.price.toFixed(2)}</span></div>`).join("")}</div></details>` : ""}
+      ${st.busy ? "" : `<div class="mt-3 grid grid-cols-2 gap-2"><label class="press cursor-pointer rounded-2xl bg-white/15 py-2.5 text-center text-xs font-black">➕ Ajouter la suite<input type="file" accept="image/*" capture="environment" class="hidden" onchange="APP.rxAdd(this, true)"></label><button type="button" onclick="APP.rxReset()" class="press rounded-2xl bg-white/15 py-2.5 text-xs font-black">↺ Recommencer</button></div>`}`}
+  </div>`;
+}
+const rxRender = () => { const b = $("#rxbox"); if (b) b.outerHTML = receiptBox(); };
+function rxReset() { RX.state = null; rxRender(); }
+async function rxAdd(input, append) {
+  const files = [...(input.files || [])]; input.value = ""; if (!files.length) return;
+  if (!append || !RX.state) RX.state = { images: [], previews: [], parts: [], tiles: [], res: null, total: 0, done: 0 };
+  const st = RX.state; st.busy = true; st.error = false; st.msg = "Préparation des photos…"; rxRender();
+  try {
+    for (const f of files) {
+      const img = await loadImg(f);
+      st.parts.push(...storeParts(img));
+      st.previews.push(jpegUnder(slice(img, 0, Math.min(img.naturalHeight, img.naturalWidth * 1.4), 120), 60000));
+      st.tiles.push(...aiTiles(img));
+      URL.revokeObjectURL(img.src);
+    }
+  } catch { st.busy = false; st.error = true; st.msg = "Photo illisible, réessaie"; return rxRender(); }
+  // lecture de toutes les tuiles (2 en parallèle)
+  st.total = st.tiles.length; st.done = 0; st.msg = `Lecture ${st.total > 1 ? `de ${st.total} parties` : ""}…`; rxRender();
+  const results = new Array(st.tiles.length);
+  let next = 0;
+  await Promise.all([0, 1].map(async () => { while (next < st.tiles.length) { const i = next++; try { results[i] = await api("POST", { image: st.tiles[i], part: i + 1, parts: st.tiles.length }, "", "/api/receipt"); } catch (e) { results[i] = null; } st.done++; st.msg = `Lecture partie ${st.done}/${st.total}…`; rxRender(); } }));
+  st.res = mergeReceipt(results.filter(Boolean));
+  st.busy = false;
+  const r = st.res, f = $("form[onsubmit*=submitExpense]");
+  if (!r || (!r.total && !r.items.length)) { st.error = true; st.msg = "Je n'ai pas pu lire le montant : saisis-le à la main. Le ticket sera quand même gardé."; return rxRender(); }
+  const sum = Math.round(r.items.reduce((n, x) => n + x.price, 0) * 100) / 100;
+  const amount = r.total ?? sum;
+  st.check = r.total && r.items.length ? (Math.abs(sum - r.total) < 0.05 ? "✓ total vérifié" : `⚠️ articles = ${sum.toFixed(2)}`) : "";
+  st.msg = [r.merchant, amount != null ? `${amount.toFixed(2)} ${r.currency === "CHF" ? "CHF" : "€"}` : "", r.date ? new Date(r.date + "T12:00").toLocaleDateString("fr-CH") : ""].filter(Boolean).join(" · ");
+  if (f) {
+    if (amount != null) f.amount.value = amount.toFixed(2);
+    if (r.merchant && !f.label.value) f.label.value = r.merchant;
+    if (r.date) f.date.value = r.date;
+    if (r.currency) f.currency.value = r.currency;
+    const cat = guessExpCat((r.merchant || "") + " " + r.items.map((x) => x.name).join(" "));
+    const radio = cat && f.querySelector(`[name=category][value="${cat}"]`); if (radio) radio.checked = true;
+  }
+  vibrate(); rxRender();
+}
+// Fusion des parties : en-tête de la 1re, total de la dernière qui en a un, articles sans doublons au chevauchement
+function mergeReceipt(list) {
+  if (!list.length) return null;
+  const out = { merchant: null, date: null, currency: null, total: null, items: [] };
+  list.forEach((r) => {
+    out.merchant ||= r.merchant; out.date ||= r.date; out.currency ||= r.currency;
+    if (r.total != null) out.total = r.total;
+    (r.items || []).forEach((x) => { const recent = out.items.slice(-4); if (!recent.some((y) => y.name.toLowerCase() === x.name.toLowerCase() && y.price === x.price)) out.items.push(x); });
+  });
+  return out;
+}
+function guessExpCat(t) {
+  const s = t.toLowerCase(), has = (c) => EXP_CATS[c] != null;
+  if (/carrefour|leclerc|intermarch|auchan|casino|monoprix|lidl|aldi|super ?u|spar|franprix|coop|migros|march[ée]|boulang|boucher/.test(s) && has("Courses")) return "Courses";
+  if (/restaurant|brasserie|pizz|caf[ée]|bar |snack|trattoria|bistro|menu|plat/.test(s)) return Object.keys(EXP_CATS).find((c) => /resto/i.test(c)) || null;
+  if (/total ?energies|esso|shell|bp |carburant|gazole|sp95|sp98|p[ée]age|parking/.test(s)) return Object.keys(EXP_CATS).find((c) => /transport|essence|voiture/i.test(c)) || null;
+  return null;
+}
+// Envoi des images du ticket (archivées, hors album souvenirs)
+async function uploadReceipt(expId) {
+  const st = RX.state; if (!st || !st.parts.length) return [];
+  const ids = [];
+  for (let i = 0; i < st.parts.length; i++) {
+    const meta = { id: uid(), album: "receipt", expenseId: expId, part: i, by: S.me, createdAt: Date.now() };
+    try { await api("POST", { meta, full: st.parts[i], thumb: i === 0 ? st.previews[0] : st.previews[0] }, "", "/api/photo"); ids.push(meta.id); (S.data.photos = S.data.photos || []).push(meta); }
+    catch { toast("⚠️ Une partie du ticket n'a pas pu être gardée"); }
+  }
+  return ids;
+}
+// Visionneuse : toutes les parties empilées, zoom au toucher, téléchargement
+function openReceipt(expId) {
+  const e = S.data.expenses.find((x) => x.id === expId); if (!e) return;
+  const ids = e.receipts || [];
+  sheet(`<div class="flex items-center justify-between"><div><h2 class="text-xl font-black">🧾 ${esc(e.label || "Ticket")}</h2><p class="text-sm text-slate-500">${fmtMoney(Number(e.amount), e.currency)} · ${e.date ? new Date(e.date + "T12:00").toLocaleDateString("fr-CH", { day: "numeric", month: "long" }) : ""} · ${esc(fam(e.paidBy).name)}</p></div></div>
+    <div id="rxview" class="-mx-5 mt-3 overflow-auto bg-slate-100" style="max-height:62vh"><div id="rxzoom" class="mx-auto transition-all" style="width:100%">${ids.map((id) => `<img src="${photoUrl(id)}" class="block w-full" loading="lazy" alt="">`).join("")}</div></div>
+    <div class="mt-3 grid grid-cols-3 gap-2"><button onclick="APP.rxZoom(-1)" class="press rounded-2xl bg-slate-100 py-3 font-black">－</button><button onclick="APP.rxZoom(1)" class="press rounded-2xl bg-slate-100 py-3 font-black">＋ Zoom</button><a href="${photoUrl(ids[0])}" download="ticket-${esc(e.date || "")}.jpg" class="press rounded-2xl bg-slate-900 py-3 text-center text-sm font-bold text-white">⬇️</a></div>
+    ${(e.receiptItems || []).length ? `<details class="mt-3 rounded-2xl bg-slate-50 p-3 text-sm"><summary class="cursor-pointer font-bold">${e.receiptItems.length} articles lus</summary><div class="mt-2 space-y-1">${e.receiptItems.map((x) => `<div class="flex justify-between gap-2 text-xs"><span>${x.qty && x.qty !== 1 ? x.qty + " × " : ""}${esc(x.name)}</span><b>${Number(x.price).toFixed(2)}</b></div>`).join("")}</div></details>` : ""}
+    <button onclick="APP.closeSheet();APP.openExpense('${e.id}')" class="mt-3 w-full py-2 text-sm font-bold text-slate-500">✏️ Modifier la dépense</button>`);
+}
+function rxZoom(d) { const z = $("#rxzoom"); if (!z) return; const w = Math.min(400, Math.max(100, (parseInt(z.style.width) || 100) + d * 50)); z.style.width = w + "%"; }
+function viewReceipts() {
+  const list = S.data.expenses.filter((e) => (e.receipts || []).length).sort((a, b) => (b.date || "").localeCompare(a.date || ""));
+  const q = (S.rxq || "").toLowerCase();
+  const shown = q ? list.filter((e) => (e.label + " " + (e.receiptItems || []).map((x) => x.name).join(" ")).toLowerCase().includes(q)) : list;
+  return `${header(`<button onclick="APP.go('money')" class="mr-1 text-orange-600">‹</button> Tickets`, `${list.length} ticket${list.length > 1 ? "s" : ""} gardé${list.length > 1 ? "s" : ""}`)}
+  ${list.length > 3 ? `<input value="${esc(S.rxq || "")}" oninput="APP.rxSearch(this.value)" placeholder="🔎 Chercher un magasin, un article…" class="mb-3 w-full rounded-2xl bg-white px-4 py-3 shadow-sm outline-none">` : ""}
+  <div class="grid grid-cols-2 gap-3">${shown.map((e) => `<button onclick="APP.openReceipt('${e.id}')" class="press overflow-hidden rounded-2xl bg-white text-left shadow-sm"><div class="h-36 overflow-hidden bg-slate-100"><img src="${photoUrl(e.receipts[0], "thumb")}" loading="lazy" class="w-full object-cover object-top"></div>
+    <div class="p-2.5"><div class="truncate text-sm font-black">${esc(e.label)}</div><div class="flex justify-between text-xs text-slate-500"><span>${e.date ? new Date(e.date + "T12:00").toLocaleDateString("fr-CH", { day: "numeric", month: "short" }) : ""}${e.receipts.length > 1 ? ` · ${e.receipts.length} parties` : ""}</span><b class="text-slate-800">${fmtMoney(Number(e.amount), e.currency)}</b></div></div></button>`).join("") || `<p class="col-span-2 py-8 text-center text-sm text-slate-400">${q ? "Aucun ticket trouvé" : "Aucun ticket gardé pour l'instant. Scanne un ticket en ajoutant une dépense."}</p>`}</div>`;
+}
+
 function viewMoney() {
+  if (S.sub === "receipts") return viewReceipts();
   const b = balances();
   const exps = [...S.data.expenses].sort((x, y) => (y.date || "").localeCompare(x.date || "") || (y.createdAt || 0) - (x.createdAt || 0));
   return `${header("Dépenses", "Qui a payé quoi, qui doit combien", `<button onclick="APP.openExpense()" class="press grid h-12 w-12 place-items-center rounded-2xl bg-orange-500 text-2xl font-black text-white shadow-lg">＋</button>`)}
@@ -1175,15 +1312,18 @@ function viewMoney() {
       <div class="mt-4 space-y-2">${fams().map((f) => { const v = x.bal[f.id] || 0; return `<div class="flex items-center justify-between"><span>${famChip(f.id)}</span><span class="font-black ${v > 0.01 ? "text-emerald-600" : v < -0.01 ? "text-rose-600" : "text-slate-400"}">${v > 0 ? "+" : ""}${fmtMoney(v, cur)}</span></div>`; }).join("")}</div>
       ${x.transfers.length ? `<div class="mt-4 rounded-2xl bg-slate-50 p-3"><div class="mb-2 text-sm font-black">💸 Pour équilibrer</div>${x.transfers.map((t) => `<div class="flex items-center justify-between py-1 text-sm">${famChip(t.from, true)}<span class="text-slate-400">→</span>${famChip(t.to, true)}<span class="font-black">${fmtMoney(t.amount, cur)}</span></div>`).join("")}</div>` : `<div class="mt-4 rounded-2xl bg-emerald-50 p-3 text-center text-sm font-bold text-emerald-700">Tout est équilibré ✨</div>`}
     `)).join("") : card(`<div class="py-6 text-center"><div class="text-5xl">💶</div><p class="mt-3 font-bold">Aucune dépense</p><p class="text-sm text-slate-500">Ajoute les courses, restos, activités… le calcul se fait tout seul.</p></div>`)}
+    ${(() => { const n = S.data.expenses.filter((e) => (e.receipts || []).length).length; return `<div class="grid grid-cols-2 gap-2"><button onclick="APP.openExpense()" class="press flex items-center justify-center gap-2 rounded-2xl bg-slate-900 py-4 text-sm font-black text-white shadow-sm">📷 Scanner un ticket</button><button onclick="APP.go('money','receipts')" class="press flex items-center justify-center gap-2 rounded-2xl bg-white py-4 text-sm font-black shadow-sm">🧾 Tickets${n ? ` <span class="rounded-full bg-orange-500 px-1.5 text-[11px] text-white">${n}</span>` : ""}</button></div>`; })()}
     ${exps.length ? card(`<div class="mb-1 font-black">Historique</div>${exps.map((e) => `<button onclick="APP.openExpense('${e.id}')" class="press flex w-full items-center gap-3 border-t border-slate-100 py-3 text-left first:border-0">
-      <span class="text-2xl">${EXP_CATS[e.category] || "💳"}</span><span class="min-w-0 flex-1"><span class="block truncate font-bold">${esc(e.label)}</span><span class="text-xs text-slate-500">${fam(e.paidBy).emoji} ${esc(fam(e.paidBy).name)} · ${e.date ? new Date(e.date + "T12:00").toLocaleDateString("fr-CH", { day: "numeric", month: "short" }) : ""} · ${(e.split || []).length === fams().length || !(e.split || []).length ? "tous" : (e.split || []).map((id) => fam(id).emoji).join("")}${e.mode === "personnes" ? " · /pers." : ""}</span></span>
+      <span class="text-2xl">${EXP_CATS[e.category] || "💳"}</span><span class="min-w-0 flex-1"><span class="block truncate font-bold">${(e.receipts || []).length ? "🧾 " : ""}${esc(e.label)}</span><span class="text-xs text-slate-500">${fam(e.paidBy).emoji} ${esc(fam(e.paidBy).name)} · ${e.date ? new Date(e.date + "T12:00").toLocaleDateString("fr-CH", { day: "numeric", month: "short" }) : ""} · ${(e.split || []).length === fams().length || !(e.split || []).length ? "tous" : (e.split || []).map((id) => fam(id).emoji).join("")}${e.mode === "personnes" ? " · /pers." : ""}</span></span>
       <span class="font-black">${fmtMoney(Number(e.amount), e.currency)}</span></button>`).join("")}`) : ""}
   </div>`;
 }
 function openExpense(id, pre) {
   const e = S.data.expenses.find((x) => x.id === id) || { paidBy: S.me, split: fams().map((f) => f.id), currency: "EUR", mode: "familles", category: "Courses", date: localDate(), ...(pre || {}) };
+  RX.state = null;
   sheet(`<h2 class="text-xl font-black">${id ? "Modifier la dépense" : "Nouvelle dépense"}</h2>
   <form onsubmit="APP.submitExpense(event)" class="mt-4 space-y-3">
+    ${(e.receipts || []).length ? `<button type="button" onclick="APP.openReceipt('${e.id}')" class="press flex w-full items-center gap-3 rounded-2xl bg-slate-100 p-2 text-left"><img src="${photoUrl(e.receipts[0], "thumb")}" class="h-14 w-11 rounded-lg object-cover object-top"><span class="flex-1 text-sm font-bold">🧾 Voir le ticket${e.receipts.length > 1 ? ` (${e.receipts.length} parties)` : ""}</span><span class="pr-2 text-slate-400">›</span></button>` : receiptBox()}
     <input type="hidden" name="id" value="${esc(e.id || "")}">
     <div class="flex gap-2"><input name="amount" required inputmode="decimal" value="${e.amount ?? ""}" placeholder="0.00" class="min-w-0 flex-1 rounded-2xl bg-slate-100 px-4 py-4 text-3xl font-black outline-none focus:ring-2 focus:ring-orange-300">
       <select name="currency" class="rounded-2xl bg-slate-100 px-3 font-bold">${["EUR", "CHF"].map((c) => `<option ${c === e.currency ? "selected" : ""}>${c}</option>`).join("")}</select></div>
@@ -1198,7 +1338,7 @@ function openExpense(id, pre) {
     <button class="press w-full rounded-2xl bg-slate-900 py-4 text-lg font-bold text-white">Enregistrer</button>
     ${id ? `<button type="button" onclick="if(confirm('Supprimer ?')){APP.closeSheet();APP.remove('expenses','${id}')}" class="w-full py-2 text-sm font-bold text-rose-600">Supprimer la dépense</button>` : ""}
   </form>`);
-  if (!id && !(pre && pre.amount)) setTimeout(() => document.querySelector("[name=amount]")?.focus(), 250);
+
 }
 function submitExpense(ev) {
   ev.preventDefault(); const f = ev.target;
@@ -1207,9 +1347,18 @@ function submitExpense(ev) {
   const split = [...f.querySelectorAll("[name=split]:checked")].map((c) => c.value);
   if (!split.length) return toast("Choisis au moins une famille");
   const old = S.data.expenses.find((x) => x.id === f.id.value) || {};
+  if (RX.state && RX.state.busy) return toast("⏳ Attends la fin de la lecture du ticket");
+  const st = RX.state; RX.state = null;
   closeSheet();
-  save("expenses", { ...old, id: f.id.value || uid(), amount, currency: f.currency.value, label: f.label.value.trim(), category: f.category.value,
-    paidBy: f.paidBy.value, split, mode: f.mode.value, date: f.date.value, createdAt: old.createdAt || Date.now(), by: old.by || S.me });
+  const item = { ...old, id: f.id.value || uid(), amount, currency: f.currency.value, label: f.label.value.trim(), category: f.category.value,
+    paidBy: f.paidBy.value, split, mode: f.mode.value, date: f.date.value, createdAt: old.createdAt || Date.now(), by: old.by || S.me };
+  if (st && st.res) { item.receiptItems = st.res.items; item.merchant = st.res.merchant; }
+  save("expenses", item).then(async () => {
+    if (!st || !st.parts.length) return;
+    RX.state = st; toast("🧾 Enregistrement du ticket…");
+    const ids = await uploadReceipt(item.id); RX.state = null;
+    if (ids.length) { const cur = S.data.expenses.find((x) => x.id === item.id) || item; await save("expenses", { ...cur, receipts: [...(cur.receipts || []), ...ids] }, true); toast("🧾 Ticket gardé"); }
+  });
 }
 
 // ---------- Plus ----------
@@ -2614,7 +2763,7 @@ const installCard = () => isStandalone() || ls.get("vac_install_dismiss") ? "" :
   <div class="mt-3 grid grid-cols-3 gap-2"><button onclick="APP.installTip()" class="press col-span-2 rounded-xl bg-orange-500 py-2.5 text-sm font-bold">Comment faire ?</button><button onclick="localStorage.setItem('vac_install_dismiss','1');APP.go('home')" class="rounded-xl bg-white/10 py-2.5 text-xs font-bold">C'est fait</button></div></div>`;
 
 // ---------- Démarrage ----------
-window.APP = { mapStyle: () => MAP && MAP._toggleStyle && MAP._toggleStyle(), roundFor: (rid, pid) => { S.roundFor = pid; openRound(rid); }, rsvpToggle, rsvpAll, copyAdminLink, remindFam, remindAll, refreshStatus: () => { S.status = null; renderView(); }, mapVilla, mapMe, mapKind: (k) => { S.mapKind = k; renderView(); }, planOuting, saveOuting, rsvpNo, copyBooking, searchAny, quickHeart, guideOS: setGuideOS, nativeInstall, testNotif, geoToggle, geoRefresh, newRound, startRound, openRound, orderDrink, helpRound, serveRound, addSelf, onbStep, famType, famPick, installTip, famTab: (t) => { S.famTab = t; renderView(); }, addFamItem, fillPacking, toggleFamItem, buyFamItem, saveBuy, assignFamItem, setFamWho, resetPacking, newBet, saveBet, addBetIdea, answerBet, saveAnswer, revealBet, saveResult, setKind: (k) => { S.kind = k; S.actTab = null; S.actFilter = "all"; renderView(); }, toggleShare, pickVis, pickLvl, shareInvite, expenseFromAct, enableNotifs, disableNotifs, sendMsg, delMsg, restore, adminSheet, adminLogin, delFamily, autoChores, takeChore, startOnboarding, onbNext, onbAdd, onbDel, onbMe, onbBack, onbCancel, onbFinish, onbDone, pickPersonScreen, pickPerson, shopType, shopSubmit, addShopItem, lpStart, lpEnd, tileTap, editShop, saveShopSpec, pickDur, editMeal, saveMeal, autoMeals, choreDay: (d) => { S.choreDay = d; renderView(); }, toggleChore, swapChore, setChore, editTrip, saveTrip, addPayment, savePayment, editVillaPrice, saveVillaPrice, newPoll, savePoll, votePoll, delPoll, newDefi, addDefi, givePoints, savePoints, planMode: (m) => { S.planMode = m; renderView(); }, actTab: (t) => { S.tab = "acts"; S.actTab = t; renderView(); window.scrollTo({ top: 0 }); }, deckVote, deckSkip, unskip, openIdea, showDetails, pickCat, pasteLink, go, login, pick, switchFam, filter: (f) => { S.actFilter = f; renderView(); }, vote, openPropose, fetchPreview, calcRoute, submitAct, proposeIdea,
+window.APP = { rxAdd, rxReset, openReceipt, rxZoom, rxSearch: (v) => { S.rxq = v; clearTimeout(S._rxt); S._rxt = setTimeout(() => { renderView(); const i = document.querySelector('input[oninput*=rxSearch]'); if (i) { i.focus(); i.setSelectionRange(v.length, v.length); } }, 300); }, mapStyle: () => MAP && MAP._toggleStyle && MAP._toggleStyle(), roundFor: (rid, pid) => { S.roundFor = pid; openRound(rid); }, rsvpToggle, rsvpAll, copyAdminLink, remindFam, remindAll, refreshStatus: () => { S.status = null; renderView(); }, mapVilla, mapMe, mapKind: (k) => { S.mapKind = k; renderView(); }, planOuting, saveOuting, rsvpNo, copyBooking, searchAny, quickHeart, guideOS: setGuideOS, nativeInstall, testNotif, geoToggle, geoRefresh, newRound, startRound, openRound, orderDrink, helpRound, serveRound, addSelf, onbStep, famType, famPick, installTip, famTab: (t) => { S.famTab = t; renderView(); }, addFamItem, fillPacking, toggleFamItem, buyFamItem, saveBuy, assignFamItem, setFamWho, resetPacking, newBet, saveBet, addBetIdea, answerBet, saveAnswer, revealBet, saveResult, setKind: (k) => { S.kind = k; S.actTab = null; S.actFilter = "all"; renderView(); }, toggleShare, pickVis, pickLvl, shareInvite, expenseFromAct, enableNotifs, disableNotifs, sendMsg, delMsg, restore, adminSheet, adminLogin, delFamily, autoChores, takeChore, startOnboarding, onbNext, onbAdd, onbDel, onbMe, onbBack, onbCancel, onbFinish, onbDone, pickPersonScreen, pickPerson, shopType, shopSubmit, addShopItem, lpStart, lpEnd, tileTap, editShop, saveShopSpec, pickDur, editMeal, saveMeal, autoMeals, choreDay: (d) => { S.choreDay = d; renderView(); }, toggleChore, swapChore, setChore, editTrip, saveTrip, addPayment, savePayment, editVillaPrice, saveVillaPrice, newPoll, savePoll, votePoll, delPoll, newDefi, addDefi, givePoints, savePoints, planMode: (m) => { S.planMode = m; renderView(); }, actTab: (t) => { S.tab = "acts"; S.actTab = t; renderView(); window.scrollTo({ top: 0 }); }, deckVote, deckSkip, unskip, openIdea, showDetails, pickCat, pasteLink, go, login, pick, switchFam, filter: (f) => { S.actFilter = f; renderView(); }, vote, openPropose, fetchPreview, calcRoute, submitAct, proposeIdea,
   openAct, editAct, delAct, rsvp, addCom, delCom, openSchedule, submitSchedule, unschedule, pickForSlot, exportIcs, openExpense, submitExpense,
   toggleShop, clearShop, editVilla, saveVilla, editFam, saveFam, editMember, saveMember, delMember, uploadPhotos, viewPhoto, closeViewer, setCover, delPhoto, viewUrl, fetchListingPhotos, closeSheet, remove, installTip };
 
