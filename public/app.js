@@ -1588,11 +1588,24 @@ function loadLeaflet() {
   return leafletP;
 }
 // Fond de carte moderne (CARTO Voyager), léger et lisible
-function baseLayer(map) {
-  // Fond Esri « World Street Map » (sans clé, style moderne) ; bascule sur OpenStreetMap si les tuiles ne chargent pas
-  let errs = 0;
-  const esri = L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}", { maxZoom: 19, attribution: "© Esri, HERE, Garmin, © OpenStreetMap" }).addTo(map);
-  esri.on("tileerror", () => { if (++errs === 4) { map.removeLayer(esri); L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: "© OpenStreetMap" }).addTo(map); } });
+const ESRI = "https://server.arcgisonline.com/ArcGIS/rest/services/";
+const mapStyle = () => { try { return localStorage.getItem("vac_mapstyle") || "plan"; } catch { return "plan"; } };
+function baseLayer(map, withCtl) {
+  // Esri sans clé : Plan (World Street Map) ou Satellite (World Imagery + noms des lieux) ; secours OpenStreetMap
+  const layers = {
+    plan: [L.tileLayer(ESRI + "World_Street_Map/MapServer/tile/{z}/{y}/{x}", { maxZoom: 19, attribution: "© Esri, HERE, Garmin, © OpenStreetMap" })],
+    sat: [L.tileLayer(ESRI + "World_Imagery/MapServer/tile/{z}/{y}/{x}", { maxZoom: 19, attribution: "© Esri, Maxar, Earthstar Geographics" }),
+      L.tileLayer(ESRI + "Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}", { maxZoom: 19 }),
+      L.tileLayer(ESRI + "Reference/World_Transportation/MapServer/tile/{z}/{y}/{x}", { maxZoom: 19, opacity: 0.7 })],
+  };
+  let cur = mapStyle() === "sat" ? "sat" : "plan", errs = 0;
+  const show = (k) => { Object.values(layers).flat().forEach((l) => map.hasLayer(l) && map.removeLayer(l)); layers[k].forEach((l) => l.addTo(map)); cur = k; try { localStorage.setItem("vac_mapstyle", k); } catch {} const lab = k === "sat" ? "🗺️<span>Plan</span>" : "🛰️<span>Satellite</span>"; if (btn) btn.innerHTML = lab; const ext = document.getElementById("mapStyleBtn"); if (ext) ext.innerHTML = lab; };
+  map._toggleStyle = () => show(cur === "sat" ? "plan" : "sat");
+  layers.plan[0].on("tileerror", () => { if (++errs === 4) { layers.plan = [L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: "© OpenStreetMap" })]; if (cur === "plan") show("plan"); } });
+  let btn = null;
+  const Ctl = L.Control.extend({ onAdd() { btn = L.DomUtil.create("button", ""); btn.className = "press flex flex-col items-center rounded-xl bg-white px-2 py-1.5 text-lg leading-none shadow-lg [&>span]:mt-0.5 [&>span]:text-[9px] [&>span]:font-black"; L.DomEvent.disableClickPropagation(btn); btn.onclick = () => show(cur === "sat" ? "plan" : "sat"); return btn; } });
+  if (withCtl) new Ctl({ position: "topright" }).addTo(map);
+  show(cur);
   L.control.zoom({ position: "topright" }).addTo(map);
 }
 const villaPin = () => L.divIcon({ className: "", iconSize: [0, 0], html: `<div style="transform:translate(-50%,-100%)" class="flex flex-col items-center"><div class="grid h-11 w-11 place-items-center rounded-2xl bg-slate-900 text-2xl shadow-xl ring-4 ring-white">🏡</div><div class="-mt-1 h-3 w-3 rotate-45 bg-slate-900"></div></div>` });
@@ -1605,7 +1618,7 @@ function viewMap() {
   return `<div class="relative -mx-4 overflow-hidden bg-slate-200" style="height:calc(100dvh - 235px);min-height:380px">
     <div id="map" class="absolute inset-0"></div>
     <div class="absolute left-3 top-3 z-[500] flex gap-1.5">${seg("activity", "🎯 Activités")}${seg("resto", "🍽️ Restos")}${seg("all", "Tout")}</div>
-    <div class="absolute right-3 top-[92px] z-[500] grid gap-2"><button onclick="APP.mapVilla()" class="press grid h-10 w-10 place-items-center rounded-xl bg-white text-lg shadow-lg" aria-label="Villa">🏡</button><button onclick="APP.mapMe()" class="press grid h-10 w-10 place-items-center rounded-xl bg-white text-lg shadow-lg" aria-label="Ma position">📍</button></div>
+    <div class="absolute right-3 top-[92px] z-[500] grid gap-2"><button onclick="APP.mapVilla()" class="press grid h-10 w-10 place-items-center rounded-xl bg-white text-lg shadow-lg" aria-label="Villa">🏡</button><button onclick="APP.mapMe()" class="press grid h-10 w-10 place-items-center rounded-xl bg-white text-lg shadow-lg" aria-label="Ma position">📍</button><button id="mapStyleBtn" onclick="APP.mapStyle()" class="press flex w-10 flex-col items-center rounded-xl bg-white py-1.5 text-lg leading-none shadow-lg [&>span]:mt-0.5 [&>span]:text-[8px] [&>span]:font-black">${mapStyle() === "sat" ? "🗺️<span>Plan</span>" : "🛰️<span>Satellite</span>"}</button></div>
     <div id="mapCards" class="absolute inset-x-0 bottom-3 z-[500] flex snap-x snap-mandatory gap-3 overflow-x-auto px-4 no-scrollbar">${list.map((a) => `<div data-id="${a.id}" onclick="APP.openAct('${a.id}')" class="press flex w-[78%] max-w-[320px] shrink-0 snap-center items-center gap-3 rounded-2xl bg-white p-2.5 shadow-xl">
       ${thumb(a, "h-16 w-16")}</div><div class="min-w-0 flex-1"><div class="truncate font-black">${esc(a.title)}</div><div class="mt-1">${quickInfo(a)}</div></div>${heartBtn(a)}</div>`).join("") || `<div class="mx-auto rounded-2xl bg-white/95 px-4 py-3 text-sm font-bold shadow-xl">Aucun lieu sur la carte pour l'instant</div>`}</div>
   </div>
@@ -2407,7 +2420,7 @@ async function initGeoMap() {
   try { await loadLeaflet(); } catch { el.innerHTML = `<p class="p-6 text-center text-sm text-slate-500">Carte indisponible (réseau).</p>`; return; }
   const v = settings().villa;
   const map = L.map(el, { zoomControl: false }).setView([v.lat, v.lon], 12);
-  baseLayer(map);
+  baseLayer(map, true);
   const pin = (html, cls) => L.divIcon({ className: "", html: `<div style="transform:translate(-50%,-100%)" class="whitespace-nowrap rounded-full ${cls} px-2 py-1 text-xs font-bold shadow-lg">${html}</div>` });
   L.marker([v.lat, v.lon], { icon: pin("🏡 Villa", "bg-slate-900 text-white") }).addTo(map);
   const pts = [[v.lat, v.lon]];
@@ -2601,7 +2614,7 @@ const installCard = () => isStandalone() || ls.get("vac_install_dismiss") ? "" :
   <div class="mt-3 grid grid-cols-3 gap-2"><button onclick="APP.installTip()" class="press col-span-2 rounded-xl bg-orange-500 py-2.5 text-sm font-bold">Comment faire ?</button><button onclick="localStorage.setItem('vac_install_dismiss','1');APP.go('home')" class="rounded-xl bg-white/10 py-2.5 text-xs font-bold">C'est fait</button></div></div>`;
 
 // ---------- Démarrage ----------
-window.APP = { roundFor: (rid, pid) => { S.roundFor = pid; openRound(rid); }, rsvpToggle, rsvpAll, copyAdminLink, remindFam, remindAll, refreshStatus: () => { S.status = null; renderView(); }, mapVilla, mapMe, mapKind: (k) => { S.mapKind = k; renderView(); }, planOuting, saveOuting, rsvpNo, copyBooking, searchAny, quickHeart, guideOS: setGuideOS, nativeInstall, testNotif, geoToggle, geoRefresh, newRound, startRound, openRound, orderDrink, helpRound, serveRound, addSelf, onbStep, famType, famPick, installTip, famTab: (t) => { S.famTab = t; renderView(); }, addFamItem, fillPacking, toggleFamItem, buyFamItem, saveBuy, assignFamItem, setFamWho, resetPacking, newBet, saveBet, addBetIdea, answerBet, saveAnswer, revealBet, saveResult, setKind: (k) => { S.kind = k; S.actTab = null; S.actFilter = "all"; renderView(); }, toggleShare, pickVis, pickLvl, shareInvite, expenseFromAct, enableNotifs, disableNotifs, sendMsg, delMsg, restore, adminSheet, adminLogin, delFamily, autoChores, takeChore, startOnboarding, onbNext, onbAdd, onbDel, onbMe, onbBack, onbCancel, onbFinish, onbDone, pickPersonScreen, pickPerson, shopType, shopSubmit, addShopItem, lpStart, lpEnd, tileTap, editShop, saveShopSpec, pickDur, editMeal, saveMeal, autoMeals, choreDay: (d) => { S.choreDay = d; renderView(); }, toggleChore, swapChore, setChore, editTrip, saveTrip, addPayment, savePayment, editVillaPrice, saveVillaPrice, newPoll, savePoll, votePoll, delPoll, newDefi, addDefi, givePoints, savePoints, planMode: (m) => { S.planMode = m; renderView(); }, actTab: (t) => { S.tab = "acts"; S.actTab = t; renderView(); window.scrollTo({ top: 0 }); }, deckVote, deckSkip, unskip, openIdea, showDetails, pickCat, pasteLink, go, login, pick, switchFam, filter: (f) => { S.actFilter = f; renderView(); }, vote, openPropose, fetchPreview, calcRoute, submitAct, proposeIdea,
+window.APP = { mapStyle: () => MAP && MAP._toggleStyle && MAP._toggleStyle(), roundFor: (rid, pid) => { S.roundFor = pid; openRound(rid); }, rsvpToggle, rsvpAll, copyAdminLink, remindFam, remindAll, refreshStatus: () => { S.status = null; renderView(); }, mapVilla, mapMe, mapKind: (k) => { S.mapKind = k; renderView(); }, planOuting, saveOuting, rsvpNo, copyBooking, searchAny, quickHeart, guideOS: setGuideOS, nativeInstall, testNotif, geoToggle, geoRefresh, newRound, startRound, openRound, orderDrink, helpRound, serveRound, addSelf, onbStep, famType, famPick, installTip, famTab: (t) => { S.famTab = t; renderView(); }, addFamItem, fillPacking, toggleFamItem, buyFamItem, saveBuy, assignFamItem, setFamWho, resetPacking, newBet, saveBet, addBetIdea, answerBet, saveAnswer, revealBet, saveResult, setKind: (k) => { S.kind = k; S.actTab = null; S.actFilter = "all"; renderView(); }, toggleShare, pickVis, pickLvl, shareInvite, expenseFromAct, enableNotifs, disableNotifs, sendMsg, delMsg, restore, adminSheet, adminLogin, delFamily, autoChores, takeChore, startOnboarding, onbNext, onbAdd, onbDel, onbMe, onbBack, onbCancel, onbFinish, onbDone, pickPersonScreen, pickPerson, shopType, shopSubmit, addShopItem, lpStart, lpEnd, tileTap, editShop, saveShopSpec, pickDur, editMeal, saveMeal, autoMeals, choreDay: (d) => { S.choreDay = d; renderView(); }, toggleChore, swapChore, setChore, editTrip, saveTrip, addPayment, savePayment, editVillaPrice, saveVillaPrice, newPoll, savePoll, votePoll, delPoll, newDefi, addDefi, givePoints, savePoints, planMode: (m) => { S.planMode = m; renderView(); }, actTab: (t) => { S.tab = "acts"; S.actTab = t; renderView(); window.scrollTo({ top: 0 }); }, deckVote, deckSkip, unskip, openIdea, showDetails, pickCat, pasteLink, go, login, pick, switchFam, filter: (f) => { S.actFilter = f; renderView(); }, vote, openPropose, fetchPreview, calcRoute, submitAct, proposeIdea,
   openAct, editAct, delAct, rsvp, addCom, delCom, openSchedule, submitSchedule, unschedule, pickForSlot, exportIcs, openExpense, submitExpense,
   toggleShop, clearShop, editVilla, saveVilla, editFam, saveFam, editMember, saveMember, delMember, uploadPhotos, viewPhoto, closeViewer, setCover, delPhoto, viewUrl, fetchListingPhotos, closeSheet, remove, installTip };
 
