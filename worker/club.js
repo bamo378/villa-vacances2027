@@ -33,8 +33,12 @@ export async function handleClub(req, env, json, ctx, isAdmin) {
     if (!(await isAdmin(req, env))) return json({ error: "Réservé à l'admin" }, 403);
     if (req.method === "POST") {
       const { members } = await req.json();
+      // les enfants ne peuvent jamais être membres
+      const kids = new Set();
+      const { results } = await env.DB.prepare("SELECT data FROM items WHERE col = 'families'").all();
+      results.forEach((r) => { try { (JSON.parse(r.data).members || []).forEach((m) => { if (m.type === "enfant") kids.add(m.id); }); } catch {} });
       const keep = {};
-      (members || []).forEach((id) => { keep[id] = club.members[id] || { n: club.next++, since: Date.now() }; });
+      (members || []).filter((id) => !kids.has(id)).forEach((id) => { keep[id] = club.members[id] || { n: club.next++, since: Date.now() }; });
       club.members = keep; await putClub(env, club);
     }
     return json({ members: club.members });
@@ -54,6 +58,9 @@ export async function handleClub(req, env, json, ctx, isAdmin) {
   if (!allowed && b.action !== "round") return json({ error: "Introuvable" }, 404);
   if (b.action === "round") {
     if (!club.members[who]) return json({ error: "Introuvable" }, 404);
+    const { results: fr } = await env.DB.prepare("SELECT data FROM items WHERE col = 'families'").all();
+    const kidIds = new Set(); fr.forEach((r) => { try { (JSON.parse(r.data).members || []).forEach((m) => { if (m.type === "enfant") kidIds.add(m.id); }); } catch {} });
+    if (kidIds.has(String(b.invite || ""))) return json({ error: "Pas d'enfants au Club" }, 400);
     const nr = { id: crypto.randomUUID().slice(0, 12), by: who, where: String(b.where || "").slice(0, 60), note: String(b.note || "").slice(0, 80), invite: String(b.invite || ""), orders: {}, helpers: [], at: Date.now() };
     if (b.drink) nr.orders[who] = String(b.drink).slice(0, 30);
     await saveRound(env, nr);

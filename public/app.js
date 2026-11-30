@@ -2885,7 +2885,7 @@ function renderClub() {
       <p class="text-center text-[11px] text-white/50">Notification discrète : « 🦉 Rappel : arroser les plantes 🌱 »</p></form>`;
   } else body = "";
   sheet(`<div class="-m-5 rounded-t-[28px] bg-gradient-to-b from-stone-900 via-stone-900 to-black p-5 pb-8 text-white">
-    <div class="mb-4 text-center"><div class="owl-drink relative mx-auto h-16 w-20"><span class="owl absolute left-1 top-0 text-5xl">🦉</span><span class="glass absolute text-3xl">🥃</span></div><div class="mt-1 text-2xl font-black tracking-[0.25em]">LE CLUB</div><div class="text-[11px] uppercase tracking-[0.3em] text-amber-300/70">Ce qui se dit au Club reste au Club</div></div>
+    <div class="mb-4 text-center"><div class="owl-drink relative mx-auto" style="width:92px;height:66px"><span class="owl absolute left-1 top-0 text-5xl">🦉</span><span class="glass absolute text-2xl">🥃</span></div><div class="mt-1 text-2xl font-black tracking-[0.25em]">LE CLUB</div><div class="text-[11px] uppercase tracking-[0.3em] text-amber-300/70">Ce qui se dit au Club reste au Club</div></div>
     ${card}${body}
     ${isAdminMode() ? `<div class="mt-5 border-t border-white/10 pt-4"><div class="mb-2 text-xs font-black uppercase tracking-widest text-amber-300">👑 Admin : membres du Club</div><div id="clubAdmin"><p class="text-xs text-white/50">Chargement…</p></div></div>` : ""}</div>`);
   if (isAdminMode()) clubAdminBlock(true);
