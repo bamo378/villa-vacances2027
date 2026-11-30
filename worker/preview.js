@@ -104,14 +104,14 @@ async function geocode(q) {
 }
 
 async function route(vlat, vlon, lat, lon) {
-  try {
-    const u = `https://router.project-osrm.org/route/v1/driving/${vlon},${vlat};${lon},${lat}?overview=false`;
-    const r = await fetchWithTimeout(u, {}, 6000);
-    const d = await r.json();
-    if (d.routes && d.routes[0]) {
-      return { driveMin: Math.round(d.routes[0].duration / 60), driveKm: Math.round(d.routes[0].distance / 100) / 10 };
-    }
-  } catch {}
+  const path = `${vlon},${vlat};${lon},${lat}?overview=false`;
+  for (const base of ["https://router.project-osrm.org/route/v1/driving/", "https://routing.openstreetmap.de/routed-car/route/v1/driving/"]) {
+    try {
+      const r = await fetchWithTimeout(base + path, { headers: { "User-Agent": "vacances-mougins-2027/1.0 (site familial)" } }, 6000);
+      const d = await r.json();
+      if (d.routes && d.routes[0]) return { driveMin: Math.round(d.routes[0].duration / 60), driveKm: Math.round(d.routes[0].distance / 100) / 10 };
+    } catch {}
+  }
   return {};
 }
 
@@ -169,6 +169,8 @@ async function wikiSummary(q) {
 
 export async function handlePreview(req, json) {
   const p = new URL(req.url).searchParams;
+  const rt = p.get("route");
+  if (rt) { const [la, lo] = rt.split(",").map(Number); return json(await route(Number(p.get("vlat") || 43.597), Number(p.get("vlon") || 7.011), la, lo)); }
   const name = p.get("name");
   if (name) {
     const vlat = Number(p.get("vlat") || 43.597), vlon = Number(p.get("vlon") || 7.011);

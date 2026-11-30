@@ -119,7 +119,15 @@ async function remove(col, id) {
 }
 
 const ALL_COLS = ["families", "activities", "votes", "rsvp", "comments", "expenses", "shopping", "settings", "photos", "meals", "chores", "trips", "payments", "polls", "pollvotes", "points", "challenges", "messages", "bets", "betanswers", "famitems", "rounds", "roundorders", "locs"];
-const normalize = (d) => { ALL_COLS.forEach((c) => { if (!Array.isArray(d[c])) d[c] = []; }); return d; };
+// Trajet estimé depuis la villa quand le calcul d'itinéraire n'a pas abouti (vol d'oiseau × 1,35)
+function estTravel(lat, lon) {
+  const v = (S.data && S.data.settings && settings().villa) || { lat: 43.597, lon: 7.011 };
+  const R = 6371, r = Math.PI / 180, x = Math.sin((lat - v.lat) * r / 2) ** 2 + Math.cos(v.lat * r) * Math.cos(lat * r) * Math.sin((lon - v.lon) * r / 2) ** 2;
+  const km = 2 * R * Math.asin(Math.sqrt(x)) * 1.35;
+  return { driveKm: Math.round(km * 10) / 10, driveMin: Math.max(3, Math.round(km < 15 ? (km / 35) * 60 + 3 : (km / 60) * 60 + 8)), driveEst: true };
+}
+const withTravel = (a) => { if (a && a.lat != null && a.driveMin == null) Object.assign(a, estTravel(Number(a.lat), Number(a.lon))); return a; };
+const normalize = (d) => { ALL_COLS.forEach((c) => { if (!Array.isArray(d[c])) d[c] = []; }); d.activities.forEach(withTravel); return d; };
 // Relit les réglages sur le serveur juste avant de les modifier (évite d'écraser les changements d'une autre famille)
 async function freshSettings() {
   try {
@@ -597,7 +605,22 @@ function viewRanking() {
 // Vraies photos : récupérées automatiquement pour ce qui n'en a pas (une seule fois)
 const imgCache = (() => { try { return JSON.parse(localStorage.getItem("vac_imgs") || "{}"); } catch { return {}; } })();
 let photoQueue = [], photoBusy = 0;
+let routeFixing = false;
+async function fixRoutes() {
+  if (routeFixing) return; routeFixing = true;
+  const v = settings().villa;
+  for (const a of S.data.activities.filter((x) => x.driveEst && x.lat != null && !x.routeTried).slice(0, 5)) {
+    try {
+      const d = await api("GET", null, `?route=${a.lat},${a.lon}&vlat=${v.lat}&vlon=${v.lon}`, "/api/preview");
+      const cur = S.data.activities.find((x) => x.id === a.id); if (!cur) continue;
+      const { driveEst, ...clean } = cur;
+      await save("activities", d.driveMin ? { ...clean, driveMin: d.driveMin, driveKm: d.driveKm } : { ...clean, driveMin: null, driveKm: null, routeTried: true }, true);
+    } catch {}
+  }
+  routeFixing = false;
+}
 function ensurePhotos(list) {
+  setTimeout(fixRoutes, 1500);
   list.filter((a) => !a.image && !a.imgTried && !photoQueue.includes(a)).slice(0, 8).forEach((a) => photoQueue.push(a));
   pumpPhotos();
 }
@@ -633,7 +656,7 @@ function viewIdeas() {
   const R = curKind() === "resto";
   return `<div class="grid grid-cols-2 gap-3">${ideas.map((x) => `<div class="flex flex-col overflow-hidden rounded-3xl bg-white shadow-sm">
     <button onclick="APP.openIdea(${x.i})" class="press block text-left"><div data-idea="${esc(x.title)}" class="grid h-28 place-items-center overflow-hidden bg-gradient-to-br ${catBg[x.category] || catBg.Autre} text-5xl">${imgCache[x.title] ? `<img src="${esc(imgCache[x.title])}" referrerpolicy="no-referrer" loading="lazy" class="h-full w-full object-cover" onerror="this.remove()">` : CATS[x.category]}</div>
-    <div class="p-3 pb-1"><div class="font-bold leading-tight">${esc(x.title)}</div><div class="mt-1 text-xs text-slate-500">${x.priceLevel ? x.priceLevel + " · " : ""}${x.kids ? "👶 · " : ""}${x.groups ? "👥 · " : ""}${esc(x.category)}</div></div></button>
+    <div class="p-3 pb-1"><div class="font-bold leading-tight">${esc(x.title)}</div><div class="mt-1.5">${quickInfo(withTravel({ ...x, visibility: "public" }))}</div></div></button>
     <div class="mt-auto grid grid-cols-2 gap-1 p-3 pt-2"><button onclick="APP.proposeIdea(${x.i},true)" class="press rounded-xl bg-slate-100 py-2 text-xs font-bold">🔒 Perso</button><button onclick="APP.proposeIdea(${x.i})" class="press rounded-xl bg-orange-500 py-2 text-xs font-bold text-white">🌍 Commune</button></div></div>`).join("")}</div>
   ${R ? `<p class="mt-3 px-2 text-xs text-slate-400">👥 = accepte les grands groupes. Infos des offices de tourisme : réservez à l'avance pour ~30 personnes.</p>` : ""}`;
 }
@@ -641,7 +664,7 @@ function openIdea(i) {
   const x = ideasList()[i];
   sheet(`<div class="-mx-5 -mt-5 mb-4 grid h-44 place-items-center overflow-hidden rounded-t-[28px] bg-gradient-to-br ${catBg[x.category] || catBg.Autre} text-7xl">${imgCache[x.title] ? `<img src="${esc(imgCache[x.title])}" referrerpolicy="no-referrer" class="h-full w-full object-cover" onerror="this.remove()">` : CATS[x.category]}</div>
     <div class="text-xs font-bold text-slate-500">${esc(x.category)}${x.kids ? " · 👶 enfants" : ""}</div><h2 class="text-2xl font-black leading-tight">${esc(x.title)}</h2>
-    <div class="mt-2 space-y-1 text-sm text-slate-600"><div>📍 ${esc(x.place)}</div>${x.price ? `<div>💶 ${esc(x.price)}</div>` : ""}${x.priceLevel ? `<div>💶 ${x.priceLevel}</div>` : ""}${x.groups ? `<div>👥 Accepte les grands groupes</div>` : ""}</div>
+    <div class="mt-2 space-y-1 text-sm text-slate-600"><div>📍 ${esc(x.place)}</div>${x.lat ? `<div>🚗 ~${withTravel({ ...x }).driveMin} min · ${withTravel({ ...x }).driveKm} km depuis la villa</div>` : ""}${x.price ? `<div>💶 ${esc(x.price)}</div>` : ""}${x.priceLevel ? `<div>💶 ${x.priceLevel}</div>` : ""}${x.groups ? `<div>👥 Accepte les grands groupes</div>` : ""}</div>
     <p class="mt-3 text-[15px] text-slate-700">${esc(x.description)}</p>
     ${x.url ? `<a href="${esc(x.url)}" target="_blank" class="mt-3 block text-sm font-bold text-sky-700">🔗 Site officiel ↗</a>` : ""}
     <div class="mt-5 grid grid-cols-2 gap-2"><button onclick="APP.closeSheet();APP.proposeIdea(${i},true)" class="press rounded-2xl bg-slate-100 py-4 font-bold">🔒 Liste perso</button><button onclick="APP.closeSheet();APP.proposeIdea(${i})" class="press rounded-2xl bg-orange-500 py-4 font-bold text-white">🌍 Liste commune</button></div>`);
@@ -1510,7 +1533,7 @@ async function addSelf(e) {
 // =====================================================================
 // ---------- Infos rapides activités ----------
 const DURATIONS = ["1–2 h", "½ journée", "Journée", "Soirée"];
-const shortPrice = (p) => { if (!p) return ""; const t = String(p); if (/gratuit|free/i.test(t)) return "Gratuit"; const m = t.match(/(\d+[.,]?\d*)\s*(€|eur|chf|fr)/i) || t.match(/(€|chf)\s*(\d+[.,]?\d*)/i); if (m) { const n = /\d/.test(m[1]) ? m[1] : m[2]; const c = /chf|fr/i.test(m[0]) ? "CHF" : "€"; return c === "CHF" ? `CHF ${n}` : `${n} €`; } if (!/\d/.test(t)) return "Voir site"; return t.length > 14 ? t.slice(0, 13) + "…" : t; };
+const shortPrice = (p) => { if (!p) return ""; const t = String(p); if (/gratuit|free/i.test(t) && !/\d+[.,]?\d*\s*(€|eur|chf)/i.test(t)) return "Gratuit"; const m = t.match(/(\d+[.,]?\d*)\s*(€|eur|chf|fr)/i) || t.match(/(€|chf)\s*(\d+[.,]?\d*)/i); if (m) { const n = /\d/.test(m[1]) ? m[1] : m[2]; const c = /chf|fr/i.test(m[0]) ? "CHF" : "€"; return c === "CHF" ? `CHF ${n}` : `${n} €`; } if (!/\d/.test(t)) return "Voir site"; return t.length > 14 ? t.slice(0, 13) + "…" : t; };
 const priceTxt = (a) => { const sp = shortPrice(a.price); if (!sp || sp === "Voir site") return ""; if (sp === "Gratuit") return "🆓 Gratuit"; return `💶 ${/pers|adulte|p\.p|pp/i.test(a.price) || !/total/i.test(a.price) ? "~" + sp + "/pers" : sp}`; };
 const kidsTxt = (a) => a.minAge ? `👶 dès ${a.minAge} ans` : a.kids ? (isResto(a) ? "👶 menu enfant" : "👶 enfants OK") : "";
 // Jours de fermeture (format OSM « Mo-Sa 12:00-14:00 » ou texte libre)
@@ -1545,7 +1568,7 @@ function quickInfo(a, dark) {
 function infoTiles(a) {
   const tile = (icon, label, val, sub) => `<div class="rounded-2xl bg-slate-50 p-3"><div class="text-[11px] font-bold uppercase tracking-wide text-slate-400">${icon} ${label}</div><div class="mt-0.5 font-black leading-tight">${val}</div>${sub ? `<div class="text-xs text-slate-500">${sub}</div>` : ""}</div>`;
   return `<div class="mt-3 grid grid-cols-2 gap-2">
-    ${tile("🚗", "Trajet", a.driveMin ? `${a.driveMin} min` : "—", a.driveKm ? `${a.driveKm} km depuis la villa` : "Ajoute le lieu")}
+    ${tile("🚗", "Trajet", a.driveMin ? `${a.driveEst ? "~" : ""}${a.driveMin} min` : "—", a.driveKm ? `${a.driveKm} km depuis la villa` : "Ajoute le lieu")}
     ${tile("💶", "Prix", esc((isResto(a) && a.priceLevel) || shortPrice(a.price) || "—"), a.price && shortPrice(a.price) !== a.price ? esc(String(a.price).slice(0, 60)) : "")}
     ${isResto(a) ? tile("👥", "Groupe", a.groups ? "Grands groupes OK" : "À vérifier", a.booking ? "📞 Réserver à l'avance" : "") : tile("⏱️", "Durée", esc(a.duration || "—"), "")}
     ${tile("👶", "Enfants", a.minAge ? `Dès ${a.minAge} ans` : isResto(a) ? (a.kids ? "Menu enfant" : "À vérifier") : a.kids ? "Adapté" : "Plutôt adultes", !isResto(a) && isIndoor(a) ? "🏠 Possible s'il pleut" : "")}
