@@ -88,6 +88,7 @@ async function load(force) {
     const first = !S.data;
     S.data = d;
     geoStart();
+    if (first && notifsOn() && window.Notification && Notification.permission === "granted") enableNotifs(true);
     if (first || !$("#view")) return render();
     const active = document.activeElement;
     const typing = active && /INPUT|TEXTAREA|SELECT/.test(active.tagName) && !$("#modal").contains(active);

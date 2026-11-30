@@ -48,7 +48,8 @@ export async function handlePush(req, env, json, ctx, isAdmin) {
   if (p === "/api/push/subscribe" && req.method === "POST") {
     const { sub, fam, person, admin } = await req.json();
     if (!sub || !/^https:\/\//.test(sub.endpoint || "")) return json({ error: "Abonnement invalide" }, 400);
-    const adm = admin && (await isAdmin(req, env)) ? 1 : 0;
+    let adm = admin && (await isAdmin(req, env)) ? 1 : 0;
+    if (!adm) { const old = await env.DB.prepare("SELECT admin FROM push_subs WHERE endpoint = ?1 OR (person IS NOT NULL AND person = ?2)").bind(sub.endpoint, person || "").all(); if (old.results.some((r) => r.admin)) adm = 1; }
     await env.DB.prepare("INSERT OR REPLACE INTO push_subs (endpoint, data, fam, person, created, admin) VALUES (?1, ?2, ?3, ?4, ?5, ?6)").bind(sub.endpoint, JSON.stringify(sub), fam || null, person || null, Date.now(), adm).run();
     return json({ ok: true });
   }
