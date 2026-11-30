@@ -614,13 +614,16 @@ async function pumpPhotos() {
     })();
   }
 }
+let ideaBusy = false;
 async function ideaPhotos() {
-  const todo = ideasList().filter((x) => imgCache[x.title] === undefined).slice(0, 6);
-  for (const x of todo) {
+  if (ideaBusy) return; ideaBusy = true;
+  const todo = ideasList().filter((x) => imgCache[x.title] === undefined);
+  await Promise.all([0, 1, 2].map(async (w) => { for (let i = w; i < todo.length; i += 3) { const x = todo[i];
     try { const d = await api("GET", null, `?name=${encodeURIComponent(x.title.replace(/\s*\(.*\)/, ""))}`, "/api/preview"); imgCache[x.title] = d.image || ""; } catch { imgCache[x.title] = ""; }
     try { localStorage.setItem("vac_imgs", JSON.stringify(imgCache)); } catch {}
     document.querySelectorAll(`[data-idea="${CSS.escape(x.title)}"]`).forEach((el) => { if (imgCache[x.title]) el.innerHTML = `<img src="${esc(imgCache[x.title])}" referrerpolicy="no-referrer" class="h-full w-full object-cover" onerror="this.remove()">`; });
-  }
+  } }));
+  ideaBusy = false;
 }
 
 function viewIdeas() {
