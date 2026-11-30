@@ -563,21 +563,21 @@ async function loadWeather() {
 }
 
 // ---------- Activités ----------
+// Trois façons de voir : ☰ Liste, 🗺️ Carte, 🃏 Fiches (+ Ma liste perso et Idées)
+const viewSwitch = (cur, fn, badgeCards) => `<div class="mb-3 grid grid-cols-3 gap-1 rounded-2xl bg-slate-200/70 p-1">${[["list", "☰ Liste"], ["map", "🗺️ Carte"], ["cards", "🃏 Fiches"]].map(([id, l]) => `<button onclick="APP.${fn}('${id}')" class="press relative rounded-xl py-2.5 text-[13px] font-bold ${cur === id ? "bg-white text-slate-900 shadow-sm" : "text-slate-500"}">${l}${id === "cards" && badgeCards ? `<span class="ml-1 rounded-full bg-orange-500 px-1.5 text-[10px] text-white">${badgeCards}</span>` : ""}</button>`).join("")}</div>`;
 function viewActs() {
   const R = curKind() === "resto";
   const toVote = voteDeck();
-  if (!S.actTab) S.actTab = toVote.length ? "vote" : "top";
-  const t = S.actTab;
+  const legacy = { top: "list", vote: "cards" };
+  let t = legacy[S.actTab] || S.actTab || "list"; S.actTab = t;
   const nIdeas = remainingIdeas().length;
   const nMine = myList().filter((a) => !isPublic(a)).length;
-  const tab = (id, label, badge) => `<button onclick="APP.actTab('${id}')" class="press relative flex-1 whitespace-nowrap rounded-xl py-2.5 text-[13px] font-bold ${t === id ? "bg-white text-slate-900 shadow-sm" : "text-slate-500"}">${label}${badge ? `<span class="ml-0.5 rounded-full ${t === id ? "bg-orange-500 text-white" : "bg-slate-300 text-slate-700"} px-1.5 text-[10px]">${badge}</span>` : ""}</button>`;
-  const body = t === "vote" ? voteModeSwitch() + (S.voteList ? viewVoteList(toVote) : viewDeck(toVote)) : t === "ideas" ? viewIdeas() : t === "map" ? viewMap() : t === "mine" ? viewMine() : viewRanking();
-  const sub = t === "vote" ? (S.voteList ? "Vote en un geste depuis la liste" : "Glisse la carte ou touche ❤️ / 👎") : t === "top" ? "Les préférées du groupe" : t === "map" ? "Touche un point pour voir le détail" : t === "mine" ? "Ta liste perso · partage ce que tu veux" : "Repérés autour de Mougins";
-  const big = (id, icon, label, badge) => `<button onclick="APP.actTab('${t === id ? (toVote.length ? "vote" : "top") : id}')" class="press flex flex-1 items-center justify-center gap-2 rounded-2xl py-3 text-sm font-black ${t === id ? "bg-slate-900 text-white" : "bg-white text-slate-800 shadow-sm"}"><span class="text-lg">${t === id ? "✕" : icon}</span>${t === id ? "Fermer" : label}${badge && t !== id ? `<span class="rounded-full bg-orange-500 px-1.5 text-[11px] text-white">${badge}</span>` : ""}</button>`;
-  const kindBtn = (k, l) => `<button onclick="APP.setKind('${k}')" class="press flex-1 rounded-full py-2 text-sm font-black ${curKind() === k ? "bg-slate-900 text-white" : "text-slate-500"}">${l}</button>`;
+  const body = t === "cards" ? viewDeck(toVote) : t === "ideas" ? viewIdeas() : t === "map" ? viewMap() : t === "mine" ? viewMine() : viewRanking(toVote);
+  const sub = t === "cards" ? "Glisse la fiche ou touche ❤️ / 👎" : t === "list" ? (toVote.length ? `${toVote.length} à voter · les préférées en haut` : "Les préférées du groupe") : t === "map" ? "Touche un point pour voir le détail" : t === "mine" ? "Ta liste perso · partage ce que tu veux" : "Repérés autour de Mougins";
+  const chip = (id, label, n) => `<button onclick="APP.actTab('${t === id ? "list" : id}')" class="press flex flex-1 items-center justify-center gap-1.5 rounded-2xl py-2.5 text-sm font-bold ${t === id ? "bg-slate-900 text-white" : "bg-white text-slate-700 shadow-sm"}">${t === id ? "✕ " : ""}${label}${n && t !== id ? `<span class="rounded-full bg-orange-500 px-1.5 text-[11px] text-white">${n}</span>` : ""}</button>`;
   return `${header(R ? "Restos" : "Activités", sub, `<button onclick="APP.openPropose()" class="press flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full bg-orange-500 px-4 py-2.5 text-sm font-black text-white shadow-lg shadow-orange-500/30">＋ ${t === "mine" ? "Ajouter" : "Proposer"}</button>`)}
-  <div class="-mt-2 mb-2 flex gap-2">${big("map", "🗺️", "Carte", "")}${big("ideas", "💡", "Idées", nIdeas)}</div>
-  ${t === "map" || t === "ideas" ? "" : `<div class="mb-4 flex gap-1 rounded-2xl bg-slate-200/70 p-1">${tab("vote", "🗳️ Voter", toVote.length)}${tab("top", "🏆 Classement", "")}${tab("mine", "🔒 Ma liste", nMine)}</div>`}
+  <div class="-mt-2">${viewSwitch(["list", "map", "cards"].includes(t) ? t : "", "actTab", toVote.length)}</div>
+  <div class="mb-4 flex gap-2">${chip("mine", "🔒 Ma liste", nMine)}${chip("ideas", "💡 Idées", nIdeas)}</div>
   ${body}`;
 }
 const voteDeck = () => kindActs().filter((a) => !votesOf(a.id).mine && !(S.skipped || []).includes(a.id)).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
@@ -704,7 +704,8 @@ function heartBtn(a) {
   return `<button onclick="event.stopPropagation();APP.quickHeart('${a.id}')" class="press flex shrink-0 flex-col items-center rounded-2xl px-2 py-1.5 ${v.mine > 0 ? "bg-rose-50" : "bg-slate-50"}" aria-label="J'aime"><span class="text-2xl leading-none ${v.mine > 0 ? "" : "opacity-30 grayscale"}">❤️</span><span class="text-[11px] font-black ${v.mine > 0 ? "text-rose-600" : "text-slate-400"}">${v.up}</span></button>`;
 }
 function quickHeart(id) { const v = votesOf(id); vibrate(); vote(id, 1); toast(v.mine > 0 ? "Vote retiré" : "❤️ Tu aimes !"); }
-function viewRanking() {
+function viewRanking(toVote) {
+  const nv = new Set((toVote || []).map((a) => a.id));
   if (!kindActs().length) return card(`<div class="py-6 text-center"><div class="text-5xl">${curKind() === "resto" ? "🍽️" : "🏖️"}</div><p class="mt-2 font-bold">Rien dans la liste commune</p><p class="text-sm text-slate-500">Propose une idée ou pioche dans les idées autour de Mougins.</p><div class="mt-4 grid gap-2">${btn("＋ Proposer", "APP.openPropose()", "bg-orange-500 text-white")}${btn("💡 Voir les idées", "APP.actTab('ideas')", "bg-orange-50 text-orange-700")}</div></div>`);
   const list = applyFilter(sortedActs().filter((a) => kindOf(a) === curKind()));
   ensurePhotos(list);
@@ -715,9 +716,10 @@ function viewRanking() {
     return `<div onclick="APP.openAct('${a.id}')" class="press flex w-full cursor-pointer items-center gap-3 rounded-2xl bg-white p-2.5 text-left shadow-sm">
       ${thumb(a)}<span class="absolute left-1 top-1 grid h-5 min-w-5 place-items-center rounded-full ${i < 3 ? "bg-amber-400 text-slate-900" : "bg-black/60 text-white"} px-1 text-[11px] font-black">${i + 1}</span></div>
       <div class="min-w-0 flex-1">
-        <div class="truncate font-bold">${esc(a.title)}</div>
+        <div class="flex items-center gap-1.5"><span class="truncate font-bold">${esc(a.title)}</span>${nv.has(a.id) ? `<span class="shrink-0 rounded-full bg-orange-500 px-1.5 py-0.5 text-[10px] font-black text-white">À voter</span>` : ""}</div>
+        ${a.date ? `<div class="text-xs font-bold text-emerald-700">📅 ${esc(whenLabel(a))}</div>` : ""}
         <div class="mt-1">${quickInfo(a)}</div>
-        <div class="mt-1 flex items-center gap-1 text-xs">${lovers.length ? `<span class="tracking-tight">${lovers.join("")}</span><span class="text-slate-400">aime${lovers.length > 1 ? "nt" : ""}</span>` : `<span class="text-slate-400">Pas encore de vote</span>`}${a.date ? `<span class="ml-auto truncate font-bold text-emerald-700">📅 ${dayLabel(a.date)}</span>` : ""}</div>
+        <div class="mt-1 flex items-center gap-1 text-xs">${lovers.length ? `<span class="tracking-tight">${lovers.join("")}</span><span class="text-slate-400">aime${lovers.length > 1 ? "nt" : ""}</span>` : `<span class="text-slate-400">Pas encore de vote</span>`}</div>
       </div>
       ${heartBtn(a)}
     </div>`;
@@ -743,7 +745,7 @@ async function fixRoutes() {
 }
 function ensurePhotos(list) {
   setTimeout(fixRoutes, 1500);
-  list.filter((a) => !a.image && !a.imgTried && !photoQueue.includes(a)).slice(0, 8).forEach((a) => photoQueue.push(a));
+  list.filter((a) => ((!a.image && !a.imgTried) || (a.lat == null && !a.geoTried)) && !photoQueue.includes(a)).slice(0, 8).forEach((a) => photoQueue.push(a));
   pumpPhotos();
 }
 async function pumpPhotos() {
@@ -751,10 +753,11 @@ async function pumpPhotos() {
     const a = photoQueue.shift(); photoBusy++;
     (async () => {
       try {
-        const cur = S.data.activities.find((x) => x.id === a.id); if (!cur || cur.image) return;
-        const d = await api("GET", null, `?name=${encodeURIComponent(a.title.replace(/\s*\(.*\)/, "") + (a.place ? " " + a.place.split(",").slice(-1)[0] : ""))}`, "/api/preview");
-        const fresh = S.data.activities.find((x) => x.id === a.id); if (!fresh || fresh.image) return;
-        await save("activities", { ...fresh, image: d.image || "", imgTried: true, ...(fresh.phone || !d.phone ? {} : { phone: d.phone }), ...(fresh.hours || !d.hours ? {} : { hours: d.hours }) }, true);
+        const cur = S.data.activities.find((x) => x.id === a.id); if (!cur || (cur.image && cur.lat != null)) return;
+        const d = await api("GET", null, `?name=${encodeURIComponent(a.title.replace(/\s*\(.*\)/, "") + (a.place ? " " + a.place.split(",").slice(-1)[0] : ""))}&ai=0`, "/api/preview");
+        const fresh = S.data.activities.find((x) => x.id === a.id); if (!fresh) return;
+        const geo = fresh.lat == null && d.lat != null ? { lat: d.lat, lon: d.lon, place: fresh.place || d.place || "", driveMin: d.driveMin ?? null, driveKm: d.driveKm ?? null, driveEst: undefined } : {};
+        await save("activities", { ...fresh, ...geo, geoTried: true, image: fresh.image || d.image || "", imgTried: true, ...(fresh.phone || !d.phone ? {} : { phone: d.phone }), ...(fresh.hours || !d.hours ? {} : { hours: d.hours }) }, true);
       } catch {} finally { photoBusy--; pumpPhotos(); }
     })();
   }
@@ -764,7 +767,7 @@ async function ideaPhotos() {
   if (ideaBusy) return; ideaBusy = true;
   const todo = ideasList().filter((x) => imgCache[x.title] === undefined);
   await Promise.all([0, 1, 2].map(async (w) => { for (let i = w; i < todo.length; i += 3) { const x = todo[i];
-    try { const d = await api("GET", null, `?name=${encodeURIComponent(x.title.replace(/\s*\(.*\)/, ""))}`, "/api/preview"); imgCache[x.title] = d.image || ""; } catch { imgCache[x.title] = ""; }
+    try { const d = await api("GET", null, `?name=${encodeURIComponent(x.title.replace(/\s*\(.*\)/, ""))}&ai=0`, "/api/preview"); imgCache[x.title] = d.image || ""; } catch { imgCache[x.title] = ""; }
     try { localStorage.setItem("vac_imgs", JSON.stringify(imgCache)); } catch {}
     document.querySelectorAll(`[data-idea="${CSS.escape(x.title)}"]`).forEach((el) => { if (imgCache[x.title]) el.innerHTML = `<img src="${esc(imgCache[x.title])}" referrerpolicy="no-referrer" class="h-full w-full object-cover" onerror="this.remove()">`; });
   } }));
@@ -941,10 +944,10 @@ async function fetchPreview() {
   const url = f.url.value.trim();
   if (!/^https?:\/\//i.test(url) || fetchPreview._last === url) return;
   fetchPreview._last = url;
-  const st = $("#pstatus"); st.textContent = "⏳ Je lis le lien et je cherche photo, infos et trajet…"; st.className = "mt-2 text-center text-xs font-semibold text-orange-600";
+  const st = $("#pstatus"); st.textContent = "⏳ L'IA lit la page : photo, prix, horaires, trajet… (quelques secondes)"; st.className = "mt-2 text-center text-xs font-semibold text-orange-600";
   const v = settings().villa;
   try {
-    const d = await api("GET", null, `?url=${encodeURIComponent(url)}&vlat=${v.lat}&vlon=${v.lon}`, "/api/preview");
+    const d = await api("GET", null, `?url=${encodeURIComponent(url)}&vlat=${v.lat}&vlon=${v.lon}&kind=${f.kind ? f.kind.value : ""}`, "/api/preview");
     if (d.title && !f.title.value) f.title.value = d.title.replace(/\s*[|–-]\s*(Airbnb|Booking\.com|Tripadvisor|GetYourGuide).*$/i, "");
     if (d.description && !f.description.value) f.description.value = d.description;
     if (d.price && !f.price.value) f.price.value = d.price + (d.currency ? " " + d.currency : "");
@@ -953,8 +956,8 @@ async function fetchPreview() {
     if (["Autre", "Resto"].includes(f.category.value)) pickCat(guessCat((f.title.value || "") + " " + (d.description || "") + " " + url));
     showDetails(false);
     setRoute(d);
-    const got = [d.title && "titre", d.image && "photo", d.description && "description", d.price && "prix", d.driveMin && "trajet"].filter(Boolean);
-    st.textContent = got.length ? `✅ Trouvé : ${got.join(", ")}.${d.driveMin ? "" : " Ajoute le lieu pour le trajet."}` : "Le site bloque la lecture automatique : complète à la main 🙏";
+    const got = [d.title && "titre", d.image && "photo", d.description && "description", d.price && "prix", d.duration && "durée", typeof d.kids === "boolean" && "enfants", d.hours && "horaires", d.phone && "téléphone", d.driveMin && "trajet"].filter(Boolean);
+    st.textContent = got.length ? `✅ ${d.ai ? "🤖 " : ""}Trouvé : ${got.join(", ")}.${d.driveMin ? "" : " Ajoute le lieu pour le trajet."}` : "Le site bloque la lecture automatique : complète à la main 🙏";
     st.className = "mt-2 text-center text-xs font-semibold " + (got.length ? "text-emerald-600" : "text-slate-500"); if (!got.length) showDetails(false);
   } catch { st.textContent = "Impossible de lire ce lien, complète à la main."; st.className = "mt-2 text-center text-xs text-slate-500"; showDetails(false); }
 }
@@ -969,13 +972,13 @@ async function fetchByName(q) {
   const st = $("#pstatus"); st.textContent = "⏳ Je cherche photo, adresse et trajet…"; st.className = "mt-2 text-center text-xs font-semibold text-orange-600";
   const v = settings().villa;
   try {
-    const d = await api("GET", null, `?name=${encodeURIComponent(q)}&vlat=${v.lat}&vlon=${v.lon}`, "/api/preview");
+    const d = await api("GET", null, `?name=${encodeURIComponent(q)}&vlat=${v.lat}&vlon=${v.lon}&kind=${f.kind ? f.kind.value : ""}`, "/api/preview");
     f.url.value = d.url || "";
     if (!f.title.value) f.title.value = q.charAt(0).toUpperCase() + q.slice(1);
     fillFrom(d);
     if (["Autre", "Resto"].includes(f.category.value)) pickCat(guessCat(q + " " + (d.description || "") + " " + (d.cuisine || "")));
     showDetails(false); setRoute(d);
-    const got = [d.image && "photo", d.place && "adresse", d.driveMin && "trajet", d.phone && "téléphone", d.hours && "horaires", d.description && "description"].filter(Boolean);
+    const got = [d.image && "photo", d.place && "adresse", d.driveMin && "trajet", d.price && "prix", typeof d.kids === "boolean" && "enfants", d.phone && "téléphone", d.hours && "horaires", d.description && "description"].filter(Boolean);
     st.textContent = got.length ? `✅ Trouvé : ${got.join(", ")}. Vérifie et complète si besoin.` : "Rien trouvé automatiquement : complète à la main 🙏";
     st.className = "mt-2 text-center text-xs font-semibold " + (got.length ? "text-emerald-600" : "text-slate-500");
   } catch { st.textContent = "Recherche impossible, complète à la main."; showDetails(false); }
@@ -986,6 +989,15 @@ function fillFrom(d) {
   if (d.place && !f.place.value) f.place.value = d.place;
   if (d.phone && !f.phone.value) f.phone.value = d.phone;
   if (d.hours && f.hours && !f.hours.value) f.hours.value = d.hours;
+  if (d.title && f.title && !f.title.value) f.title.value = d.title;
+  if (d.price && f.price && !f.price.value) f.price.value = d.price;
+  if (d.closed && f.closed && !f.closed.value) f.closed.value = d.closed;
+  if (typeof d.kids === "boolean" && f.kids) f.kids.checked = d.kids;
+  if (d.minAge && f.minAge && !f.minAge.value) f.minAge.value = d.minAge;
+  for (const k of ["booking", "terrace"]) if (typeof d[k] === "boolean" && f[k]) f[k].checked = d[k];
+  if (d.duration && f.duration && !f.duration.value) { const du = { "1-2 h": "1–2 h", "Demi-journée": "½ journée" }[d.duration] || d.duration; if (DURATIONS.includes(du)) pickDur(du); }
+  if (d.priceLevel && f.priceLevel && !f.priceLevel.value && PRICE_LEVELS.includes(d.priceLevel)) pickLvl(d.priceLevel);
+  if (d.category && f.category && ["Autre", "Resto"].includes(f.category.value) && CATS[d.category]) pickCat(d.category);
   if (d.image) { f.image.value = d.image; const pi = $("#pimg"); pi.classList.remove("hidden"); pi.innerHTML = `<img src="${esc(d.image)}" referrerpolicy="no-referrer" class="h-40 w-full object-cover" onerror="this.parentElement.classList.add('hidden')">`; }
 }
 function setRoute(d) {
@@ -2017,7 +2029,7 @@ const photoPinInner = (a, on) => (`<div style="transform:translate(-50%,-100%)" 
 // Filtres de la carte, cumulables : type (activités / restos), source (proposés par tous / ma liste perso) et critères
 const MAPF = [["activity", "🎯 Activités", "k"], ["resto", "🍽️ Restos", "k"], ["pub", "🌍 Proposés par tous", "s"], ["mine", "🔒 Ma liste perso", "s"],
   ["kids", "👶 Enfants", "a", (a) => a.kids], ["near", "🚗 < 30 min", "a", (a) => a.driveMin != null && a.driveMin <= 30], ["free", "🆓 Gratuit", "a", isFree], ["rain", "🌧️ S'il pleut", "a", (a) => !isResto(a) && isIndoor(a)]];
-const mapF = () => (S.mapF ||= new Set([curKind(), "pub", "mine"]));
+const mapF = () => ((S.mapFk ||= {})[curKind()] ||= new Set([curKind(), "pub", "mine"]));
 const isPerso = (a) => a.by === S.me && !isPublic(a);
 const mapList = () => {
   const f = mapF(), kinds = MAPF.filter((x) => x[2] === "k" && f.has(x[0])).map((x) => x[0]), srcs = MAPF.filter((x) => x[2] === "s" && f.has(x[0])).map((x) => x[0]), attrs = MAPF.filter((x) => x[2] === "a" && f.has(x[0]));
@@ -2950,7 +2962,11 @@ function viewBeaches() {
   ensureBeachPhotos();
   const seg = (id, l) => `<button onclick="APP.bSort('${id}')" class="press flex-1 rounded-xl py-2.5 text-[13px] font-bold ${sort === id ? "bg-white shadow" : "text-slate-500"}">${l}</button>`;
   const calm = S.calmest && beach(S.calmest);
-  return `${header("Plages", `${BL().length} plages autour de Mougins`, `<button onclick="APP.bMap()" class="press rounded-2xl bg-white px-4 py-3 text-sm font-black shadow-sm">${S.bMap ? "✕ Liste" : "🗺️ Carte"}</button>`)}
+  const bv = S.bView || "list"; S.bMap = bv === "map";
+  const toVoteB = BL().filter((b) => !votesOf(b.id).mine && !(S.bSkip || []).includes(b.id));
+  if (bv === "cards") return `${header("Plages", `${BL().length} plages autour de Mougins`)}<div class="-mt-2">${viewSwitch(bv, "bView", toVoteB.length)}</div>${beachDeck(toVoteB)}`;
+  return `${header("Plages", `${BL().length} plages autour de Mougins`)}
+  <div class="-mt-2">${viewSwitch(bv, "bView", toVoteB.length)}</div>
   ${calm ? `<button onclick="APP.openBeach('${calm.id}')" class="press mb-3 flex w-full items-center gap-3 rounded-2xl bg-gradient-to-r from-sky-500 to-cyan-400 p-3 text-left text-white shadow-sm"><span class="text-3xl">🏆</span><span class="min-w-0 flex-1"><span class="block text-[11px] font-bold uppercase text-white/80">La plus calme en ce moment</span><span class="block truncate font-black">${esc(calm.name)}</span></span><span class="text-sm font-bold">${S.beachCond[calm.id].wave != null ? `🌊 ${S.beachCond[calm.id].wave.toFixed(1)} m` : ""} 💨 ${Math.round(S.beachCond[calm.id].wind || 0)}</span></button>` : ""}
   <div class="mb-3 flex gap-1 rounded-2xl bg-slate-200/70 p-1">${seg("best", "🏆 Meilleures")}${seg("near", "🚗 Plus proches")}${seg("calm", "🌊 Plus calmes")}</div>
   ${chipRow(BFILTERS, (S.bF ||= new Set()), "bFilter")}
@@ -2963,11 +2979,25 @@ function viewBeaches() {
       ${heartBtn({ id: b.id })}</div>`; }).join("") || `<p class="py-6 text-center text-sm text-slate-500">Aucune plage avec ce filtre.</p>`}</div>
   <p class="mt-3 px-2 text-center text-[11px] text-slate-400">Classement selon vos ❤️. Conditions en direct (Open-Meteo), infos repérées en 2026, à vérifier sur place.</p>`}`;
 }
+function beachDeck(list) {
+  ensureBeachPhotos();
+  if (!list.length) return `<div class="rounded-3xl bg-white p-8 text-center shadow-sm"><div class="text-6xl">🎉</div><div class="mt-3 text-xl font-black">Tu as vu toutes les plages !</div><div class="mt-5 grid gap-2">${btn("🏆 Voir le classement", "APP.bView('list')")}${(S.bSkip || []).length ? `<button onclick="APP.bUnskip()" class="py-2 text-sm font-bold text-slate-500">Revoir les plages passées</button>` : ""}</div></div>`;
+  const b = list[0], c = (S.beachCond || {})[b.id], img = imgCache["plage:" + b.id];
+  return `<div class="relative overflow-hidden rounded-[28px] bg-white shadow-xl">
+    <button onclick="APP.openBeach('${b.id}')" class="block w-full text-left">
+      <div class="relative h-72 bg-gradient-to-br from-sky-400 to-cyan-300">${img ? `<img src="${esc(img)}" referrerpolicy="no-referrer" class="h-full w-full object-cover" onerror="this.remove()">` : `<div class="grid h-full place-items-center text-8xl">🏖️</div>`}
+        <div class="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 to-transparent p-4 pt-16 text-white"><div class="text-xs font-bold uppercase text-white/80">📍 ${esc(b.town)} · ${FOULE[b.foule]}</div><div class="text-2xl font-black leading-tight">${esc(b.name)}</div>
+          <div class="mt-2 flex flex-wrap gap-1">${beachChips(b, c).map((t) => `<span class="rounded-full bg-white/20 px-2 py-0.5 text-[11px] font-bold backdrop-blur">${t}</span>`).join("")}</div></div></div>
+      <p class="p-4 text-[15px] text-slate-700">${esc(b.note)}<span class="mt-1 block text-sm font-bold text-sky-700">Touche pour tous les détails ›</span></p></button>
+    <div class="grid grid-cols-3 gap-2 px-4 pb-4"><button onclick="APP.bDeck('${b.id}',-1)" class="press rounded-2xl bg-rose-50 py-4 text-2xl">👎</button><button onclick="APP.bDeck('${b.id}',0)" class="press rounded-2xl bg-slate-100 py-4 text-sm font-bold text-slate-500">Passer</button><button onclick="APP.bDeck('${b.id}',1)" class="press rounded-2xl bg-emerald-50 py-4 text-2xl">❤️</button></div>
+    <div class="pb-3 text-center text-xs text-slate-400">${BL().length - list.length + 1} / ${BL().length}</div></div>`;
+}
+function bDeck(id, v) { if (v) vote(id, v); else { (S.bSkip ||= []).push(id); renderView(); } }
 async function ensureBeachPhotos() {
   const todo = BL().filter((b) => imgCache["plage:" + b.id] === undefined).slice(0, 4);
   for (const b of todo) {
     imgCache["plage:" + b.id] = "";
-    try { const d = await api("GET", null, `?name=${encodeURIComponent(b.name + " " + b.town.split(" (")[0])}`, "/api/preview"); imgCache["plage:" + b.id] = d.image || ""; } catch {}
+    try { const d = await api("GET", null, `?name=${encodeURIComponent(b.name + " " + b.town.split(" (")[0])}&ai=0`, "/api/preview"); imgCache["plage:" + b.id] = d.image || ""; } catch {}
     try { localStorage.setItem("vac_imgs", JSON.stringify(imgCache)); } catch {}
     const el = document.querySelector(`[data-bimg="${b.id}"]`); if (el && imgCache["plage:" + b.id]) { const r = el.querySelector("span"); el.innerHTML = `<img src="${esc(imgCache["plage:" + b.id])}" referrerpolicy="no-referrer" class="h-full w-full object-cover" onerror="this.remove()">`; if (r) el.appendChild(r); }
   }
@@ -3353,7 +3383,7 @@ const installCard = () => isStandalone() || ls.get("vac_install_dismiss") ? "" :
   <div class="mt-3 grid grid-cols-3 gap-2"><button onclick="APP.installTip()" class="press col-span-2 rounded-xl bg-orange-500 py-2.5 text-sm font-bold">Comment faire ?</button><button onclick="localStorage.setItem('vac_install_dismiss','1');APP.go('home')" class="rounded-xl bg-white/10 py-2.5 text-xs font-bold">C'est fait</button></div></div>`;
 
 // ---------- Démarrage ----------
-window.APP = { listVote, voteMode: (v) => { S.voteList = v; try { localStorage.setItem('vac_votelist', v ? '1' : ''); } catch {} renderView(); }, setLive, simReset, expPickAct, expActInfo, whenOk, slotAll, slotFam, pickWhen, doShare, slotSheet, slotGo, simStart, simStop, simAs, simBackToMe, simPanel, clubDown: clubPressStart, clubUp: clubPressEnd, clubStart, clubOrder, clubHelp, clubClose, clubToggle, openBeach, reportJelly, beachToPlan, parkTip, bSort: (k) => { S.bSort = k; renderView(); }, bFilter: (k) => { toggleIn((S.bF ||= new Set()), k); renderView(); }, bMap: () => { S.bMap = !S.bMap; renderView(); }, rxAdd, rxUndo, rxAnalyze, rxReset, openReceipt, rxZoom, rxSearch: (v) => { S.rxq = v; clearTimeout(S._rxt); S._rxt = setTimeout(() => { renderView(); const i = document.querySelector('input[oninput*=rxSearch]'); if (i) { i.focus(); i.setSelectionRange(v.length, v.length); } }, 300); }, mapStyle: () => CUR_MAP && CUR_MAP.style(), roundFor: (rid, pid) => { S.roundFor = pid; openRound(rid); }, rsvpToggle, rsvpAll, copyAdminLink, remindFam, remindAll, refreshStatus: () => { S.status = null; renderView(); }, mapVilla, mapMe, mapKind: (k) => { const f = mapF(); f.has(k) ? f.delete(k) : f.add(k); renderView(); }, planOuting, saveOuting, rsvpNo, copyBooking, searchAny, quickHeart, guideOS: setGuideOS, nativeInstall, testNotif, geoToggle, geoRefresh, newRound, startRound, openRound, orderDrink, helpRound, serveRound, addSelf, onbStep, famType, famPick, installTip, famTab: (t) => { S.famTab = t; renderView(); }, addFamItem, fillPacking, toggleFamItem, buyFamItem, saveBuy, assignFamItem, setFamWho, resetPacking, newBet, saveBet, addBetIdea, answerBet, saveAnswer, revealBet, saveResult, setKind: (k) => { S.kind = k; S.actTab = null; S.actF = new Set(); renderView(); }, toggleShare, pickVis, pickLvl, shareInvite, expenseFromAct, enableNotifs, disableNotifs, sendMsg, delMsg, restore, adminSheet, adminLogin, delFamily, autoChores, takeChore, startOnboarding, onbNext, onbAdd, onbDel, onbMe, onbBack, onbCancel, onbFinish, onbDone, pickPersonScreen, pickPerson, shopType, shopSubmit, addShopItem, lpStart, lpEnd, tileTap, editShop, saveShopSpec, pickDur, editMeal, saveMeal, autoMeals, choreDay: (d) => { S.choreDay = d; renderView(); }, toggleChore, swapChore, setChore, editTrip, saveTrip, addPayment, savePayment, editVillaPrice, saveVillaPrice, newPoll, savePoll, votePoll, delPoll, newDefi, addDefi, givePoints, savePoints, planMode: (m) => { S.planMode = m; renderView(); }, actTab: (t) => { S.tab = "acts"; S.actTab = t; renderView(); window.scrollTo({ top: 0 }); }, deckVote, deckSkip, unskip, openIdea, showDetails, pickCat, pasteLink, go, login, pick, switchFam, filter: (f) => { toggleIn(actF(), f); renderView(); }, vote, openPropose, fetchPreview, calcRoute, submitAct, proposeIdea,
+window.APP = { listVote, voteMode: (v) => { S.voteList = v; try { localStorage.setItem('vac_votelist', v ? '1' : ''); } catch {} renderView(); }, setLive, simReset, expPickAct, expActInfo, whenOk, slotAll, slotFam, pickWhen, doShare, slotSheet, slotGo, simStart, simStop, simAs, simBackToMe, simPanel, clubDown: clubPressStart, clubUp: clubPressEnd, clubStart, clubOrder, clubHelp, clubClose, clubToggle, openBeach, reportJelly, beachToPlan, parkTip, bSort: (k) => { S.bSort = k; renderView(); }, bFilter: (k) => { toggleIn((S.bF ||= new Set()), k); renderView(); }, bMap: () => { S.bView = S.bView === "map" ? "list" : "map"; renderView(); }, bView: (v) => { S.bView = v; renderView(); window.scrollTo({ top: 0 }); }, bDeck, bUnskip: () => { S.bSkip = []; renderView(); }, rxAdd, rxUndo, rxAnalyze, rxReset, openReceipt, rxZoom, rxSearch: (v) => { S.rxq = v; clearTimeout(S._rxt); S._rxt = setTimeout(() => { renderView(); const i = document.querySelector('input[oninput*=rxSearch]'); if (i) { i.focus(); i.setSelectionRange(v.length, v.length); } }, 300); }, mapStyle: () => CUR_MAP && CUR_MAP.style(), roundFor: (rid, pid) => { S.roundFor = pid; openRound(rid); }, rsvpToggle, rsvpAll, copyAdminLink, remindFam, remindAll, refreshStatus: () => { S.status = null; renderView(); }, mapVilla, mapMe, mapKind: (k) => { const f = mapF(); f.has(k) ? f.delete(k) : f.add(k); renderView(); }, planOuting, saveOuting, rsvpNo, copyBooking, searchAny, quickHeart, guideOS: setGuideOS, nativeInstall, testNotif, geoToggle, geoRefresh, newRound, startRound, openRound, orderDrink, helpRound, serveRound, addSelf, onbStep, famType, famPick, installTip, famTab: (t) => { S.famTab = t; renderView(); }, addFamItem, fillPacking, toggleFamItem, buyFamItem, saveBuy, assignFamItem, setFamWho, resetPacking, newBet, saveBet, addBetIdea, answerBet, saveAnswer, revealBet, saveResult, setKind: (k) => { S.kind = k; S.actTab = null; S.actF = new Set(); renderView(); }, toggleShare, pickVis, pickLvl, shareInvite, expenseFromAct, enableNotifs, disableNotifs, sendMsg, delMsg, restore, adminSheet, adminLogin, delFamily, autoChores, takeChore, startOnboarding, onbNext, onbAdd, onbDel, onbMe, onbBack, onbCancel, onbFinish, onbDone, pickPersonScreen, pickPerson, shopType, shopSubmit, addShopItem, lpStart, lpEnd, tileTap, editShop, saveShopSpec, pickDur, editMeal, saveMeal, autoMeals, choreDay: (d) => { S.choreDay = d; renderView(); }, toggleChore, swapChore, setChore, editTrip, saveTrip, addPayment, savePayment, editVillaPrice, saveVillaPrice, newPoll, savePoll, votePoll, delPoll, newDefi, addDefi, givePoints, savePoints, planMode: (m) => { S.planMode = m; renderView(); }, actTab: (t) => { S.tab = "acts"; S.actTab = t; renderView(); window.scrollTo({ top: 0 }); }, deckVote, deckSkip, unskip, openIdea, showDetails, pickCat, pasteLink, go, login, pick, switchFam, filter: (f) => { toggleIn(actF(), f); renderView(); }, vote, openPropose, fetchPreview, calcRoute, submitAct, proposeIdea,
   openAct, editAct, delAct, rsvp, addCom, delCom, openSchedule, unschedule, pickForSlot, exportIcs, openExpense, submitExpense,
   toggleShop, clearShop, editVilla, saveVilla, editFam, saveFam, editMember, saveMember, delMember, uploadPhotos, viewPhoto, closeViewer, setCover, delPhoto, viewUrl, fetchListingPhotos, closeSheet, remove, installTip };
 

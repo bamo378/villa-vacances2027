@@ -181,7 +181,7 @@ export default {
         if (pathname === "/api/trash") return await handleTrash(req, env);
         if (pathname === "/api/admin/check") return json({ admin: await isAdmin(req, env) });
         if (pathname.startsWith("/api/push/")) return await handlePush(req, env, json, ctx, isAdmin);
-        if (pathname === "/api/preview") return await handlePreview(req, json);
+        if (pathname === "/api/preview") return await handlePreview(req, json, env);
         if (pathname === "/api/club" || pathname === "/api/club/admin") return await handleClub(req, env, json, ctx, isAdmin);
         if (pathname === "/api/maps") {
           // Clé Google Maps servie avec un plafond journalier (300 chargements de carte/jour) : au-delà, l'appli repasse sur la carte gratuite

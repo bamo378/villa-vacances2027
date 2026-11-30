@@ -167,7 +167,33 @@ async function wikiSummary(q) {
   return null;
 }
 
-export async function handlePreview(req, json) {
+// Lecture intelligente de la page par l'IA de Cloudflare (Workers AI) : complète ce que les balises n'ont pas donné
+function pageText(html) {
+  return html.replace(/<script[\s\S]*?<\/script>/gi, " ").replace(/<style[\s\S]*?<\/style>/gi, " ").replace(/<noscript[\s\S]*?<\/noscript>/gi, " ")
+    .replace(/<(br|p|div|li|h\d|tr)[^>]*>/gi, "\n").replace(/<[^>]+>/g, " ").replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/&#39;|&rsquo;/g, "'").replace(/[ \t]+/g, " ").replace(/\n\s*\n+/g, "\n").trim();
+}
+async function aiExtract(env, text, url, kindHint) {
+  if (!env || !env.AI || !text) return null;
+  const prompt = `Voici le texte d'une page web (${url}) qui présente ${kindHint === "resto" ? "un restaurant" : "une activité, un lieu ou un restaurant"} près de Cannes / Mougins (France).
+Extrais les infos utiles pour des familles en vacances. Réponds UNIQUEMENT avec un objet JSON valide :
+{"title": string, "kind": "activity"|"resto", "description": string (2 phrases max, en français, donne envie), "place": string|null (adresse ou ville), "price": string|null (ex: "25 € adulte · 18 € enfant" ou "Gratuit"), "priceLevel": "€"|"€€"|"€€€"|"€€€€"|null (restaurants), "duration": "1–2 h"|"½ journée"|"Journée"|"Soirée"|null, "kids": boolean|null (adapté aux enfants), "minAge": number|null, "category": "Plage"|"Aquatique"|"Excursion"|"Culture"|"Nature"|"Sport"|"Gourmand"|"Soirée"|"Autre", "cuisine": string|null, "phone": string|null, "hours": string|null (horaires d'ouverture résumés), "closed": string|null (jours de fermeture), "booking": boolean|null (réservation conseillée), "terrace": boolean|null}
+N'invente rien : mets null si l'info n'est pas dans le texte.
+
+TEXTE :
+${text.slice(0, 7000)}`;
+  for (const model of ["@cf/meta/llama-3.3-70b-instruct-fp8-fast", "@cf/mistralai/mistral-small-3.1-24b-instruct"]) {
+    try {
+      const r = await env.AI.run(model, { messages: [{ role: "user", content: prompt }], max_tokens: 900, temperature: 0 });
+      const out = r && (r.response ?? r.result?.response);
+      if (out && typeof out === "object") return out;
+      const m = String(out || "").replace(/```json|```/g, "").match(/\{[\s\S]*\}/);
+      if (m) return JSON.parse(m[0]);
+    } catch {}
+  }
+  return null;
+}
+
+export async function handlePreview(req, json, env) {
   const p = new URL(req.url).searchParams;
   const rt = p.get("route");
   if (rt) { const [la, lo] = rt.split(",").map(Number); return json(await route(Number(p.get("vlat") || 43.597), Number(p.get("vlon") || 7.011), la, lo)); }
@@ -178,8 +204,14 @@ export async function handlePreview(req, json) {
     const res = { title: name };
     if (pl) Object.assign(res, { lat: pl.lat, lon: pl.lon, place: pl.place, phone: pl.phone, url: pl.url, hours: pl.hours, cuisine: pl.cuisine, isResto: ["restaurant", "fast_food", "cafe", "bar", "pub"].includes(pl.osmType) });
     if (wk && wk.title && name.toLowerCase().split(/\s+/).some((w) => w.length > 3 && wk.title.toLowerCase().includes(w))) { if (wk.image) res.image = wk.image; if (wk.extract) res.description = wk.extract.slice(0, 300); }
-    if (!res.image && pl && pl.url) {
-      try { const r = await fetchWithTimeout(pl.url, { headers: { "User-Agent": UA, Accept: "text/html" }, redirect: "follow" }, 5000); const html = (await r.text()).slice(0, 800000); const im = meta(html, ["og:image", "twitter:image"]); if (im && !looksLikeLogo(im)) res.image = new URL(im, pl.url).href; if (!res.description) res.description = meta(html, ["og:description", "description"]); } catch {}
+    let siteText = "";
+    if (pl && pl.url) {
+      try { const r = await fetchWithTimeout(pl.url, { headers: { "User-Agent": UA, Accept: "text/html" }, redirect: "follow" }, 5000); const html = (await r.text()).slice(0, 800000); siteText = pageText(html); const im = meta(html, ["og:image", "twitter:image"]); if (!res.image && im && !looksLikeLogo(im)) res.image = new URL(im, pl.url).href; if (!res.description) res.description = meta(html, ["og:description", "description"]); } catch {}
+    }
+    // Quand on a le site officiel, l'IA le lit pour compléter (prix, horaires, enfants…) — sauf pour la recherche de photo en arrière-plan
+    if (siteText && p.get("ai") !== "0") {
+      const ai = await aiExtract(env, siteText, pl.url, p.get("kind"));
+      if (ai) { res.ai = true; for (const k of ["price", "priceLevel", "duration", "category", "cuisine", "phone", "hours", "closed"]) if (ai[k] && !res[k]) res[k] = String(ai[k]).slice(0, 160); for (const k of ["kids", "booking", "terrace"]) if (typeof ai[k] === "boolean") res[k] = ai[k]; if (ai.minAge) res.minAge = Number(ai.minAge) || null; if (ai.description && (!res.description || res.description.length < 40)) res.description = String(ai.description).slice(0, 400); }
     }
     if (res.lat != null) Object.assign(res, await route(vlat, vlon, res.lat, res.lon));
     return json(res);
@@ -208,6 +240,13 @@ export async function handlePreview(req, json) {
       });
       let html = await r.text();
       if (html.length > 2_000_000) html = html.slice(0, 2_000_000);
+      const finalUrl = r.url || target.href;
+      if (/google\.[a-z.]+\/maps|maps\.app\.goo\.gl|goo\.gl\/maps/.test(finalUrl + target.href)) {
+        const nm = (finalUrl.match(/\/maps\/place\/([^/@]+)/) || [])[1], at = finalUrl.match(/@(-?\d+\.\d+),(-?\d+\.\d+)/), d3 = finalUrl.match(/!3d(-?\d+\.\d+)!4d(-?\d+\.\d+)/);
+        if (nm) res.gmapsName = decodeURIComponent(nm.replace(/\+/g, " "));
+        if (d3) { lat = Number(d3[1]); lon = Number(d3[2]); } else if (at) { lat = Number(at[1]); lon = Number(at[2]); }
+      }
+      res._text = pageText(html);
       const ld = parseJsonLd(html);
       const titleTag = (html.match(/<title[^>]*>([\s\S]*?)<\/title>/i) || [])[1];
       res.title = meta(html, ["og:title", "twitter:title"]) || ld.name || decode(titleTag) || null;
@@ -232,7 +271,29 @@ export async function handlePreview(req, json) {
     } catch {
       res.fetchFailed = true;
     }
+    // Lien Google Maps : on repart du nom du lieu (OpenStreetMap + Wikipédia + site officiel)
+    if (res.gmapsName) {
+      res.title = res.gmapsName;
+      try {
+        const sub = await handlePreview(new Request(`https://x/api/preview?name=${encodeURIComponent(res.gmapsName)}&vlat=${vlat}&vlon=${vlon}`), (o) => o, env);
+        for (const k of ["description", "image", "place", "phone", "hours", "url", "isResto", "cuisine"]) if (sub[k] && !res[k]) res[k] = sub[k];
+        if (lat == null && sub.lat != null) { lat = sub.lat; lon = sub.lon; }
+        if (sub.url) res.officialUrl = sub.url;
+      } catch {}
+    }
+    // L'IA lit la page et complète les infos manquantes
+    const ai = await aiExtract(env, res._text, target.href, p.get("kind"));
+    if (ai) {
+      res.ai = true;
+      if (ai.title && (!res.title || /google maps/i.test(res.title))) res.title = String(ai.title).slice(0, 90);
+      if (ai.description && (!res.description || res.description.length < 40)) res.description = String(ai.description).slice(0, 400);
+      for (const k of ["place", "price", "priceLevel", "duration", "category", "cuisine", "phone", "hours", "closed"]) if (ai[k] && !res[k]) res[k] = String(ai[k]).slice(0, 160);
+      for (const k of ["kids", "booking", "terrace"]) if (typeof ai[k] === "boolean") res[k] = ai[k];
+      if (ai.minAge) res.minAge = Number(ai.minAge) || null;
+      if (ai.kind === "resto") res.isResto = true;
+    }
   }
+  delete res._text;
 
   if ((lat == null || isNaN(lat)) && (q || res.place)) {
     const g = await geocode(q || res.place);
