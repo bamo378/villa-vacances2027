@@ -79,20 +79,42 @@ export async function handlePush(req, env, json, ctx, isAdmin) {
 }
 
 // Rappels automatiques pendant le séjour (heure de Paris)
-export async function scheduled(env) {
+export async function scheduled(env, cron) {
   const now = new Date();
   const paris = new Date(now.toLocaleString("en-US", { timeZone: "Europe/Paris" }));
-  const day = `${paris.getFullYear()}-${String(paris.getMonth() + 1).padStart(2, "0")}-${String(paris.getDate()).padStart(2, "0")}`;
-  const tomorrowD = new Date(paris.getTime() + 86400000);
-  const tomorrow = `${tomorrowD.getFullYear()}-${String(tomorrowD.getMonth() + 1).padStart(2, "0")}-${String(tomorrowD.getDate()).padStart(2, "0")}`;
+  const ymd = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  const day = ymd(paris), tomorrow = ymd(new Date(paris.getTime() + 86400000));
   if (day < "2027-08-06" || day > "2027-08-14") return;
   const { results } = await env.DB.prepare("SELECT data FROM items WHERE col = 'activities'").all();
   const acts = results.map((r) => { try { return JSON.parse(r.data); } catch { return null; } }).filter(Boolean);
   const order = { matin: 0, aprem: 1, soir: 2 };
   const fmt = (list) => list.sort((a, b) => (order[a.part] ?? 9) - (order[b.part] ?? 9)).map((a) => `${a.part === "matin" ? "🌅" : a.part === "soir" ? "🌙" : "☀️"} ${a.title}`).join(" · ");
+  // Départs conseillés (toutes les heures) : 15 à 75 min avant l'heure de départ
+  if (cron === "5 * * * *") {
+    const START = { matin: "09:30", aprem: "14:00", soir: "19:30" };
+    for (const a of acts.filter((x) => x.date === day && x.lat != null && x.visibility !== "private")) {
+      const t = String(a.time || START[a.part] || "").replace("h", ":").match(/^(\d{1,2}):?(\d{2})?/); if (!t) continue;
+      const startMin = Number(t[1]) * 60 + Number(t[2] || 0), drive = Number(a.driveMin) || 20;
+      const depart = startMin - drive - 10, nowMin = paris.getHours() * 60 + paris.getMinutes(), until = depart - nowMin;
+      if (until < 15 || until > 75) continue;
+      const flag = `dep_${a.id}_${day}`;
+      if (await env.DB.prepare("SELECT v FROM config WHERE k = ?1").bind(flag).first()) continue;
+      await env.DB.prepare("INSERT OR REPLACE INTO config (k, v) VALUES (?1, '1')").bind(flag).run();
+      const hh = `${Math.floor(depart / 60)}h${String(depart % 60).padStart(2, "0")}`;
+      await broadcast(env, { title: `🚗 Départ conseillé vers ${hh}`, body: `${a.title} (${drive} min de route sans bouchons). Vérifie le trafic sur Waze avant de partir.` });
+    }
+    return;
+  }
   if (paris.getHours() < 12) {
     const today = acts.filter((a) => a.date === day);
-    await broadcast(env, { title: "☀️ Bonjour la villa !", body: (today.length ? `Aujourd'hui : ${fmt(today)}. ` : "") + "Pensez à vos tâches du jour 🧹" });
+    let heat = "";
+    try {
+      const w = await (await fetch("https://api.open-meteo.com/v1/forecast?latitude=43.597&longitude=7.011&daily=uv_index_max,temperature_2m_max&timezone=Europe%2FParis&forecast_days=1")).json();
+      const uv = w.daily.uv_index_max[0], tmax = w.daily.temperature_2m_max[0];
+      if (uv >= 6) heat += ` ☀️ UV ${Math.round(uv)} ${uv >= 8 ? "très fort" : "fort"} de 12h à 16h : crème et chapeau pour les enfants.`;
+      if (tmax >= 33) heat += ` 🔥 ${Math.round(tmax)}° prévus, buvez beaucoup.`;
+    } catch {}
+    await broadcast(env, { title: "☀️ Bonjour la villa !", body: (today.length ? `Aujourd'hui : ${fmt(today)}. ` : "") + "Pensez à vos tâches du jour 🧹" + heat });
   } else {
     const tm = acts.filter((a) => a.date === tomorrow);
     if (tm.length) await broadcast(env, { title: "📅 Demain au programme", body: `${fmt(tm)} — dites si vous venez !` });

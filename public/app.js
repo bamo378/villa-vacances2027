@@ -118,7 +118,7 @@ async function remove(col, id) {
   catch (e) { if (e.message === "403") { toast("🔐 Réservé à l'admin"); load(true); } else toast("⚠️ Pas de réseau"); }
 }
 
-const ALL_COLS = ["families", "activities", "votes", "rsvp", "comments", "expenses", "shopping", "settings", "photos", "meals", "chores", "trips", "payments", "polls", "pollvotes", "points", "challenges", "messages", "bets", "betanswers", "famitems", "rounds", "roundorders", "locs"];
+const ALL_COLS = ["families", "activities", "votes", "rsvp", "comments", "expenses", "shopping", "settings", "photos", "meals", "chores", "trips", "payments", "polls", "pollvotes", "points", "challenges", "messages", "bets", "betanswers", "famitems", "rounds", "roundorders", "locs", "reports"];
 // Trajet estimé depuis la villa quand le calcul d'itinéraire n'a pas abouti (vol d'oiseau × 1,35)
 function estTravel(lat, lon) {
   const v = (S.data && S.data.settings && settings().villa) || { lat: 43.597, lon: 7.011 };
@@ -187,8 +187,8 @@ function render() {
   app.innerHTML = `
     <main id="view" class="mx-auto max-w-xl px-4 pb-28 safe-t"></main>
     <nav class="fixed inset-x-0 bottom-0 z-40 border-t border-slate-200 bg-white/95 backdrop-blur safe-b">
-      <div class="mx-auto grid max-w-xl grid-cols-6">
-        ${navBtn("home", "🏠", "Accueil")}${navBtn("acts", "🎯", "Activités")}${navBtn("restos", "🍽️", "Restos")}${navBtn("plan", "📅", "Programme")}${navBtn("money", "💶", "Dépenses")}${navBtn("more", "☰", "Plus")}
+      <div class="mx-auto grid max-w-xl grid-cols-7">
+        ${navBtn("home", "🏠", "Accueil")}${navBtn("acts", "🎯", "Activités")}${navBtn("restos", "🍽️", "Restos")}${navBtn("beach", "🏖️", "Plages")}${navBtn("plan", "📅", "Planning")}${navBtn("money", "💶", "Dépenses")}${navBtn("more", "☰", "Plus")}
       </div>
     </nav>`;
   renderView();
@@ -200,11 +200,12 @@ function renderView() {
   const v = $("#view");
   if (!v || !S.data) return;
   document.querySelectorAll("nav [data-tab]").forEach((b) => { const on = navActive(b.dataset.tab); b.classList.toggle("text-orange-600", on); b.classList.toggle("text-slate-500", !on); });
-  const views = { home: viewHome, acts: viewActs, plan: viewPlan, money: viewMoney, more: viewMore };
+  const views = { home: viewHome, acts: viewActs, beach: viewBeaches, plan: viewPlan, money: viewMoney, more: viewMore };
   v.innerHTML = views[S.tab]();
   if (S.tab === "home") loadWeather();
   if (S.tab === "plan" && !S.weather) fetchWeather().then(() => { if (S.tab === "plan" && S.weather) renderView(); });
   if (S.tab === "more" && S.sub === "geo") initGeoMap();
+  if (S.tab === "beach" && S.bMap) initBeachMap();
   if (S.tab === "acts") { attachDeck(); if (S.actTab === "map") initMap(); }
   if (!listingPhotos().length) fetchListingPhotos();
 }
@@ -450,7 +451,7 @@ async function loadWeather() {
   if (mh && mh.time) mh.time.forEach((t, i) => { if (t.endsWith("T14:00") && mh.sea_surface_temperature[i] != null) seaDay[t.slice(0, 10)] = mh.sea_surface_temperature[i]; });
   const cur = S.weather.current || {}, mc = (S.marine && S.marine.current) || {};
   const el2 = $("#weather"); if (!el2) return;
-  el2.innerHTML = `
+  el2.innerHTML = `${heatAlert()}
     <div class="mb-3 grid grid-cols-3 gap-2 text-center">
       <div class="rounded-2xl bg-orange-50 p-2"><div class="text-[11px] font-bold text-orange-700">☀️ Air</div><div class="text-lg font-black">${cur.temperature_2m != null ? Math.round(cur.temperature_2m) + "°" : "–"}</div></div>
       <div class="rounded-2xl bg-sky-50 p-2"><div class="text-[11px] font-bold text-sky-700">🌊 Mer</div><div class="text-lg font-black">${mc.sea_surface_temperature != null ? Math.round(mc.sea_surface_temperature) + "°" : "–"}</div>${mc.wave_height != null ? `<div class="text-[10px] text-sky-700">vagues ${mc.wave_height.toFixed(1)} m</div>` : ""}</div>
@@ -892,8 +893,9 @@ function openAct(id) {
     ${a.description ? `<p class="mt-3 whitespace-pre-line text-[15px] text-slate-700">${esc(a.description)}</p>` : ""}
     <div class="mt-4 grid grid-cols-2 gap-2">
       ${safeUrl(a.url) ? `<a href="${esc(safeUrl(a.url))}" target="_blank" rel="noopener" class="press rounded-2xl bg-slate-900 py-3 text-center text-sm font-bold text-white">🔗 Ouvrir le lien</a>` : `<a href="https://www.google.com/search?q=${encodeURIComponent(a.title + " " + (a.place || ""))}" target="_blank" class="press rounded-2xl bg-slate-900 py-3 text-center text-sm font-bold text-white">🔎 Rechercher</a>`}
-      ${a.lat ? `<a href="${dirUrl(a.lat, a.lon)}" target="_blank" class="press rounded-2xl bg-sky-50 py-3 text-center text-sm font-bold text-sky-700">🧭 Itinéraire</a>` : a.place ? `<a href="${mapsUrl(a.place)}" target="_blank" class="press rounded-2xl bg-sky-50 py-3 text-center text-sm font-bold text-sky-700">🗺️ Carte</a>` : ""}
+      ${!a.lat && a.place ? `<a href="${mapsUrl(a.place)}" target="_blank" class="press rounded-2xl bg-sky-50 py-3 text-center text-sm font-bold text-sky-700">🗺️ Carte</a>` : ""}
     </div>
+    ${a.lat ? goButtons(a.lat, a.lon) + parkingBlock("act:" + a.id, a.lat, a.lon, "") : ""}
     <div class="mt-4 rounded-2xl bg-slate-50 p-3">
       <div class="grid grid-cols-2 gap-2">
         <button onclick="APP.vote('${id}',1);APP.openAct('${id}')" class="press rounded-2xl py-3 font-black ${v.mine > 0 ? "bg-emerald-500 text-white" : "bg-white text-emerald-700"}">👍 ${v.up}</button>
@@ -916,6 +918,7 @@ function openAct(id) {
       <button onclick="APP.editAct('${id}')" class="press rounded-2xl bg-slate-100 py-3 text-sm font-bold">✏️ Modifier</button>
       <button onclick="APP.delAct('${id}')" class="press rounded-2xl bg-rose-50 py-3 text-sm font-bold text-rose-600">🗑️ Supprimer</button>
     </div>`);
+  if (a.lat) loadParkings("act:" + a.id, a.lat, a.lon);
 }
 // ---------- 🍽️ Resto : « On y va ? » ----------
 const outingWhen = (a) => `${a.date === localDate() ? "aujourd'hui" : dayLabel(a.date, true)} ${a.part === "soir" ? "soir" : "midi"}`;
@@ -1405,7 +1408,7 @@ function viewMore() {
     <div class="px-1 pt-3 text-xs font-black uppercase tracking-wider text-slate-400">Infos</div>
     ${item("villa", "🏡", "La villa", "Photos, équipements, règles")}
     ${item("album", "📸", "Album souvenirs", `${photosOf("souvenirs").length} photo${photosOf("souvenirs").length > 1 ? "s" : ""} partagée${photosOf("souvenirs").length > 1 ? "s" : ""}`)}
-    ${item("beach", "🏖️", "Plages & marchés", "Les meilleurs coins autour")}
+    ${item("beach", "🧺", "Marchés", "Marchés provençaux autour")}
     ${item("sos", "🚑", "Urgences", "Hôpitaux, numéros utiles")}
     ${item("fams", "👨‍👩‍👧‍👦", "Les familles", "Noms, nombre de personnes")}
     <a href="/comparatif.html" class="press flex w-full items-center gap-4 rounded-3xl bg-white p-4 shadow-sm"><span class="text-3xl">🗂️</span><span class="flex-1"><span class="block font-black">Ancien comparatif des villas</span><span class="text-sm text-slate-500">Les 16 villas étudiées</span></span><span class="text-xl text-slate-300">›</span></a>
@@ -1554,7 +1557,7 @@ function viewSos() {
 function viewBeach() {
   const row = (x) => `<a href="${mapsUrl(x.maps)}" target="_blank" class="press block border-t border-slate-100 py-3 first:border-0"><div class="flex items-center justify-between"><div class="font-bold">${esc(x.name)}</div><span class="text-sky-600">🗺️</span></div><div class="text-sm text-slate-500">${esc(x.note)}</div></a>`;
   return `${back("Plages & marchés", "Les plages sont à ~15–35 min en voiture")}
-  <div class="space-y-4">${card(`<div class="mb-1 font-black">🏖️ Plages familles</div>${window.BEACHES.map(row).join("")}`)}${card(`<div class="mb-1 font-black">🧺 Marchés</div>${window.MARKETS.map(row).join("")}`)}
+  <div class="space-y-4"><button onclick="APP.go('beach')" class="press flex w-full items-center gap-3 rounded-3xl bg-gradient-to-r from-sky-500 to-cyan-400 p-4 text-left text-white shadow-sm"><span class="text-3xl">🏖️</span><span class="flex-1"><span class="block font-black">${BL().length} plages classées</span><span class="text-sm text-white/85">Distance, conditions du jour, parkings</span></span><span class="text-2xl">›</span></button>${card(`<div class="mb-1 font-black">🧺 Marchés</div>${window.MARKETS.map(row).join("")}`)}
   <p class="px-2 text-xs text-slate-400">Horaires repérés en 2026, à revérifier sur place.</p></div>`;
 }
 function viewFams() {
@@ -1774,8 +1777,8 @@ function baseLayer(map, withCtl) {
   show(cur);
   L.control.zoom({ position: "topright" }).addTo(map);
 }
-const villaPin = () => L.divIcon({ className: "", iconSize: [0, 0], html: `<div style="transform:translate(-50%,-100%)" class="flex flex-col items-center"><div class="grid h-11 w-11 place-items-center rounded-2xl bg-slate-900 text-2xl shadow-xl ring-4 ring-white">🏡</div><div class="-mt-1 h-3 w-3 rotate-45 bg-slate-900"></div></div>` });
-const photoPin = (a, on) => L.divIcon({ className: "", iconSize: [0, 0], html: `<div style="transform:translate(-50%,-100%)" class="flex flex-col items-center transition-transform ${on ? "scale-125" : ""}"><div class="h-12 w-12 overflow-hidden rounded-full bg-gradient-to-br ${catBg[a.category] || catBg.Autre} shadow-xl ring-[3px] ${on ? "ring-orange-500" : "ring-white"}">${a.image ? `<img src="${esc(a.image)}" referrerpolicy="no-referrer" class="h-full w-full object-cover" onerror="this.remove()">` : ""}<div class="grid h-full w-full place-items-center text-2xl" style="margin-top:${a.image ? "-100%" : "0"}">${a.image ? "" : CATS[a.category] || "✨"}</div></div>${votesOf(a.id).up ? `<div class="-mt-2 rounded-full bg-rose-500 px-1.5 text-[10px] font-black text-white shadow">❤️ ${votesOf(a.id).up}</div>` : `<div class="-mt-1 h-2.5 w-2.5 rotate-45 ${on ? "bg-orange-500" : "bg-white"}"></div>`}</div>` });
+const villaPin = () => (`<div style="transform:translate(-50%,-100%)" class="flex flex-col items-center"><div class="grid h-11 w-11 place-items-center rounded-2xl bg-slate-900 text-2xl shadow-xl ring-4 ring-white">🏡</div><div class="-mt-1 h-3 w-3 rotate-45 bg-slate-900"></div></div>`);
+const photoPin = (a, on) => (`<div style="transform:translate(-50%,-100%)" class="flex flex-col items-center transition-transform ${on ? "scale-125" : ""}"><div class="h-12 w-12 overflow-hidden rounded-full bg-gradient-to-br ${catBg[a.category] || catBg.Autre} shadow-xl ring-[3px] ${on ? "ring-orange-500" : "ring-white"}">${a.image ? `<img src="${esc(a.image)}" referrerpolicy="no-referrer" class="h-full w-full object-cover" onerror="this.remove()">` : ""}<div class="grid h-full w-full place-items-center text-2xl" style="margin-top:${a.image ? "-100%" : "0"}">${a.image ? "" : CATS[a.category] || "✨"}</div></div>${votesOf(a.id).up ? `<div class="-mt-2 rounded-full bg-rose-500 px-1.5 text-[10px] font-black text-white shadow">❤️ ${votesOf(a.id).up}</div>` : `<div class="-mt-1 h-2.5 w-2.5 rotate-45 ${on ? "bg-orange-500" : "bg-white"}"></div>`}</div>`);
 const mapList = () => { const k = S.mapKind || curKind(); return pubActs().filter((a) => a.lat && (k === "all" || kindOf(a) === k)).sort((a, b) => score(b) - score(a)); };
 function viewMap() {
   const list = mapList(), k = S.mapKind || curKind();
@@ -1790,31 +1793,90 @@ function viewMap() {
   </div>
   ${missing ? `<p class="mt-2 text-center text-xs text-slate-400">${missing} sans adresse, ajoute le lieu pour les voir ici</p>` : ""}`;
 }
-let MAP = null;
+// ---------- Cartes : Google Maps si disponible (plafonné côté serveur), sinon carte gratuite ----------
+const GM = { state: null, p: null };
+async function gmAllow() {
+  // chaque nouvelle carte Google est comptée par le serveur (300/jour max) ; au-delà, carte gratuite
+  try {
+    const r = await api("GET", null, "", "/api/maps"); if (!r.key) return false;
+    if (GM.state === "ok") return true; if (GM.state === "off") return false;
+    GM.p ||= new Promise((res) => {
+      window.__gmcb = () => res(true); window.gm_authFailure = () => { GM.state = "off"; Object.keys(MAPCACHE).forEach((k) => delete MAPCACHE[k]); renderView(); };
+      const sc = document.createElement("script"); sc.async = true; sc.onerror = () => res(false);
+      sc.src = `https://maps.googleapis.com/maps/api/js?key=${encodeURIComponent(r.key)}&v=weekly&loading=async&language=fr&region=FR&callback=__gmcb`;
+      document.head.appendChild(sc); setTimeout(() => res(false), 10000);
+    }).then(async (ok) => { if (ok) { try { await google.maps.importLibrary("marker"); } catch { ok = false; } } GM.state = ok ? "ok" : "off"; return ok; });
+    return await GM.p;
+  } catch { return false; }
+}
+const MAPCACHE = {};
+let CUR_MAP = null, MAP = null;
+// Crée (ou réutilise) une carte dans el ; renvoie une petite API commune Google / Leaflet
+async function makeMap(el, kind, lat, lon, zoom) {
+  const c = MAPCACHE[kind];
+  if (c && GM.state === "ok") { el.appendChild(c.div); c.api.clear(); c.api.view(lat, lon, zoom); CUR_MAP = c.api; return c.api; }
+  if (await gmAllow()) {
+    const div = document.createElement("div"); div.style.cssText = "position:absolute;inset:0"; el.appendChild(div);
+    const map = new google.maps.Map(div, { center: { lat, lng: lon }, zoom, mapId: "DEMO_MAP_ID", disableDefaultUI: true, zoomControl: false, gestureHandling: "greedy", clickableIcons: false, mapTypeId: mapStyle() === "sat" ? "hybrid" : "roadmap" });
+    let markers = [];
+    const fix = (h) => h.replace("transform:translate(-50%,-100%)", "").replace("transform:translate(-50%,-50%)", "transform:translate(0,50%)");
+    const api = {
+      google: true,
+      add(la, lo, html, onClick, z) { const ct = document.createElement("div"); ct.innerHTML = fix(html); const mk = new google.maps.marker.AdvancedMarkerElement({ map, position: { lat: la, lng: lo }, content: ct, zIndex: z || 0 }); if (onClick) mk.addListener("click", onClick); markers.push(mk); return { set(h) { ct.innerHTML = fix(h); }, z(v) { mk.zIndex = v; }, ll: [la, lo], move(a2, b2) { mk.position = { lat: a2, lng: b2 }; } }; },
+      clear() { markers.forEach((m) => (m.map = null)); markers = []; },
+      fit(pts, pad) { if (pts.length < 2) return; const b = new google.maps.LatLngBounds(); pts.forEach((x) => b.extend({ lat: x[0], lng: x[1] })); map.fitBounds(b, pad || 50); google.maps.event.addListenerOnce(map, "idle", () => { if (map.getZoom() > 14) map.setZoom(14); }); },
+      fly(la, lo, z) { map.panTo({ lat: la, lng: lo }); if (z) map.setZoom(z); },
+      pan(la, lo) { map.panTo({ lat: la, lng: lo }); },
+      view(la, lo, z) { map.setCenter({ lat: la, lng: lo }); map.setZoom(z); },
+      style() { const sat = map.getMapTypeId() !== "hybrid"; map.setMapTypeId(sat ? "hybrid" : "roadmap"); try { localStorage.setItem("vac_mapstyle", sat ? "sat" : "plan"); } catch {} styleLabels(); },
+    };
+    MAPCACHE[kind] = { div, api }; CUR_MAP = api; return api;
+  }
+  await loadLeaflet();
+  const map = L.map(el, { zoomControl: false, tap: true }).setView([lat, lon], zoom);
+  baseLayer(map);
+  const icon = (html) => L.divIcon({ className: "", iconSize: [0, 0], html });
+  let markers = [];
+  const api = {
+    google: false,
+    add(la, lo, html, onClick, z) { const mk = L.marker([la, lo], { icon: icon(html), zIndexOffset: z || 0 }).addTo(map); if (onClick) mk.on("click", onClick); markers.push(mk); return { set(h) { mk.setIcon(icon(h)); }, z(v) { mk.setZIndexOffset(v); }, ll: [la, lo], move(a2, b2) { mk.setLatLng([a2, b2]); } }; },
+    clear() { markers.forEach((m) => map.removeLayer(m)); markers = []; },
+    fit(pts, pad) { if (pts.length > 1) map.fitBounds(pts, { padding: [pad || 40, pad || 40], maxZoom: 14 }); },
+    fly(la, lo, z) { map.flyTo([la, lo], z || map.getZoom()); },
+    pan(la, lo) { map.panTo([la, lo], { animate: true }); },
+    view(la, lo, z) { map.setView([la, lo], z); },
+    style() { map._toggleStyle(); styleLabels(); },
+  };
+  CUR_MAP = api; return api;
+}
+const styleLabels = () => { const lab = mapStyle() === "sat" ? "🗺️<span>Plan</span>" : "🛰️<span>Satellite</span>"; document.querySelectorAll(".mapStyleBtn,#mapStyleBtn").forEach((b) => (b.innerHTML = lab)); };
+const styleBtn = () => `<button onclick="APP.mapStyle()" class="mapStyleBtn press flex w-10 flex-col items-center rounded-xl bg-white py-1.5 text-lg leading-none shadow-lg [&>span]:mt-0.5 [&>span]:text-[8px] [&>span]:font-black">${mapStyle() === "sat" ? "🗺️<span>Plan</span>" : "🛰️<span>Satellite</span>"}</button>`;
+const mapFail = (el) => { el.innerHTML = `<p class="p-6 text-center text-sm text-slate-500">Carte indisponible (réseau).</p>`; };
 async function initMap() {
   const el = $("#map"); if (!el || el._done) return; el._done = true;
-  try { await loadLeaflet(); } catch { el.innerHTML = `<p class="p-6 text-center text-sm text-slate-500">Carte indisponible (réseau).</p>`; return; }
   const v = settings().villa, list = mapList();
-  const map = L.map(el, { zoomControl: false, attributionControl: true, tap: true }).setView([v.lat, v.lon], 11); MAP = map;
-  baseLayer(map);
-  L.marker([v.lat, v.lon], { icon: villaPin(), zIndexOffset: 1000 }).addTo(map);
+  let map; try { map = await makeMap(el, "acts", v.lat, v.lon, 11); } catch { return mapFail(el); }
+  MAP = map;
+  map.add(v.lat, v.lon, villaPin(), null, 1000);
   const markers = {}, pts = [[v.lat, v.lon]];
   const focus = (id, scroll) => {
-    Object.entries(markers).forEach(([k, m]) => { m.setIcon(photoPin(m._a, k === id)); m.setZIndexOffset(k === id ? 900 : 0); });
-    const m = markers[id]; if (m) map.panTo(m.getLatLng(), { animate: true });
+    Object.entries(markers).forEach(([k, m]) => { m.set(photoPin(m._a, k === id)); m.z(k === id ? 900 : 0); });
+    const m = markers[id]; if (m) map.pan(m.ll[0], m.ll[1]);
     if (scroll) { const c = document.querySelector(`#mapCards [data-id="${id}"]`); c && c.scrollIntoView({ behavior: "smooth", inline: "center", block: "nearest" }); }
   };
-  list.forEach((a) => { const m = L.marker([a.lat, a.lon], { icon: photoPin(a, false) }).addTo(map).on("click", () => focus(a.id, true)); m._a = a; markers[a.id] = m; pts.push([a.lat, a.lon]); });
-  if (pts.length > 1) map.fitBounds(pts, { paddingTopLeft: [30, 60], paddingBottomRight: [30, 120], maxZoom: 13 });
+  list.forEach((a) => { const m = map.add(a.lat, a.lon, photoPin(a, false), () => focus(a.id, true)); m._a = a; markers[a.id] = m; pts.push([a.lat, a.lon]); });
+  map.fit(pts, 60);
   const cards = $("#mapCards");
   if (cards) { let t; cards.addEventListener("scroll", () => { clearTimeout(t); t = setTimeout(() => { const mid = cards.scrollLeft + cards.clientWidth / 2; let best = null, bd = 1e9; cards.querySelectorAll("[data-id]").forEach((c) => { const d = Math.abs(c.offsetLeft + c.offsetWidth / 2 - mid); if (d < bd) { bd = d; best = c.dataset.id; } }); if (best) focus(best, false); }, 120); }, { passive: true }); }
 }
-function mapVilla() { const v = settings().villa; MAP && MAP.flyTo([v.lat, v.lon], 14); }
+function mapVilla() { const v = settings().villa; MAP && MAP.fly(v.lat, v.lon, 14); }
 function mapMe() {
   if (!navigator.geolocation) return toast("Localisation indisponible");
-  navigator.geolocation.getCurrentPosition((p) => { if (!MAP) return; const ll = [p.coords.latitude, p.coords.longitude];
-    if (MAP._me) MAP._me.setLatLng(ll); else MAP._me = L.marker(ll, { icon: L.divIcon({ className: "", iconSize: [0, 0], html: `<div style="transform:translate(-50%,-50%)" class="h-5 w-5 rounded-full bg-sky-500 ring-4 ring-white shadow-lg"></div>` }) }).addTo(MAP);
-    MAP.flyTo(ll, 13); }, () => toast("Autorise la localisation dans les réglages"), { enableHighAccuracy: true, timeout: 15000 });
+  navigator.geolocation.getCurrentPosition((p) => {
+    if (!MAP) return; const ll = [p.coords.latitude, p.coords.longitude];
+    if (MAP._me) MAP._me.move(ll[0], ll[1]); else MAP._me = MAP.add(ll[0], ll[1], `<div style="transform:translate(-50%,-50%)" class="h-5 w-5 rounded-full bg-sky-500 ring-4 ring-white shadow-lg"></div>`, null, 2000);
+    MAP.fly(ll[0], ll[1], 13);
+  }, () => toast("Autorise la localisation dans les réglages"), { enableHighAccuracy: true, timeout: 15000 });
 }
 
 // ---------- Repas ----------
@@ -2154,7 +2216,7 @@ function fetchWeather() {
   if (weatherP) return weatherP;
   const v = settings().villa;
   weatherP = Promise.all([
-    fetch(`https://api.open-meteo.com/v1/forecast?latitude=${v.lat}&longitude=${v.lon}&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,wind_speed_10m_max,wind_gusts_10m_max,wind_direction_10m_dominant&current=temperature_2m,wind_speed_10m,wind_direction_10m&wind_speed_unit=kmh&timezone=Europe%2FParis&forecast_days=16`).then((x) => x.json()),
+    fetch(`https://api.open-meteo.com/v1/forecast?latitude=${v.lat}&longitude=${v.lon}&daily=weather_code,temperature_2m_max,temperature_2m_min,uv_index_max,precipitation_probability_max,wind_speed_10m_max,wind_gusts_10m_max,wind_direction_10m_dominant&current=temperature_2m,wind_speed_10m,wind_direction_10m&wind_speed_unit=kmh&timezone=Europe%2FParis&forecast_days=16`).then((x) => x.json()),
     fetch(`https://marine-api.open-meteo.com/v1/marine?latitude=43.53&longitude=7.03&hourly=sea_surface_temperature&current=sea_surface_temperature,wave_height&timezone=Europe%2FParis&forecast_days=8`).then((x) => x.json()).catch(() => null),
   ]).then(([r, m]) => { S.weather = r; S.marine = m; }).catch(() => { weatherP = null; });
   return weatherP;
@@ -2576,23 +2638,167 @@ function viewGeo() {
     <button onclick="APP.geoToggle()" class="press relative h-8 w-14 shrink-0 rounded-full ${on ? "bg-emerald-500" : "bg-slate-300"}"><span class="absolute top-1 ${on ? "left-7" : "left-1"} h-6 w-6 rounded-full bg-white shadow transition-all"></span></button></div>
     ${on ? `<button onclick="APP.geoRefresh()" class="press mt-3 w-full rounded-2xl bg-slate-100 py-3 text-sm font-bold">🔄 Mettre à jour ma position</button>` : ""}
     <p class="mt-3 rounded-2xl bg-sky-50 p-3 text-xs text-sky-900">ℹ️ Chacun choisit d'activer ou non. La position se met à jour <b>quand l'appli est ouverte</b> (pas en arrière-plan) et disparaît après 12 h. Tu peux la masquer à tout moment.</p>`)}
-  <div id="geomap" class="mt-3 h-[45vh] overflow-hidden rounded-3xl bg-slate-200 shadow-sm"></div>
+  <div class="relative mt-3 h-[45vh] overflow-hidden rounded-3xl bg-slate-200 shadow-sm"><div id="geomap" class="absolute inset-0"></div><div class="absolute bottom-3 right-3 z-[500]">${styleBtn()}</div></div>
   ${list.length ? card(list.map((l) => { const p = person(l.who), f = fam(l.fam) || {}, km = v.lat ? geoKm(v.lat, v.lon, l.lat, l.lon) : null;
     return `<div class="flex items-center gap-3 border-t border-slate-100 py-2.5 first:border-0"><span class="text-2xl">${f.emoji || "🙂"}</span><div class="flex-1"><div class="font-bold">${esc(p.name)}</div><div class="text-xs text-slate-500">${km != null ? (km < 0.2 ? "🏡 À la villa" : `${km < 10 ? km.toFixed(1) : Math.round(km)} km de la villa`) : ""} · ${geoAgo(l.at)}</div></div><a href="https://maps.apple.com/?daddr=${l.lat},${l.lon}" target="_blank" class="press rounded-xl bg-slate-100 px-3 py-2 text-xs font-bold">🧭 Y aller</a></div>`; }).join(""), "mt-3")
   : `<p class="mt-3 text-center text-sm text-slate-400">Personne ne partage sa position pour l'instant.</p>`}`;
 }
 async function initGeoMap() {
   const el = $("#geomap"); if (!el || el._done) return; el._done = true;
-  try { await loadLeaflet(); } catch { el.innerHTML = `<p class="p-6 text-center text-sm text-slate-500">Carte indisponible (réseau).</p>`; return; }
   const v = settings().villa;
-  const map = L.map(el, { zoomControl: false }).setView([v.lat, v.lon], 12);
-  baseLayer(map, true);
-  const pin = (html, cls) => L.divIcon({ className: "", html: `<div style="transform:translate(-50%,-100%)" class="whitespace-nowrap rounded-full ${cls} px-2 py-1 text-xs font-bold shadow-lg">${html}</div>` });
-  L.marker([v.lat, v.lon], { icon: pin("🏡 Villa", "bg-slate-900 text-white") }).addTo(map);
+  let map; try { map = await makeMap(el, "geo", v.lat, v.lon, 12); } catch { return mapFail(el); }
+  const pin = (html, cls) => `<div style="transform:translate(-50%,-100%)" class="whitespace-nowrap rounded-full ${cls} px-2 py-1 text-xs font-bold shadow-lg">${html}</div>`;
+  map.add(v.lat, v.lon, pin("🏡 Villa", "bg-slate-900 text-white"), null, 1000);
   const pts = [[v.lat, v.lon]];
-  geoList().forEach((l) => { const p = person(l.who), f = fam(l.fam) || {}; L.marker([l.lat, l.lon], { icon: pin(`${f.emoji || "🙂"} ${esc(p.name)}`, l.who === meWho() ? "bg-orange-500 text-white" : "bg-white") }).addTo(map); pts.push([l.lat, l.lon]); });
-  if (pts.length > 1) map.fitBounds(pts, { padding: [40, 40], maxZoom: 15 });
+  geoList().forEach((l) => { const p = person(l.who), f = fam(l.fam) || {}; map.add(l.lat, l.lon, pin(`${f.emoji || "🙂"} ${esc(p.name)}`, l.who === meWho() ? "bg-orange-500 text-white" : "bg-white")); pts.push([l.lat, l.lon]); });
+  map.fit(pts, 40);
 }
+
+// =====================================================================
+// ---------- 🏖️ Plages : classement, distance, conditions du jour ----------
+const BL = () => window.BEACH_LIST || [];
+const beach = (id) => BL().find((b) => b.id === id);
+const beachTravel = (b) => estTravel(b.lat, b.lon);
+const FOULE = ["", "🙂 Calme", "😐 Moyen", "😅 Bondé"];
+const jelly = (id) => S.data.reports.filter((r) => r.beachId === id && r.type === "meduses" && Date.now() - r.at < 12 * 3600000);
+let beachCondP = null;
+function beachConditions() {
+  if (S.beachCond || beachCondP) return beachCondP;
+  const L1 = BL(), lat = L1.map((b) => b.lat).join(","), lon = L1.map((b) => b.lon).join(",");
+  beachCondP = Promise.all([
+    fetch(`https://marine-api.open-meteo.com/v1/marine?latitude=${lat}&longitude=${lon}&current=wave_height,sea_surface_temperature&timezone=Europe%2FParis`).then((r) => r.json()).catch(() => null),
+    fetch(`https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&current=wind_speed_10m,wind_gusts_10m&wind_speed_unit=kmh&timezone=Europe%2FParis`).then((r) => r.json()).catch(() => null),
+  ]).then(([m, w]) => {
+    const arr = (x) => (Array.isArray(x) ? x : x ? [x] : []);
+    const mm = arr(m), ww = arr(w), out = {};
+    L1.forEach((b, i) => { const mc = (mm[i] || {}).current || {}, wc = (ww[i] || {}).current || {}; out[b.id] = { wave: mc.wave_height, sea: mc.sea_surface_temperature, wind: wc.wind_speed_10m, gust: wc.wind_gusts_10m }; });
+    // indice de calme : vagues (m) × 30 + vent (km/h)
+    let best = null, bv = 1e9; Object.entries(out).forEach(([id, c]) => { if (c.wave == null && c.wind == null) return; const v = (c.wave || 0) * 30 + (c.wind || 0) + (beach(id).boat ? 5 : 0); c.calm = v; if (v < bv) { bv = v; best = id; } });
+    S.beachCond = out; S.calmest = best;
+    if (S.tab === "beach") renderView();
+  }).catch(() => { beachCondP = null; });
+  return beachCondP;
+}
+const BFILTERS = [["all", "Toutes"], ["kids", "👶 Petits", (b) => b.kids && b.pente], ["mns", "🛟 Surveillée", (b) => b.mns], ["sand", "🏖️ Sable", (b) => b.sol === "sable"], ["park", "🅿️ Parking facile", (b) => /gratuit|grand/i.test(b.parking)], ["calm", "🙂 Peu de monde", (b) => b.foule === 1]];
+function beachChips(b, c) {
+  const t = beachTravel(b), j = jelly(b.id).length;
+  return [b.boat ? "⛴️ bateau" : `🚗 ${t.driveMin} min`, b.sol === "sable" ? "🏖️ sable" : b.sol === "galets" ? "🪨 galets" : "🏖️ sable/galets", b.kids && b.pente ? "👶 petits" : "", b.mns ? "🛟" : "",
+    c && c.wave != null ? `🌊 ${c.wave.toFixed(1)} m` : "", c && c.sea != null ? `🌡️ ${Math.round(c.sea)}°` : "", j ? "🪼 méduses" : ""].filter(Boolean);
+}
+function viewBeaches() {
+  beachConditions();
+  const sort = S.bSort || "best", f = BFILTERS.find((x) => x[0] === S.bFilter);
+  let list = BL().filter(f && f[2] ? f[2] : () => true);
+  const sc = (b) => { const v = votesOf(b.id); return v.up - v.down; };
+  if (sort === "best") list = list.sort((a, b) => sc(b) - sc(a) || a.foule - b.foule || beachTravel(a).driveMin - beachTravel(b).driveMin);
+  if (sort === "near") list = list.sort((a, b) => (a.boat ? 99 : beachTravel(a).driveMin) - (b.boat ? 99 : beachTravel(b).driveMin));
+  if (sort === "calm") list = list.sort((a, b) => ((S.beachCond || {})[a.id]?.calm ?? 999) - ((S.beachCond || {})[b.id]?.calm ?? 999));
+  ensureBeachPhotos();
+  const seg = (id, l) => `<button onclick="APP.bSort('${id}')" class="press flex-1 rounded-xl py-2.5 text-[13px] font-bold ${sort === id ? "bg-white shadow" : "text-slate-500"}">${l}</button>`;
+  const calm = S.calmest && beach(S.calmest);
+  return `${header("Plages", `${BL().length} plages autour de Mougins`, `<button onclick="APP.bMap()" class="press rounded-2xl bg-white px-4 py-3 text-sm font-black shadow-sm">${S.bMap ? "✕ Liste" : "🗺️ Carte"}</button>`)}
+  ${calm ? `<button onclick="APP.openBeach('${calm.id}')" class="press mb-3 flex w-full items-center gap-3 rounded-2xl bg-gradient-to-r from-sky-500 to-cyan-400 p-3 text-left text-white shadow-sm"><span class="text-3xl">🏆</span><span class="min-w-0 flex-1"><span class="block text-[11px] font-bold uppercase text-white/80">La plus calme en ce moment</span><span class="block truncate font-black">${esc(calm.name)}</span></span><span class="text-sm font-bold">${S.beachCond[calm.id].wave != null ? `🌊 ${S.beachCond[calm.id].wave.toFixed(1)} m` : ""} 💨 ${Math.round(S.beachCond[calm.id].wind || 0)}</span></button>` : ""}
+  <div class="mb-3 flex gap-1 rounded-2xl bg-slate-200/70 p-1">${seg("best", "🏆 Meilleures")}${seg("near", "🚗 Plus proches")}${seg("calm", "🌊 Plus calmes")}</div>
+  <div class="-mx-4 mb-3 flex gap-2 overflow-x-auto px-4 no-scrollbar">${BFILTERS.map(([id, l]) => `<button onclick="APP.bFilter('${id}')" class="press shrink-0 rounded-full px-3.5 py-2 text-xs font-bold ${(S.bFilter || "all") === id ? "bg-slate-900 text-white" : "bg-white text-slate-600 shadow-sm"}">${l}</button>`).join("")}</div>
+  ${S.bMap ? `<div class="relative -mx-4 overflow-hidden bg-slate-200" style="height:calc(100dvh - 330px);min-height:360px"><div id="bmap" class="absolute inset-0"></div><div class="absolute bottom-3 right-3 z-[500]">${styleBtn()}</div></div>` : `<div class="space-y-2">${list.map((b, i) => { const c = (S.beachCond || {})[b.id], v = votesOf(b.id); const lovers = v.list.filter((x) => x.value > 0).map((x) => fam(x.familyId).emoji || "🙂");
+    return `<div onclick="APP.openBeach('${b.id}')" class="press flex cursor-pointer items-center gap-3 rounded-2xl bg-white p-2.5 shadow-sm">
+      <div class="relative h-16 w-16 shrink-0 overflow-hidden rounded-xl bg-gradient-to-br from-sky-400 to-cyan-300" data-bimg="${b.id}">${imgCache["plage:" + b.id] ? `<img src="${esc(imgCache["plage:" + b.id])}" referrerpolicy="no-referrer" loading="lazy" class="h-full w-full object-cover" onerror="this.remove()">` : `<div class="grid h-full place-items-center text-3xl">🏖️</div>`}${sort === "best" ? `<span class="absolute left-1 top-1 grid h-5 min-w-5 place-items-center rounded-full ${i < 3 ? "bg-amber-400 text-slate-900" : "bg-black/60 text-white"} px-1 text-[11px] font-black">${i + 1}</span>` : ""}</div>
+      <div class="min-w-0 flex-1"><div class="truncate font-bold">${esc(b.name)}</div><div class="truncate text-xs text-slate-500">${esc(b.town)} · ${FOULE[b.foule]}</div>
+        <div class="mt-1 flex flex-wrap gap-1">${beachChips(b, c).map((t) => `<span class="rounded-full ${t.startsWith("🪼") ? "bg-rose-100 text-rose-700" : "bg-slate-100 text-slate-700"} px-2 py-0.5 text-[11px] font-bold">${t}</span>`).join("")}</div>
+        ${lovers.length ? `<div class="mt-1 text-xs"><span>${lovers.join("")}</span> <span class="text-slate-400">aime${lovers.length > 1 ? "nt" : ""}</span></div>` : ""}</div>
+      ${heartBtn({ id: b.id })}</div>`; }).join("") || `<p class="py-6 text-center text-sm text-slate-500">Aucune plage avec ce filtre.</p>`}</div>
+  <p class="mt-3 px-2 text-center text-[11px] text-slate-400">Classement selon vos ❤️. Conditions en direct (Open-Meteo), infos repérées en 2026, à vérifier sur place.</p>`}`;
+}
+async function ensureBeachPhotos() {
+  const todo = BL().filter((b) => imgCache["plage:" + b.id] === undefined).slice(0, 4);
+  for (const b of todo) {
+    imgCache["plage:" + b.id] = "";
+    try { const d = await api("GET", null, `?name=${encodeURIComponent(b.name + " " + b.town.split(" (")[0])}`, "/api/preview"); imgCache["plage:" + b.id] = d.image || ""; } catch {}
+    try { localStorage.setItem("vac_imgs", JSON.stringify(imgCache)); } catch {}
+    const el = document.querySelector(`[data-bimg="${b.id}"]`); if (el && imgCache["plage:" + b.id]) { const r = el.querySelector("span"); el.innerHTML = `<img src="${esc(imgCache["plage:" + b.id])}" referrerpolicy="no-referrer" class="h-full w-full object-cover" onerror="this.remove()">`; if (r) el.appendChild(r); }
+  }
+}
+async function initBeachMap() {
+  const el = $("#bmap"); if (!el || el._done) return; el._done = true;
+  const v = settings().villa;
+  let map; try { map = await makeMap(el, "beach", v.lat, v.lon, 11); } catch { return mapFail(el); }
+  map.add(v.lat, v.lon, villaPin(), null, 1000);
+  const pts = [[v.lat, v.lon]];
+  BL().forEach((b) => { const up = votesOf(b.id).up; map.add(b.lat, b.lon, `<div style="transform:translate(-50%,-100%)" class="flex flex-col items-center"><div class="whitespace-nowrap rounded-full bg-white px-2 py-1 text-[11px] font-black shadow-lg ${S.calmest === b.id ? "ring-2 ring-sky-500" : ""}">🏖️ ${esc(b.name.replace(/^Plages? (de la |du |des |de )?/, ""))}${up ? ` ❤️${up}` : ""}</div><div class="-mt-1 h-2.5 w-2.5 rotate-45 bg-white"></div></div>`, () => openBeach(b.id)); pts.push([b.lat, b.lon]); });
+  map.fit(pts, 30);
+}
+function openBeach(id) {
+  const b = beach(id); if (!b) return;
+  const c = (S.beachCond || {})[id] || {}, t = beachTravel(b), v = votesOf(id), j = jelly(id), img = imgCache["plage:" + id];
+  const yn = (x) => (x ? "✅" : "—");
+  const row = (i, l, val) => `<div class="flex items-center justify-between border-t border-slate-100 py-2 text-sm first:border-0"><span class="text-slate-500">${i} ${l}</span><span class="text-right font-bold">${val}</span></div>`;
+  sheet(`${img ? `<img src="${esc(img)}" referrerpolicy="no-referrer" class="-mx-5 -mt-5 mb-4 h-48 w-[calc(100%+2.5rem)] max-w-none rounded-t-[28px] object-cover" onerror="this.remove()">` : `<div class="-mx-5 -mt-5 mb-4 grid h-28 place-items-center rounded-t-[28px] bg-gradient-to-br from-sky-400 to-cyan-300 text-6xl">🏖️</div>`}
+    <div class="text-xs font-bold text-slate-500">📍 ${esc(b.town)}</div><h2 class="text-2xl font-black leading-tight">${esc(b.name)}</h2>
+    <p class="mt-2 text-[15px] text-slate-700">${esc(b.note)}</p>
+    ${S.calmest === id ? `<div class="mt-2 rounded-xl bg-sky-50 p-2 text-center text-sm font-bold text-sky-800">🏆 La plage la plus calme en ce moment</div>` : ""}
+    ${j.length ? `<div class="mt-2 rounded-xl bg-rose-50 p-2 text-center text-sm font-bold text-rose-700">🪼 Méduses signalées ${geoAgo(j[0].at)} par ${esc(whoName2(j[0].by))}</div>` : ""}
+    <div class="mt-3 grid grid-cols-4 gap-2 text-center">${[["🚗", b.boat ? "Bateau" : `${t.driveMin} min`, b.boat ? "depuis Cannes" : `${t.driveKm} km`], ["🌊", c.wave != null ? `${c.wave.toFixed(1)} m` : "–", "vagues"], ["🌡️", c.sea != null ? `${Math.round(c.sea)}°` : "–", "eau"], ["💨", c.wind != null ? `${Math.round(c.wind)}` : "–", "km/h"]].map(([i, a, s2]) => `<div class="rounded-2xl bg-slate-50 p-2"><div>${i}</div><div class="font-black">${a}</div><div class="text-[10px] text-slate-500">${s2}</div></div>`).join("")}</div>
+    <div class="mt-3 rounded-2xl bg-white p-3 ring-1 ring-slate-100">
+      ${row("🏖️", "Sol", b.sol === "sable" ? "Sable" : b.sol === "galets" ? "Galets" : "Sable et galets / rochers")}
+      ${row("👶", "Pente douce (petits)", yn(b.pente))}${row("🛟", "Poste de secours en été", yn(b.mns))}
+      ${row("🍦", "Snack / restaurant", yn(b.snack))}${row("🚻", "Toilettes", yn(b.wc))}${row("🚿", "Douches", yn(b.douches))}
+      ${row("🌳", "Ombre naturelle", yn(b.ombre))}${row("⛱️", "Plages privées (transats)", yn(b.prive))}${row("👥", "Affluence en août", FOULE[b.foule])}
+    </div>
+    <div class="mt-3 grid grid-cols-2 gap-2"><button onclick="APP.vote('${id}',1);APP.openBeach('${id}')" class="press rounded-2xl py-3 font-black ${v.mine > 0 ? "bg-emerald-500 text-white" : "bg-slate-50 text-emerald-700"}">👍 ${v.up}</button><button onclick="APP.vote('${id}',-1);APP.openBeach('${id}')" class="press rounded-2xl py-3 font-black ${v.mine < 0 ? "bg-rose-500 text-white" : "bg-slate-50 text-rose-600"}">👎 ${v.down}</button></div>
+    ${goButtons(b.lat, b.lon)}
+    ${parkingBlock("beach:" + id, b.lat, b.lon, b.parking)}
+    <div class="mt-3 grid grid-cols-2 gap-2"><button onclick="APP.reportJelly('${id}')" class="press rounded-2xl bg-rose-50 py-3 text-sm font-bold text-rose-700">🪼 Signaler des méduses</button><button onclick="APP.beachToPlan('${id}')" class="press rounded-2xl bg-orange-50 py-3 text-sm font-bold text-orange-700">📅 Au programme</button></div>`);
+  loadParkings("beach:" + id, b.lat, b.lon);
+}
+function reportJelly(id) {
+  if (jelly(id).some((r) => r.by === meWho())) return toast("Déjà signalé");
+  save("reports", { id: uid(), beachId: id, type: "meduses", at: Date.now(), by: meWho() }, true).then(() => openBeach(id));
+  notify(`🪼 Méduses à ${beach(id).name}`, `Signalé par ${whoName2(meWho())}, choisissez une autre plage aujourd'hui`);
+  toast("🪼 Merci, le groupe est prévenu");
+}
+function beachToPlan(id) {
+  const b = beach(id), ex = S.data.activities.find((a) => a.beachId === id);
+  if (ex) { closeSheet(); return openAct(ex.id); }
+  const a = { id: uid(), beachId: id, kind: "activity", title: `🏖️ ${b.name}`, category: "Nature", place: `${b.name}, ${b.town}`, lat: b.lat, lon: b.lon, kids: b.kids, price: "Gratuit", description: b.note, image: imgCache["plage:" + id] || "", by: S.me, visibility: "public", createdAt: Date.now() };
+  closeSheet(); save("activities", withTravel(a), true).then(() => { toast("📅 Ajoutée, choisis le jour"); openAct(a.id); });
+}
+
+// ---------- 🧭 Itinéraire avec trafic (Waze / Google Maps) ----------
+const goButtons = (lat, lon) => `<div class="mt-3 grid grid-cols-2 gap-2"><a href="https://waze.com/ul?ll=${lat},${lon}&navigate=yes" target="_blank" class="press rounded-2xl bg-sky-500 py-3 text-center text-sm font-bold text-white">🚗 Waze (trafic)</a><a href="https://www.google.com/maps/dir/?api=1&destination=${lat},${lon}&travelmode=driving" target="_blank" class="press rounded-2xl bg-sky-50 py-3 text-center text-sm font-bold text-sky-700">🧭 Google Maps</a></div>`;
+
+// ---------- 🅿️ Parkings (OpenStreetMap + Google Maps + conseil du groupe) ----------
+S.parks = {};
+async function loadParkings(key, lat, lon) {
+  if (S.parks[key]) return;
+  S.parks[key] = "loading";
+  try { S.parks[key] = (await api("GET", null, `?lat=${lat}&lon=${lon}`, "/api/parkings")).list || []; } catch { S.parks[key] = []; }
+  const el = document.getElementById("pk-" + key.replace(/[^a-z0-9]/gi, "")); if (el) el.outerHTML = parkingBlock(key, lat, lon, el.dataset.base || "");
+}
+function parkingBlock(key, lat, lon, base) {
+  const list = S.parks[key], tips = S.data.reports.filter((r) => r.type === "parktip" && r.place === key).sort((a, b) => b.at - a.at);
+  return `<details id="pk-${key.replace(/[^a-z0-9]/gi, "")}" data-base="${esc(base || "")}" class="mt-3 rounded-2xl bg-slate-50 p-3" ${tips.length ? "open" : ""}><summary class="cursor-pointer font-bold">🅿️ Parkings ${Array.isArray(list) && list.length ? `<span class="text-sm font-semibold text-slate-500">· ${list.length} à moins de 700 m</span>` : ""}</summary>
+    ${base ? `<p class="mt-2 text-sm text-slate-600">${esc(base)}</p>` : ""}
+    ${list === "loading" || list === undefined ? `<p class="mt-2 text-xs text-slate-400">⏳ Recherche des parkings…</p>` : list.length ? `<div class="mt-2 space-y-1">${list.map((p) => `<a href="https://www.google.com/maps/dir/?api=1&destination=${p.lat},${p.lon}&travelmode=driving" target="_blank" class="flex items-center justify-between rounded-xl bg-white px-3 py-2 text-sm"><span class="min-w-0 truncate"><b>${esc(p.name || "Parking")}</b> <span class="text-xs text-slate-500">${p.fee === "no" ? "· gratuit" : p.fee === "yes" ? "· payant" : ""}${p.capacity ? ` · ${p.capacity} places` : ""}${p.covered ? " · couvert" : ""}</span></span><span class="shrink-0 text-xs font-bold text-slate-500">🚶 ${p.walk} min</span></a>`).join("")}</div>` : `<p class="mt-2 text-xs text-slate-400">Pas de parking référencé à proximité.</p>`}
+    <a href="https://www.google.com/maps/search/parking/@${lat},${lon},16z" target="_blank" class="press mt-2 block rounded-xl bg-slate-900 py-2.5 text-center text-sm font-bold text-white">🅿️ Voir les parkings sur Google Maps</a>
+    ${tips.length ? `<div class="mt-2 space-y-1">${tips.slice(0, 3).map((t) => `<div class="rounded-xl bg-amber-50 px-3 py-2 text-xs text-amber-900">💡 ${esc(t.text)} <span class="opacity-60">· ${esc(whoName2(t.by))}</span></div>`).join("")}</div>` : ""}
+    <button onclick="APP.parkTip('${key}')" class="mt-2 w-full py-1 text-xs font-bold text-orange-600">＋ Ajouter un conseil (« plein après 10h »…)</button></details>`;
+}
+function parkTip(key) {
+  const t = prompt("Ton conseil parking pour le groupe :", ""); if (!t || !t.trim()) return;
+  save("reports", { id: uid(), type: "parktip", place: key, text: t.trim().slice(0, 140), at: Date.now(), by: meWho() }, true).then(() => { const el = document.getElementById("pk-" + key.replace(/[^a-z0-9]/gi, "")); if (el) { const [lat, lon] = [el.querySelector("a[href*='/@']").href.match(/@([\d.]+),([\d.]+)/)]; el.outerHTML = parkingBlock(key, Number(lat[1]), Number(lat[2]), el.dataset.base); } toast("💡 Conseil ajouté"); });
+}
+
+// ---------- ☀️ UV et chaleur ----------
+function heatAlert() {
+  const d = S.weather && S.weather.daily; if (!d || !d.time) return "";
+  const i = d.time.indexOf(localDate()); if (i < 0) return "";
+  const uv = d.uv_index_max ? d.uv_index_max[i] : null, tmax = d.temperature_2m_max[i];
+  const msg = [];
+  if (uv != null && uv >= 6) msg.push(`UV ${Math.round(uv)} ${uv >= 8 ? "très fort" : "fort"} de 12h à 16h : crème, chapeau et t-shirt pour les enfants`);
+  if (tmax >= 33) msg.push(`🔥 ${Math.round(tmax)}° prévus : buvez beaucoup, évitez le soleil aux heures chaudes`);
+  return msg.length ? `<div class="mb-3 rounded-2xl bg-gradient-to-r from-amber-400 to-orange-500 p-3 text-sm font-bold text-white">☀️ ${msg.join(" · ")}</div>` : "";
+}
+// =====================================================================
 
 // ---------- 🍹 Tournée ----------
 const DRINKS = [["🍷", "Vin rouge"], ["🥂", "Vin blanc"], ["🌸", "Rosé"], ["🥃", "Pastis"], ["🍺", "Bière"], ["🍹", "Cocktail"], ["🥤", "Soft"], ["💧", "Eau"], ["☕", "Café"]];
@@ -2780,7 +2986,7 @@ const installCard = () => isStandalone() || ls.get("vac_install_dismiss") ? "" :
   <div class="mt-3 grid grid-cols-3 gap-2"><button onclick="APP.installTip()" class="press col-span-2 rounded-xl bg-orange-500 py-2.5 text-sm font-bold">Comment faire ?</button><button onclick="localStorage.setItem('vac_install_dismiss','1');APP.go('home')" class="rounded-xl bg-white/10 py-2.5 text-xs font-bold">C'est fait</button></div></div>`;
 
 // ---------- Démarrage ----------
-window.APP = { rxAdd, rxUndo, rxAnalyze, rxReset, openReceipt, rxZoom, rxSearch: (v) => { S.rxq = v; clearTimeout(S._rxt); S._rxt = setTimeout(() => { renderView(); const i = document.querySelector('input[oninput*=rxSearch]'); if (i) { i.focus(); i.setSelectionRange(v.length, v.length); } }, 300); }, mapStyle: () => MAP && MAP._toggleStyle && MAP._toggleStyle(), roundFor: (rid, pid) => { S.roundFor = pid; openRound(rid); }, rsvpToggle, rsvpAll, copyAdminLink, remindFam, remindAll, refreshStatus: () => { S.status = null; renderView(); }, mapVilla, mapMe, mapKind: (k) => { S.mapKind = k; renderView(); }, planOuting, saveOuting, rsvpNo, copyBooking, searchAny, quickHeart, guideOS: setGuideOS, nativeInstall, testNotif, geoToggle, geoRefresh, newRound, startRound, openRound, orderDrink, helpRound, serveRound, addSelf, onbStep, famType, famPick, installTip, famTab: (t) => { S.famTab = t; renderView(); }, addFamItem, fillPacking, toggleFamItem, buyFamItem, saveBuy, assignFamItem, setFamWho, resetPacking, newBet, saveBet, addBetIdea, answerBet, saveAnswer, revealBet, saveResult, setKind: (k) => { S.kind = k; S.actTab = null; S.actFilter = "all"; renderView(); }, toggleShare, pickVis, pickLvl, shareInvite, expenseFromAct, enableNotifs, disableNotifs, sendMsg, delMsg, restore, adminSheet, adminLogin, delFamily, autoChores, takeChore, startOnboarding, onbNext, onbAdd, onbDel, onbMe, onbBack, onbCancel, onbFinish, onbDone, pickPersonScreen, pickPerson, shopType, shopSubmit, addShopItem, lpStart, lpEnd, tileTap, editShop, saveShopSpec, pickDur, editMeal, saveMeal, autoMeals, choreDay: (d) => { S.choreDay = d; renderView(); }, toggleChore, swapChore, setChore, editTrip, saveTrip, addPayment, savePayment, editVillaPrice, saveVillaPrice, newPoll, savePoll, votePoll, delPoll, newDefi, addDefi, givePoints, savePoints, planMode: (m) => { S.planMode = m; renderView(); }, actTab: (t) => { S.tab = "acts"; S.actTab = t; renderView(); window.scrollTo({ top: 0 }); }, deckVote, deckSkip, unskip, openIdea, showDetails, pickCat, pasteLink, go, login, pick, switchFam, filter: (f) => { S.actFilter = f; renderView(); }, vote, openPropose, fetchPreview, calcRoute, submitAct, proposeIdea,
+window.APP = { openBeach, reportJelly, beachToPlan, parkTip, bSort: (k) => { S.bSort = k; renderView(); }, bFilter: (k) => { S.bFilter = k; renderView(); }, bMap: () => { S.bMap = !S.bMap; renderView(); }, rxAdd, rxUndo, rxAnalyze, rxReset, openReceipt, rxZoom, rxSearch: (v) => { S.rxq = v; clearTimeout(S._rxt); S._rxt = setTimeout(() => { renderView(); const i = document.querySelector('input[oninput*=rxSearch]'); if (i) { i.focus(); i.setSelectionRange(v.length, v.length); } }, 300); }, mapStyle: () => CUR_MAP && CUR_MAP.style(), roundFor: (rid, pid) => { S.roundFor = pid; openRound(rid); }, rsvpToggle, rsvpAll, copyAdminLink, remindFam, remindAll, refreshStatus: () => { S.status = null; renderView(); }, mapVilla, mapMe, mapKind: (k) => { S.mapKind = k; renderView(); }, planOuting, saveOuting, rsvpNo, copyBooking, searchAny, quickHeart, guideOS: setGuideOS, nativeInstall, testNotif, geoToggle, geoRefresh, newRound, startRound, openRound, orderDrink, helpRound, serveRound, addSelf, onbStep, famType, famPick, installTip, famTab: (t) => { S.famTab = t; renderView(); }, addFamItem, fillPacking, toggleFamItem, buyFamItem, saveBuy, assignFamItem, setFamWho, resetPacking, newBet, saveBet, addBetIdea, answerBet, saveAnswer, revealBet, saveResult, setKind: (k) => { S.kind = k; S.actTab = null; S.actFilter = "all"; renderView(); }, toggleShare, pickVis, pickLvl, shareInvite, expenseFromAct, enableNotifs, disableNotifs, sendMsg, delMsg, restore, adminSheet, adminLogin, delFamily, autoChores, takeChore, startOnboarding, onbNext, onbAdd, onbDel, onbMe, onbBack, onbCancel, onbFinish, onbDone, pickPersonScreen, pickPerson, shopType, shopSubmit, addShopItem, lpStart, lpEnd, tileTap, editShop, saveShopSpec, pickDur, editMeal, saveMeal, autoMeals, choreDay: (d) => { S.choreDay = d; renderView(); }, toggleChore, swapChore, setChore, editTrip, saveTrip, addPayment, savePayment, editVillaPrice, saveVillaPrice, newPoll, savePoll, votePoll, delPoll, newDefi, addDefi, givePoints, savePoints, planMode: (m) => { S.planMode = m; renderView(); }, actTab: (t) => { S.tab = "acts"; S.actTab = t; renderView(); window.scrollTo({ top: 0 }); }, deckVote, deckSkip, unskip, openIdea, showDetails, pickCat, pasteLink, go, login, pick, switchFam, filter: (f) => { S.actFilter = f; renderView(); }, vote, openPropose, fetchPreview, calcRoute, submitAct, proposeIdea,
   openAct, editAct, delAct, rsvp, addCom, delCom, openSchedule, submitSchedule, unschedule, pickForSlot, exportIcs, openExpense, submitExpense,
   toggleShop, clearShop, editVilla, saveVilla, editFam, saveFam, editMember, saveMember, delMember, uploadPhotos, viewPhoto, closeViewer, setCover, delPhoto, viewUrl, fetchListingPhotos, closeSheet, remove, installTip };
 

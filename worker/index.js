@@ -24,7 +24,7 @@ function adminMessage(col, item, old, who) {
   return null;
 }
 
-const COLS = ["families", "activities", "votes", "rsvp", "comments", "expenses", "shopping", "settings", "photos", "meals", "chores", "trips", "payments", "polls", "pollvotes", "points", "challenges", "messages", "bets", "betanswers", "famitems", "rounds", "roundorders", "locs"];
+const COLS = ["families", "activities", "votes", "rsvp", "comments", "expenses", "shopping", "settings", "photos", "meals", "chores", "trips", "payments", "polls", "pollvotes", "points", "challenges", "messages", "bets", "betanswers", "famitems", "rounds", "roundorders", "locs", "reports"];
 const ID_RE = /^[A-Za-z0-9_-]{1,100}$/;
 
 const json = (data, status = 200) =>
@@ -170,7 +170,7 @@ async function handlePhoto(req, env, ctx) {
 
 export default {
   async fetch(req, env, ctx) {
-    const { pathname } = new URL(req.url);
+    const url = new URL(req.url), { pathname } = url;
     if (pathname.startsWith("/api/")) {
       try {
         if (!(await authed(req, env))) return json({ error: "Code de groupe incorrect" }, 401);
@@ -181,6 +181,35 @@ export default {
         if (pathname === "/api/admin/check") return json({ admin: await isAdmin(req, env) });
         if (pathname.startsWith("/api/push/")) return await handlePush(req, env, json, ctx, isAdmin);
         if (pathname === "/api/preview") return await handlePreview(req, json);
+        if (pathname === "/api/maps") {
+          // Clé Google Maps servie avec un plafond journalier (300 chargements de carte/jour) : au-delà, l'appli repasse sur la carte gratuite
+          const key = (await env.DB.prepare("SELECT v FROM config WHERE k = 'gmaps_key'").first())?.v;
+          if (!key) return json({ key: null });
+          const day = new Date().toISOString().slice(0, 10), ck = "gmaps_n_" + day;
+          const n = Number((await env.DB.prepare("SELECT v FROM config WHERE k = ?1").bind(ck).first())?.v || 0);
+          if (n >= 300) return json({ key: null, capped: true });
+          await env.DB.prepare("INSERT OR REPLACE INTO config (k, v) VALUES (?1, ?2)").bind(ck, String(n + 1)).run();
+          return json({ key, n: n + 1 });
+        }
+        if (pathname === "/api/parkings") {
+          const lat = Number(url.searchParams.get("lat")), lon = Number(url.searchParams.get("lon"));
+          if (!Number.isFinite(lat) || !Number.isFinite(lon)) return json({ list: [] });
+          const key = new Request(`https://cache.local/parkings/${lat.toFixed(4)},${lon.toFixed(4)}`);
+          const hit = await caches.default.match(key); if (hit) return hit;
+          let list = [];
+          try {
+            const q = `[out:json][timeout:12];nwr["amenity"="parking"]["access"!="private"](around:700,${lat},${lon});out center tags 30;`;
+            const r = await fetch("https://overpass-api.de/api/interpreter", { method: "POST", body: "data=" + encodeURIComponent(q), headers: { "content-type": "application/x-www-form-urlencoded", "User-Agent": "vacances-mougins-2027/1.0" } });
+            const d = await r.json();
+            const R = 6371000, rad = Math.PI / 180;
+            list = (d.elements || []).map((e) => { const la = e.lat ?? e.center?.lat, lo = e.lon ?? e.center?.lon; if (la == null) return null; const t = e.tags || {};
+              const x = Math.sin((la - lat) * rad / 2) ** 2 + Math.cos(lat * rad) * Math.cos(la * rad) * Math.sin((lo - lon) * rad / 2) ** 2, dist = 2 * R * Math.asin(Math.sqrt(x));
+              return { name: t.name || (t.parking === "underground" ? "Parking souterrain" : t.parking === "multi-storey" ? "Parking à étages" : ""), lat: la, lon: lo, fee: t.fee || null, capacity: Number(t.capacity) || null, covered: ["underground", "multi-storey"].includes(t.parking), dist, walk: Math.max(1, Math.round(dist / 75)) }; })
+              .filter(Boolean).filter((p) => p.capacity == null || p.capacity >= 10 || p.name).sort((a2, b2) => (b2.name ? 1 : 0) - (a2.name ? 1 : 0) || a2.dist - b2.dist).slice(0, 4).sort((a2, b2) => a2.dist - b2.dist);
+          } catch {}
+          const res = json({ list }); if (list.length) { const c = new Response(res.clone().body, res); c.headers.set("cache-control", "public, max-age=604800"); ctx.waitUntil(caches.default.put(key, c)); }
+          return res;
+        }
         if (pathname === "/api/seen" && req.method === "POST") {
           const b = await req.json();
           if (!b.person) return json({ ok: false });
@@ -204,6 +233,6 @@ export default {
     return env.ASSETS.fetch(req);
   },
   async scheduled(event, env, ctx) {
-    ctx.waitUntil(scheduled(env));
+    ctx.waitUntil(scheduled(env, event.cron));
   },
 };
