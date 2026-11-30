@@ -1,5 +1,6 @@
 import { handleClub } from "./club.js";
 import { handleReceipt } from "./receipt.js";
+import { handleProof } from "./proof.js";
 // Worker Cloudflare : API des familles (D1) + lecture de liens. Le reste = fichiers de /public.
 import { handlePreview } from "./preview.js";
 import { handlePush, scheduled, broadcast } from "./push.js";
@@ -25,7 +26,7 @@ function adminMessage(col, item, old, who) {
   return null;
 }
 
-const COLS = ["families", "activities", "votes", "rsvp", "comments", "expenses", "shopping", "settings", "photos", "meals", "chores", "trips", "payments", "polls", "pollvotes", "points", "challenges", "messages", "bets", "betanswers", "famitems", "rounds", "roundorders", "locs", "reports", "spont", "spontjoin"];
+const COLS = ["families", "activities", "votes", "rsvp", "comments", "expenses", "shopping", "settings", "photos", "meals", "chores", "trips", "payments", "polls", "pollvotes", "points", "challenges", "messages", "bets", "betanswers", "famitems", "rounds", "roundorders", "locs", "reports", "spont", "spontjoin", "settles"];
 const ID_RE = /^[A-Za-z0-9_-]{1,100}$/;
 
 const json = (data, status = 200) =>
@@ -153,7 +154,7 @@ async function handlePhoto(req, env, ctx) {
       env.DB.prepare("INSERT OR REPLACE INTO items (col, id, data, updated) VALUES ('photos', ?1, ?2, ?3)").bind(meta.id, JSON.stringify(meta), meta.updatedAt),
       env.DB.prepare("UPDATE meta SET v = v + 1 WHERE k = 'version'"),
     ]);
-    if (meta.album !== "receipt" && meta.album !== "logo" && !(await isAdmin(req, env))) { let who = ""; try { who = decodeURIComponent(req.headers.get("x-who") || ""); } catch {} ctx.waitUntil(broadcast(env, { title: "📸 Nouvelle photo", body: `${who || "Quelqu'un"} a ajouté une photo (${meta.album === "villa" ? "villa" : "album souvenirs"})` }, null, true)); }
+    if (meta.album !== "receipt" && meta.album !== "logo" && meta.album !== "proof" && !(await isAdmin(req, env))) { let who = ""; try { who = decodeURIComponent(req.headers.get("x-who") || ""); } catch {} ctx.waitUntil(broadcast(env, { title: "📸 Nouvelle photo", body: `${who || "Quelqu'un"} a ajouté une photo (${meta.album === "villa" ? "villa" : "album souvenirs"})` }, null, true)); }
     return json({ ok: true, item: meta });
   }
   if (req.method === "DELETE") {
@@ -186,6 +187,7 @@ export default {
         if (pathname === "/api/data") return await handleData(req, env, ctx);
         if (pathname === "/api/photo") return await handlePhoto(req, env, ctx);
         if (pathname === "/api/receipt" && req.method === "POST") return await handleReceipt(req, env, json);
+        if (pathname === "/api/proof" && req.method === "POST") return await handleProof(req, env, json);
         if (pathname === "/api/trash") return await handleTrash(req, env);
         if (pathname === "/api/admin/check") return json({ admin: await isAdmin(req, env) });
         if (pathname.startsWith("/api/push/")) return await handlePush(req, env, json, ctx, isAdmin);

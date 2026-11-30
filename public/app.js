@@ -237,7 +237,7 @@ function introPopup() {
 }
 const simCard = () => (!SIM.on && isAdminMode() ? `<button onclick="APP.simStart()" class="press flex w-full items-center gap-3 rounded-3xl bg-amber-50 p-4 text-left ring-1 ring-amber-200"><span class="text-3xl">🧪</span><span class="flex-1"><span class="block font-black">Mode essai</span><span class="text-sm text-slate-500">Découvre et teste tout sans rien partager avec les autres</span></span><span class="text-2xl text-amber-500">›</span></button>` : "");
 // =====================================================================
-const ALL_COLS = ["families", "activities", "votes", "rsvp", "comments", "expenses", "shopping", "settings", "photos", "meals", "chores", "trips", "payments", "polls", "pollvotes", "points", "challenges", "messages", "bets", "betanswers", "famitems", "rounds", "roundorders", "locs", "reports", "spont", "spontjoin"];
+const ALL_COLS = ["families", "activities", "votes", "rsvp", "comments", "expenses", "shopping", "settings", "photos", "meals", "chores", "trips", "payments", "polls", "pollvotes", "points", "challenges", "messages", "bets", "betanswers", "famitems", "rounds", "roundorders", "locs", "reports", "spont", "spontjoin", "settles"];
 // Trajet estimé depuis la villa quand le calcul d'itinéraire n'a pas abouti (vol d'oiseau × 1,35)
 function estTravel(lat, lon) {
   const v = (S.data && S.data.settings && settings().villa) || { lat: 43.597, lon: 7.011 };
@@ -1409,6 +1409,12 @@ function balances() {
     b.bal[e.paidBy] = (b.bal[e.paidBy] || 0) + amt;
     parts.forEach((id, i) => { b.bal[id] = (b.bal[id] || 0) - (amt * weights[i]) / wsum; });
   }
+  // Remboursements (preuve Twint) validés : celui qui paie remonte, celui qui reçoit descend
+  for (const p of S.data.settles || []) {
+    if (!settleOk(p)) continue;
+    const cur = p.cur || "CHF", b = (byCur[cur] ||= { total: 0, bal: {} }), a = Number(p.amountCur ?? p.amount) || 0;
+    b.bal[p.from] = (b.bal[p.from] || 0) + a; b.bal[p.to] = (b.bal[p.to] || 0) - a;
+  }
   for (const cur in byCur) byCur[cur].transfers = settle(byCur[cur].bal);
   return byCur;
 }
@@ -1581,6 +1587,118 @@ function viewReceipts() {
     <div class="p-2.5"><div class="truncate text-sm font-black">${esc(e.label)}</div><div class="flex justify-between text-xs text-slate-500"><span>${e.date ? new Date(e.date + "T12:00").toLocaleDateString("fr-CH", { day: "numeric", month: "short" }) : ""}${e.receipts.length > 1 ? ` · ${e.receipts.length} parties` : ""}</span><b class="text-slate-800">${fmtMoney(Number(e.amount), e.currency)}</b></div></div></button>`).join("") || `<p class="col-span-2 py-8 text-center text-sm text-slate-400">${q ? "Aucun ticket trouvé" : "Aucun ticket gardé pour l'instant. Scanne un ticket en ajoutant une dépense."}</p>`}</div>`;
 }
 
+
+// ---------- Remboursements avec preuve de paiement (Twint) ----------
+const settleOk = (p) => p.status === "ok" || p.status === "confirmed";
+const canSeeProof = (p) => isAdminMode() || p.from === S.me || p.to === S.me || p.by === meWho();
+const SETTLE_ST = { ok: ["✅", "Validé par l'IA", "bg-emerald-100 text-emerald-700"], confirmed: ["✅", "Confirmé", "bg-emerald-100 text-emerald-700"], check: ["⏳", "À vérifier", "bg-amber-100 text-amber-800"] };
+const normName = (t) => String(t || "").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^a-z ]/g, " ").trim();
+// Trouve la famille du destinataire lu par l'IA (prénom ou nom de famille)
+function famByName(name) {
+  const n = normName(name); if (!n) return null; const words = n.split(/\s+/).filter((w) => w.length > 2);
+  for (const f of fams()) {
+    const names = [f.name, ...(f.members || []).map((m) => m.name)].map(normName);
+    if (names.some((x) => x && (n.includes(x) || words.some((w) => x.split(/\s+/).includes(w))))) return f.id;
+  }
+  return null;
+}
+function settleCheck(st) {
+  const ai = st.ai; if (!ai) return { status: "check", why: "Pas de lecture automatique" };
+  const amt = Number(st.amount) || 0, why = [];
+  if (!ai.paid) why.push("la capture ne montre pas un paiement envoyé");
+  if (!ai.amount || Math.abs(ai.amount - amt) > Math.max(0.05, amt * 0.01)) why.push(`montant lu : ${ai.amount ? fmtMoney(ai.amount, ai.currency || "CHF") : "illisible"}`);
+  if (ai.recipient && famByName(ai.recipient) && famByName(ai.recipient) !== st.to) why.push(`destinataire lu : ${ai.recipient}`);
+  return why.length ? { status: "check", why: why.join(" · ") } : { status: "ok", why: "" };
+}
+function openSettle(pre) {
+  const p = pre || {};
+  S.st = { to: p.to || (fams().find((f) => f.id !== S.me) || {}).id, cur: p.cur || "CHF", amount: p.amount ? Math.round(p.amount * 100) / 100 : "", phase: "photo", img: null, thumb: null, ai: null };
+  settleSheet();
+}
+function settleSheet() {
+  const st = S.st, eur = st.cur === "EUR";
+  const famSel = fams().filter((f) => f.id !== S.me).map((f) => `<option value="${f.id}" ${f.id === st.to ? "selected" : ""}>${esc(f.emoji || "")} ${esc(f.name)}</option>`).join("");
+  const ai = st.ai, chk = st.img && st.phase === "done" ? settleCheck(st) : null;
+  sheet(`<h2 class="text-2xl font-black">📲 J'ai remboursé</h2><p class="text-sm text-slate-500">Ajoute la capture d'écran du paiement Twint : l'IA la vérifie et les comptes s'équilibrent.</p>
+    <div class="mt-4">${st.img ? `<div class="relative mx-auto w-40 overflow-hidden rounded-2xl shadow-md"><img src="${st.thumb}" class="w-full">${st.phase === "read" ? `<div class="absolute inset-0 grid place-items-center bg-white/70 text-sm font-black">🔎 Lecture…</div>` : ""}</div>
+        <label class="mt-2 block cursor-pointer text-center text-sm font-bold text-sky-600">Changer la capture<input type="file" accept="image/*" class="hidden" onchange="APP.settlePhoto(this)"></label>`
+      : `<label class="press flex cursor-pointer flex-col items-center gap-1 rounded-3xl border-2 border-dashed border-slate-300 bg-slate-50 py-8 text-center"><span class="text-5xl">📸</span><span class="font-black">Ajouter la capture Twint</span><span class="text-xs text-slate-500">Capture d'écran de l'écran « Paiement envoyé »</span><input type="file" accept="image/*" class="hidden" onchange="APP.settlePhoto(this)"></label>`}</div>
+    ${ai ? `<div class="mt-3 rounded-2xl bg-slate-50 p-3 text-sm"><div class="font-black">🤖 L'IA a lu</div>
+      <div class="mt-1 grid grid-cols-2 gap-x-3 gap-y-0.5 text-slate-600"><span>Montant</span><b>${ai.amount ? fmtMoney(ai.amount, ai.currency || "CHF") : "?"}</b><span>Destinataire</span><b>${esc(ai.recipient || "?")}</b><span>Date</span><b>${ai.date ? new Date(ai.date + "T12:00").toLocaleDateString("fr-CH") : "?"}</b><span>Paiement envoyé</span><b>${ai.paid ? "oui ✓" : "non ✗"}</b></div></div>` : st.err ? `<p class="mt-3 rounded-2xl bg-amber-50 p-3 text-sm text-amber-800">${esc(st.err)}</p>` : ""}
+    <form onsubmit="APP.settleSave(event)" class="mt-4 space-y-3">
+      <label class="block"><span class="mb-1 block text-sm font-bold text-slate-600">Payé à</span><select name="to" onchange="APP.settleSet('to',this.value)" class="w-full rounded-2xl bg-slate-100 px-4 py-3 font-bold">${famSel}</select></label>
+      <label class="block"><span class="mb-1 block text-sm font-bold text-slate-600">Montant envoyé (CHF)</span><input name="amount" inputmode="decimal" value="${st.amount}" oninput="APP.settleSet('amount',this.value,1)" required class="w-full rounded-2xl bg-slate-100 px-4 py-3 text-2xl font-black"></label>
+      <div class="grid grid-cols-2 gap-2">${[["CHF", "Dette en CHF"], ["EUR", "Dette en euros"]].map(([c, l]) => `<button type="button" onclick="APP.settleSet('cur','${c}')" class="press rounded-2xl py-2.5 text-sm font-bold ${st.cur === c ? "bg-slate-900 text-white" : "bg-slate-100"}">${l}</button>`).join("")}</div>
+      ${eur ? `<p class="text-xs text-slate-500">💱 Converti au taux du jour : ${st.amount && S.fx?.rate ? `${fmtMoney(Number(st.amount), "CHF")} = <b>${fmtMoney(Number(st.amount) / S.fx.rate, "EUR")}</b> de dette en moins` : "taux indisponible"}</p>` : ""}
+      ${chk ? `<div class="rounded-2xl ${chk.status === "ok" ? "bg-emerald-50 text-emerald-800" : "bg-amber-50 text-amber-800"} p-3 text-sm font-bold">${chk.status === "ok" ? "✅ Tout correspond : les comptes seront équilibrés tout de suite." : `⏳ À vérifier (${esc(chk.why)}). Tu peux corriger ci-dessus, sinon l'admin ou le destinataire confirmera.`}</div>` : ""}
+      <button ${st.phase === "read" || st.phase === "up" ? "disabled" : ""} class="press w-full rounded-2xl bg-emerald-600 py-4 text-lg font-black text-white disabled:opacity-50">${st.phase === "up" ? "Envoi…" : "Enregistrer le remboursement"}</button></form>
+    <p class="mt-2 text-center text-[11px] text-slate-400">🔒 La capture n'est visible que par toi, le destinataire et l'admin.</p>`);
+}
+function settleSet(k, v, quiet) { const f = $("#modal form"); if (f && !quiet) { S.st.amount = f.amount.value; S.st.to = f.to.value; } S.st[k] = v; if (k === "to") S.st.toLocked = true; if (!quiet) settleSheet(); }
+async function settlePhoto(input) {
+  const file = input.files && input.files[0]; input.value = ""; if (!file) return;
+  const st = S.st; st.phase = "read"; st.ai = null; st.err = "";
+  try {
+    const img = await loadImg(file), w = Math.min(900, img.naturalWidth), h = Math.round(img.naturalHeight * (w / img.naturalWidth));
+    const c = document.createElement("canvas"); c.width = w; c.height = h; c.getContext("2d").drawImage(img, 0, 0, w, h);
+    st.img = jpegUnder(c, 900000);
+    const t = document.createElement("canvas"); t.width = 240; t.height = Math.round(h * (240 / w)); t.getContext("2d").drawImage(c, 0, 0, t.width, t.height); st.thumb = jpegUnder(t, 80000);
+  } catch { st.phase = "photo"; toast("⚠️ Image impossible à lire"); return settleSheet(); }
+  settleSheet();
+  try {
+    const ai = await api("POST", { image: st.img }, "", "/api/proof"); st.ai = ai;
+    if (ai.amount && !Number(st.amount)) st.amount = ai.amount;
+    const f = ai.recipient && famByName(ai.recipient); if (f && f !== S.me && !S.st.toLocked) st.to = f;
+  } catch { st.err = "🤖 Lecture automatique impossible pour l'instant : enregistre quand même, l'admin ou le destinataire confirmera."; }
+  st.phase = "done"; if (S.st === st) settleSheet();
+}
+async function settleSave(e) {
+  e.preventDefault(); const st = S.st, f = e.target;
+  st.to = f.to.value; st.amount = parseFloat(String(f.amount.value).replace(",", ".")) || 0;
+  if (!st.amount) return toast("Indique le montant");
+  if (!st.img) return toast("📸 Ajoute la capture du paiement");
+  st.phase = "up"; settleSheet();
+  const meta = { id: uid(), album: "proof", by: S.me, createdAt: Date.now() };
+  try { await api("POST", { meta, full: st.img, thumb: st.thumb }, "", "/api/photo"); (S.data.photos = S.data.photos || []).push(meta); }
+  catch { st.phase = "done"; settleSheet(); return toast("⚠️ Envoi de la capture impossible, réessaie"); }
+  const chk = settleCheck(st), rate = S.fx?.rate;
+  const item = { id: uid(), from: S.me, to: st.to, by: meWho(), amount: st.amount, cur: st.cur, amountCur: st.cur === "EUR" && rate ? Math.round((st.amount / rate) * 100) / 100 : st.amount, rate: st.cur === "EUR" ? rate : null,
+    proof: meta.id, ai: st.ai, status: chk.status, why: chk.why, date: localDate(), createdAt: Date.now() };
+  if (st.cur === "EUR" && !rate) item.status = "check";
+  closeSheet(); await save("settles", item, true);
+  toast(item.status === "ok" ? "✅ Remboursement validé, comptes équilibrés" : "⏳ Enregistré : en attente de vérification");
+  if (!SIM.on) api("POST", { title: "💸 Remboursement reçu", body: `${fam(S.me).name} t'a envoyé ${fmtMoney(item.amount, "CHF")} par Twint${item.status === "ok" ? "" : " : touche pour confirmer"}`, fam: S.me, toFam: item.to }, "", "/api/push/notify").catch(() => {});
+}
+function settleList() {
+  const list = [...(S.data.settles || [])].sort((a, b) => b.createdAt - a.createdAt);
+  if (!list.length) return "";
+  return card(`<div class="mb-1 font-black">📲 Remboursements</div>${list.map((p) => { const [ic, lb, cl] = SETTLE_ST[p.status] || SETTLE_ST.check; return `<button onclick="APP.viewSettle('${p.id}')" class="press flex w-full items-center gap-3 border-t border-slate-100 py-3 text-left first:border-0">
+    ${canSeeProof(p) && p.proof ? `<img src="${photoUrl(p.proof, "thumb")}" class="h-12 w-9 shrink-0 rounded-lg object-cover shadow-sm">` : `<span class="grid h-12 w-9 shrink-0 place-items-center rounded-lg bg-slate-100">🔒</span>`}
+    <span class="min-w-0 flex-1"><span class="block truncate text-sm font-bold">${fi(fam(p.from))} ${esc(fam(p.from).name)} → ${fi(fam(p.to))} ${esc(fam(p.to).name)}</span><span class="mt-0.5 inline-block rounded-full px-2 py-0.5 text-[10px] font-bold ${cl}">${ic} ${lb}</span></span>
+    <span class="text-right font-black">${fmtMoney(p.amount, "CHF")}${p.cur === "EUR" ? `<span class="block text-[11px] font-semibold text-slate-400">= ${fmtMoney(p.amountCur, "EUR")}</span>` : ""}</span></button>`; }).join("")}`);
+}
+function viewSettle(id) {
+  const p = (S.data.settles || []).find((x) => x.id === id); if (!p) return;
+  const [ic, lb, cl] = SETTLE_ST[p.status] || SETTLE_ST.check, see = canSeeProof(p), mine = p.from === S.me || isAdminMode(), canOk = p.status === "check" && (isAdminMode() || p.to === S.me);
+  sheet(`<h2 class="text-xl font-black">📲 Remboursement</h2>
+    <div class="mt-1 text-sm">${famChip(p.from)} → ${famChip(p.to)}</div>
+    <div class="mt-3 flex items-end justify-between"><div class="text-3xl font-black">${fmtMoney(p.amount, "CHF")}</div><span class="rounded-full px-2.5 py-1 text-xs font-bold ${cl}">${ic} ${lb}</span></div>
+    ${p.cur === "EUR" ? `<p class="text-xs text-slate-500">Dette en euros : ${fmtMoney(p.amountCur, "EUR")} remboursés (1 € = ${(p.rate || 0).toFixed(4)} CHF)</p>` : ""}
+    ${p.why ? `<p class="mt-2 rounded-xl bg-amber-50 p-2 text-xs text-amber-800">${esc(p.why)}</p>` : ""}
+    ${p.ai ? `<p class="mt-2 text-xs text-slate-500">🤖 Lu : ${p.ai.amount ? fmtMoney(p.ai.amount, p.ai.currency || "CHF") : "?"} · à ${esc(p.ai.recipient || "?")}${p.ai.date ? " · " + new Date(p.ai.date + "T12:00").toLocaleDateString("fr-CH") : ""}</p>` : ""}
+    ${see && p.proof ? `<a href="${photoUrl(p.proof)}" target="_blank" class="mt-3 block w-full overflow-hidden rounded-2xl bg-slate-100"><img src="${photoUrl(p.proof)}" class="mx-auto max-h-[50vh]"></a>` : `<p class="mt-3 rounded-2xl bg-slate-50 p-4 text-center text-sm text-slate-500">🔒 Capture visible seulement par les deux familles et l'admin</p>`}
+    ${mine ? `<label class="mt-4 block"><span class="mb-1 block text-sm font-bold text-slate-600">Destinataire</span><select onchange="APP.settleTo('${p.id}',this.value)" class="w-full rounded-2xl bg-slate-100 px-4 py-3 font-bold">${fams().filter((f) => f.id !== p.from).map((f) => `<option value="${f.id}" ${f.id === p.to ? "selected" : ""}>${esc(f.emoji || "")} ${esc(f.name)}</option>`).join("")}</select></label>` : ""}
+    <div class="mt-4 grid gap-2">${canOk ? `<button onclick="APP.settleConfirm('${p.id}')" class="press rounded-2xl bg-emerald-600 py-3 font-black text-white">✅ ${p.to === S.me ? "J'ai bien reçu" : "Valider"}</button>` : ""}
+      ${mine ? `<button onclick="APP.settleDel('${p.id}')" class="press rounded-2xl bg-rose-50 py-3 text-sm font-bold text-rose-600">Supprimer</button>` : ""}</div>`);
+}
+async function settleTo(id, to) {
+  const p = (S.data.settles || []).find((x) => x.id === id); if (!p) return;
+  const n = { ...p, to }; if (n.status === "ok" && p.ai?.recipient && famByName(p.ai.recipient) && famByName(p.ai.recipient) !== to) { n.status = "check"; n.why = `destinataire lu : ${p.ai.recipient}`; }
+  await save("settles", n, true); toast("Destinataire modifié"); viewSettle(id);
+}
+async function settleConfirm(id) { const p = (S.data.settles || []).find((x) => x.id === id); if (!p) return; await save("settles", { ...p, status: "confirmed", why: "", okBy: meWho() }, true); toast("✅ Confirmé, comptes équilibrés"); viewSettle(id); }
+async function settleDel(id) { if (!confirm("Supprimer ce remboursement ?")) return; closeSheet(); await remove("settles", id); }
+
 // Tout ramené en CHF au taux du jour (seulement s'il y a des dépenses en euros)
 function chfAll(b) {
   if (!b.EUR || !b.CHF || !S.fx || !S.fx.rate) return null; // le bilan global n'a de sens que si on a des euros ET des francs
@@ -1602,9 +1720,11 @@ function viewMoney() {
     ${Object.keys(b).length ? Object.entries(b).map(([cur, x]) => card(`
       <div class="flex items-end justify-between"><div><div class="text-xs font-bold uppercase tracking-wider text-slate-400">Total ${cur}</div><div class="text-3xl font-black">${fmtMoney(x.total, cur)}</div>${chfNote(x.total, cur, "text-sm")}</div>${cur === "EUR" && fxLine() ? `<div class="text-right text-[10px] text-slate-400">💱 ${fxLine().replace(" · ", "<br>")}</div>` : ""}</div>
       <div class="mt-4 space-y-2">${fams().map((f) => { const v = x.bal[f.id] || 0; return `<div class="flex items-center justify-between"><span>${famChip(f.id)}</span><span class="text-right font-black ${v > 0.01 ? "text-emerald-600" : v < -0.01 ? "text-rose-600" : "text-slate-400"}">${v > 0 ? "+" : ""}${fmtMoney(v, cur)}${Math.abs(v) > 0.01 ? chfNote(v, cur) : ""}</span></div>`; }).join("")}</div>
-      ${x.transfers.length ? `<div class="mt-4 rounded-2xl bg-slate-50 p-3"><div class="mb-2 text-sm font-black">💸 Pour équilibrer</div>${x.transfers.map((t) => `<div class="flex items-center justify-between py-1 text-sm">${famChip(t.from, true)}<span class="text-slate-400">→</span>${famChip(t.to, true)}<span class="text-right font-black">${fmtMoney(t.amount, cur)}${chfNote(t.amount, cur)}</span></div>`).join("")}</div>` : `<div class="mt-4 rounded-2xl bg-emerald-50 p-3 text-center text-sm font-bold text-emerald-700">Tout est équilibré ✨</div>`}
+      ${x.transfers.length ? `<div class="mt-4 rounded-2xl bg-slate-50 p-3"><div class="mb-2 text-sm font-black">💸 Pour équilibrer</div>${x.transfers.map((t) => `<div class="flex items-center justify-between py-1 text-sm">${famChip(t.from, true)}<span class="text-slate-400">→</span>${famChip(t.to, true)}<span class="text-right font-black">${fmtMoney(t.amount, cur)}${chfNote(t.amount, cur)}</span></div>${t.from === S.me ? `<button onclick="APP.openSettle({to:'${t.to}',cur:'${cur}',amount:${(toChf(t.amount, cur) || t.amount).toFixed(2)}})" class="press mb-1 w-full rounded-xl bg-emerald-600 py-2 text-xs font-black text-white">📲 J'ai payé par Twint : ajouter la preuve</button>` : ""}`).join("")}</div>` : `<div class="mt-4 rounded-2xl bg-emerald-50 p-3 text-center text-sm font-bold text-emerald-700">Tout est équilibré ✨</div>`}
     `)).join("") : card(`<div class="py-6 text-center"><div class="text-5xl">💶</div><p class="mt-3 font-bold">Aucune dépense</p><p class="text-sm text-slate-500">Ajoute les courses, restos, activités… le calcul se fait tout seul.</p></div>`)}
-    ${(() => { const n = S.data.expenses.filter((e) => (e.receipts || []).length).length; return `<div class="grid grid-cols-2 gap-2"><button onclick="APP.openExpense()" class="press flex items-center justify-center gap-2 rounded-2xl bg-slate-900 py-4 text-sm font-black text-white shadow-sm">📷 Scanner un ticket</button><button onclick="APP.go('money','receipts')" class="press flex items-center justify-center gap-2 rounded-2xl bg-white py-4 text-sm font-black shadow-sm">🧾 Tickets${n ? ` <span class="rounded-full bg-orange-500 px-1.5 text-[11px] text-white">${n}</span>` : ""}</button></div>`; })()}
+    ${(() => { const n = S.data.expenses.filter((e) => (e.receipts || []).length).length; return `<div class="grid grid-cols-2 gap-2"><button onclick="APP.openExpense()" class="press flex items-center justify-center gap-2 rounded-2xl bg-slate-900 py-4 text-sm font-black text-white shadow-sm">📷 Scanner un ticket</button><button onclick="APP.go('money','receipts')" class="press flex items-center justify-center gap-2 rounded-2xl bg-white py-4 text-sm font-black shadow-sm">🧾 Tickets${n ? ` <span class="rounded-full bg-orange-500 px-1.5 text-[11px] text-white">${n}</span>` : ""}</button>
+      <button onclick="APP.openSettle()" class="press col-span-2 flex items-center justify-center gap-2 rounded-2xl bg-emerald-600 py-4 text-sm font-black text-white shadow-sm">📲 J'ai remboursé quelqu'un (preuve Twint)</button></div>`; })()}
+    ${settleList()}
     ${exps.length ? card(`<div class="mb-1 font-black">Historique</div>${exps.map((e) => `<button onclick="APP.openExpense('${e.id}')" class="press flex w-full items-center gap-3 border-t border-slate-100 py-3 text-left first:border-0">
       <span class="text-2xl">${EXP_CATS[e.category] || "💳"}</span><span class="min-w-0 flex-1"><span class="block truncate font-bold">${(e.receipts || []).length ? "🧾 " : ""}${esc(e.label)}</span><span class="text-xs text-slate-500">${e.demo ? `<span class="mr-1 rounded-full bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-700">exemple</span>` : ""}${fi(fam(e.paidBy))} ${esc(fam(e.paidBy).name)} · ${e.date ? new Date(e.date + "T12:00").toLocaleDateString("fr-CH", { day: "numeric", month: "short" }) : ""} · ${(e.split || []).length === fams().length || !(e.split || []).length ? "tous" : (e.split || []).map((id) => fi(fam(id))).join("")}${e.mode === "personnes" ? " · /pers." : ""}${e.mode === "inscrits" ? ` · 🎯 ${esc((S.data.activities.find((a) => a.id === e.activityId) || {}).title || "inscrits")}` : ""}</span></span>
       <span class="text-right font-black">${fmtMoney(Number(e.amount), e.currency)}${chfNote(Number(e.amount), e.currency || "EUR")}</span></button>`).join("")}`) : ""}
@@ -3570,7 +3690,7 @@ const installCard = () => isStandalone() || ls.get("vac_install_dismiss") ? "" :
   <div class="mt-3 grid grid-cols-3 gap-2"><button onclick="APP.installTip()" class="press col-span-2 rounded-xl bg-orange-500 py-2.5 text-sm font-bold">Comment faire ?</button><button onclick="localStorage.setItem('vac_install_dismiss','1');APP.go('home')" class="rounded-xl bg-white/10 py-2.5 text-xs font-bold">C'est fait</button></div></div>`;
 
 // ---------- Démarrage ----------
-window.APP = { newSpont, spontSet, spontSend, spontJoin, spontNeed, spontNudge, spontEnd, famLogo, famLogoDel, listVote, voteMode: (v) => { S.voteList = v; try { localStorage.setItem('vac_votelist', v ? '1' : ''); } catch {} renderView(); }, setLive, simReset, expPickAct, expActInfo, whenOk, slotAll, slotFam, pickWhen, doShare, slotSheet, slotGo, simStart, simStop, simAs, simBackToMe, simPanel, clubDown: clubPressStart, clubUp: clubPressEnd, clubStart, clubOrder, clubHelp, clubClose, clubToggle, openBeach, reportJelly, beachToPlan, parkTip, bSort: (k) => { S.bSort = k; renderView(); }, bFilter: (k) => { toggleIn((S.bF ||= new Set()), k); renderView(); }, bMap: () => { S.bView = S.bView === "map" ? "list" : "map"; renderView(); }, bView: (v) => { S.bView = v; renderView(); window.scrollTo({ top: 0 }); }, bDeck, bUnskip: () => { S.bSkip = []; renderView(); }, rxAdd, rxUndo, rxAnalyze, rxReset, openReceipt, rxZoom, rxSearch: (v) => { S.rxq = v; clearTimeout(S._rxt); S._rxt = setTimeout(() => { renderView(); const i = document.querySelector('input[oninput*=rxSearch]'); if (i) { i.focus(); i.setSelectionRange(v.length, v.length); } }, 300); }, mapStyle: () => CUR_MAP && CUR_MAP.style(), roundFor: (rid, pid) => { S.roundFor = pid; openRound(rid); }, rsvpToggle, rsvpAll, copyAdminLink, remindFam, remindAll, refreshStatus: () => { S.status = null; renderView(); }, mapVilla, mapMe, mapKind: (k) => { const f = mapF(); f.has(k) ? f.delete(k) : f.add(k); renderView(); }, planOuting, saveOuting, rsvpNo, copyBooking, searchAny, quickHeart, guideOS: setGuideOS, nativeInstall, testNotif, geoToggle, geoRefresh, newRound, startRound, openRound, orderDrink, helpRound, serveRound, addSelf, onbStep, famType, famPick, installTip, famTab: (t) => { S.famTab = t; renderView(); }, addFamItem, fillPacking, toggleFamItem, buyFamItem, saveBuy, assignFamItem, setFamWho, resetPacking, newBet, saveBet, addBetIdea, answerBet, saveAnswer, revealBet, saveResult, setKind: (k) => { S.kind = k; S.actTab = null; S.actF = new Set(); renderView(); }, toggleShare, pickVis, pickLvl, shareInvite, expenseFromAct, enableNotifs, disableNotifs, sendMsg, delMsg, restore, adminSheet, adminLogin, delFamily, autoChores, takeChore, startOnboarding, onbNext, onbAdd, onbDel, onbMe, onbBack, onbCancel, onbFinish, onbDone, pickPersonScreen, pickPerson, shopType, shopSubmit, addShopItem, lpStart, lpEnd, tileTap, editShop, saveShopSpec, pickDur, editMeal, saveMeal, autoMeals, choreDay: (d) => { S.choreDay = d; renderView(); }, toggleChore, swapChore, setChore, editTrip, saveTrip, addPayment, savePayment, editVillaPrice, saveVillaPrice, newPoll, savePoll, votePoll, delPoll, newDefi, addDefi, givePoints, savePoints, planMode: (m) => { S.planMode = m; renderView(); }, actTab: (t) => { S.tab = "acts"; S.actTab = t; renderView(); window.scrollTo({ top: 0 }); }, deckVote, deckSkip, unskip, openIdea, showDetails, pickCat, pasteLink, go, login, pick, switchFam, filter: (f) => { toggleIn(actF(), f); renderView(); }, vote, openPropose, fetchPreview, calcRoute, submitAct, proposeIdea,
+window.APP = { openSettle, settleSet, settlePhoto, settleSave, viewSettle, settleTo, settleConfirm, settleDel, newSpont, spontSet, spontSend, spontJoin, spontNeed, spontNudge, spontEnd, famLogo, famLogoDel, listVote, voteMode: (v) => { S.voteList = v; try { localStorage.setItem('vac_votelist', v ? '1' : ''); } catch {} renderView(); }, setLive, simReset, expPickAct, expActInfo, whenOk, slotAll, slotFam, pickWhen, doShare, slotSheet, slotGo, simStart, simStop, simAs, simBackToMe, simPanel, clubDown: clubPressStart, clubUp: clubPressEnd, clubStart, clubOrder, clubHelp, clubClose, clubToggle, openBeach, reportJelly, beachToPlan, parkTip, bSort: (k) => { S.bSort = k; renderView(); }, bFilter: (k) => { toggleIn((S.bF ||= new Set()), k); renderView(); }, bMap: () => { S.bView = S.bView === "map" ? "list" : "map"; renderView(); }, bView: (v) => { S.bView = v; renderView(); window.scrollTo({ top: 0 }); }, bDeck, bUnskip: () => { S.bSkip = []; renderView(); }, rxAdd, rxUndo, rxAnalyze, rxReset, openReceipt, rxZoom, rxSearch: (v) => { S.rxq = v; clearTimeout(S._rxt); S._rxt = setTimeout(() => { renderView(); const i = document.querySelector('input[oninput*=rxSearch]'); if (i) { i.focus(); i.setSelectionRange(v.length, v.length); } }, 300); }, mapStyle: () => CUR_MAP && CUR_MAP.style(), roundFor: (rid, pid) => { S.roundFor = pid; openRound(rid); }, rsvpToggle, rsvpAll, copyAdminLink, remindFam, remindAll, refreshStatus: () => { S.status = null; renderView(); }, mapVilla, mapMe, mapKind: (k) => { const f = mapF(); f.has(k) ? f.delete(k) : f.add(k); renderView(); }, planOuting, saveOuting, rsvpNo, copyBooking, searchAny, quickHeart, guideOS: setGuideOS, nativeInstall, testNotif, geoToggle, geoRefresh, newRound, startRound, openRound, orderDrink, helpRound, serveRound, addSelf, onbStep, famType, famPick, installTip, famTab: (t) => { S.famTab = t; renderView(); }, addFamItem, fillPacking, toggleFamItem, buyFamItem, saveBuy, assignFamItem, setFamWho, resetPacking, newBet, saveBet, addBetIdea, answerBet, saveAnswer, revealBet, saveResult, setKind: (k) => { S.kind = k; S.actTab = null; S.actF = new Set(); renderView(); }, toggleShare, pickVis, pickLvl, shareInvite, expenseFromAct, enableNotifs, disableNotifs, sendMsg, delMsg, restore, adminSheet, adminLogin, delFamily, autoChores, takeChore, startOnboarding, onbNext, onbAdd, onbDel, onbMe, onbBack, onbCancel, onbFinish, onbDone, pickPersonScreen, pickPerson, shopType, shopSubmit, addShopItem, lpStart, lpEnd, tileTap, editShop, saveShopSpec, pickDur, editMeal, saveMeal, autoMeals, choreDay: (d) => { S.choreDay = d; renderView(); }, toggleChore, swapChore, setChore, editTrip, saveTrip, addPayment, savePayment, editVillaPrice, saveVillaPrice, newPoll, savePoll, votePoll, delPoll, newDefi, addDefi, givePoints, savePoints, planMode: (m) => { S.planMode = m; renderView(); }, actTab: (t) => { S.tab = "acts"; S.actTab = t; renderView(); window.scrollTo({ top: 0 }); }, deckVote, deckSkip, unskip, openIdea, showDetails, pickCat, pasteLink, go, login, pick, switchFam, filter: (f) => { toggleIn(actF(), f); renderView(); }, vote, openPropose, fetchPreview, calcRoute, submitAct, proposeIdea,
   openAct, editAct, delAct, rsvp, addCom, delCom, openSchedule, unschedule, pickForSlot, exportIcs, openExpense, submitExpense,
   toggleShop, clearShop, editVilla, saveVilla, editFam, saveFam, editMember, saveMember, delMember, uploadPhotos, viewPhoto, closeViewer, setCover, delPhoto, viewUrl, fetchListingPhotos, closeSheet, remove, installTip };
 
