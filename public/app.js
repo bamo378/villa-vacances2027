@@ -133,21 +133,23 @@ function simStart() {
   toast("🧪 Mode simulation activé"); render();
 }
 function simStop() {
-  if (SIM.real) { S.me = SIM.real.me; S.mePerson = SIM.real.person; ls.set("vac_fam", S.me); ls.set("vac_person", S.mePerson); }
+  if (SIM.real) { S.me = SIM.real.me; S.mePerson = SIM.real.person; ls.set("vac_family", S.me); ls.set("vac_person", S.mePerson); }
   SIM.on = false; SIM.data = {}; SIM.as = null; SIM.log = []; simSave();
   toast("Simulation terminée, tout est effacé"); load(true);
 }
+if (SIM.on && SIM.as) { S.me = SIM.asFam || S.me; S.mePerson = SIM.as; }
 // Voir l'appli comme un autre membre
 function simAs(pid) {
   const p = people().find((x) => x.id === pid); if (!p) return;
-  SIM.as = pid; S.me = p.fam; S.mePerson = pid; simSave(); closeSheet(); render(); toast(`👀 Tu vois l'appli comme ${p.name}`);
+  SIM.as = pid; SIM.asFam = p.fam; S.me = p.fam; S.mePerson = pid; simSave(); closeSheet(); render(); toast(`👀 Tu vois l'appli comme ${p.name}`);
 }
-function simBackToMe() { if (!SIM.real) return; SIM.as = null; S.me = SIM.real.me; S.mePerson = SIM.real.person; simSave(); render(); toast("👤 Retour à toi"); }
+function simBackToMe() { if (!SIM.real) return; SIM.as = null; SIM.asFam = null; S.me = SIM.real.me; S.mePerson = SIM.real.person; simSave(); render(); toast("👤 Retour à toi"); }
 // Une « notification » simulée : affichée à l'écran comme sur un téléphone + vraie notification test sur TON téléphone
 async function simNotify(title, body) {
   (SIM.log ||= []).unshift({ title, body, at: Date.now(), from: whoName2(S.mePerson || S.me) }); SIM.log = SIM.log.slice(0, 20); simSave();
   const n = document.createElement("div");
-  n.className = "fixed inset-x-3 top-3 z-[9999] rounded-2xl bg-white/95 p-3 shadow-2xl ring-1 ring-black/5 backdrop-blur transition-all duration-500";
+  n.style.top = "calc(env(safe-area-inset-top) + 10px)";
+  n.className = "fixed inset-x-3 z-[9999] rounded-2xl bg-white/95 p-3 shadow-2xl ring-1 ring-black/5 backdrop-blur transition-all duration-500";
   n.style.transform = "translateY(-140%)";
   n.innerHTML = `<div class="flex items-center gap-2 text-[11px] font-bold uppercase text-slate-400"><img src="/icon-192.png" class="h-5 w-5 rounded-md"> Mougins 2027 · maintenant <span class="ml-auto rounded-full bg-amber-100 px-2 text-amber-700">🧪 simulé</span></div><div class="mt-1 font-black">${esc(title)}</div><div class="text-sm text-slate-600">${esc(body)}</div><div class="mt-1 text-[11px] text-slate-400">Reçu par les autres familles (en vrai)</div>`;
   document.body.appendChild(n); requestAnimationFrame(() => (n.style.transform = "translateY(0)"));
@@ -157,7 +159,7 @@ async function simNotify(title, body) {
 function simBar() {
   if (!SIM.on) return "";
   const n = Object.values(SIM.data).reduce((k, m) => k + Object.keys(m).length, 0);
-  return `<div class="sticky top-0 z-40 -mx-4 mb-3 bg-amber-400 px-4 py-2 text-amber-950 shadow">
+  return `<div class="sticky z-40 -mx-4 mb-3 bg-amber-400 px-4 py-2 text-amber-950 shadow" style="top:env(safe-area-inset-top)">
     <div class="flex items-center gap-2 text-sm"><span class="text-lg">🧪</span><div class="min-w-0 flex-1 leading-tight"><b>Simulation</b>${SIM.as ? ` · tu es <b>${esc(person(SIM.as)?.name || "?")}</b>` : ""}<div class="truncate text-[11px]">${n} changement${n > 1 ? "s" : ""} simulé${n > 1 ? "s" : ""}, rien n'est partagé</div></div>
       <button onclick="APP.simPanel()" class="press rounded-xl bg-white/70 px-3 py-1.5 text-xs font-black">Options</button></div></div>`;
 }
