@@ -343,8 +343,8 @@ function render() {
   app.innerHTML = `
     <main id="view" class="mx-auto max-w-xl px-4 pb-28 safe-t"></main>
     <nav class="fixed inset-x-0 bottom-0 z-40 border-t border-slate-200 bg-white/95 backdrop-blur safe-b">
-      <div class="mx-auto grid max-w-xl grid-cols-7">
-        ${navBtn("home", "🏠", "Accueil")}${navBtn("acts", "🎯", "Activités")}${navBtn("restos", "🍽️", "Restos")}${navBtn("beach", "🏖️", "Plages")}${navBtn("plan", "📅", "Planning")}${navBtn("money", "💶", "Dépenses")}${navBtn("more", "☰", "Plus")}
+      <div class="mx-auto grid max-w-xl ${isKid() ? "grid-cols-6" : "grid-cols-7"}">
+        ${navBtn("home", "🏠", "Accueil")}${navBtn("acts", "🎯", "Activités")}${navBtn("restos", "🍽️", "Restos")}${navBtn("beach", "🏖️", "Plages")}${navBtn("plan", "📅", "Planning")}${isKid() ? "" : navBtn("money", "💶", "Dépenses")}${navBtn("more", "☰", "Plus")}
       </div>
     </nav>`;
   renderView();
@@ -352,10 +352,14 @@ function render() {
 const navActive = (id) => id === "restos" ? S.tab === "acts" && curKind() === "resto" : id === "acts" ? S.tab === "acts" && curKind() !== "resto" : S.tab === id;
 const navBtn = (id, icon, label) => `<button data-tab="${id}" onclick="APP.go('${id}')" class="press flex flex-col items-center gap-0.5 pt-2 pb-1 text-[10px] font-semibold ${navActive(id) ? "text-orange-600" : "text-slate-500"}"><span class="text-[22px] leading-none">${icon}</span>${label}</button>`;
 
+// Enfants : pas de finances, pas de votes, pas d'apéro
+const isKid = () => person(meWho())?.type === "enfant";
+const kidNo = (what) => { if (!isKid()) return false; toast(`🧒 ${what} : réservé aux adultes`); return true; };
 function renderView() {
   const v = $("#view");
   if (!v || !S.data) return;
   document.querySelectorAll("nav [data-tab]").forEach((b) => { const on = navActive(b.dataset.tab); b.classList.toggle("text-orange-600", on); b.classList.toggle("text-slate-500", !on); });
+  if (isKid() && S.tab === "money") S.tab = "home";
   const views = { home: viewHome, acts: viewActs, beach: viewBeaches, plan: viewPlan, money: viewMoney, more: viewMore };
   v.innerHTML = simBar() + views[S.tab]();
   if (S.tab === "home") loadWeather();
@@ -443,7 +447,7 @@ function viewHome() {
     ${coverUrl() ? `<div class="h-24"></div>` : ""}
   </div></div>
   <div class="space-y-4">
-    ${notVoted ? `<button onclick="APP.actTab('vote')" class="press flex w-full items-center gap-3 rounded-3xl bg-amber-100 p-4 text-left shadow-sm"><span class="text-3xl">🗳️</span><span class="flex-1"><span class="block font-black">${notVoted} activité${notVoted > 1 ? "s" : ""} à voter</span><span class="text-sm text-amber-800">Donne ton avis pour ta famille</span></span><span class="text-xl">›</span></button>` : ""}
+    ${notVoted && !isKid() ? `<button onclick="APP.actTab('vote')" class="press flex w-full items-center gap-3 rounded-3xl bg-amber-100 p-4 text-left shadow-sm"><span class="text-3xl">🗳️</span><span class="flex-1"><span class="block font-black">${notVoted} activité${notVoted > 1 ? "s" : ""} à voter</span><span class="text-sm text-amber-800">Donne ton avis pour ta famille</span></span><span class="text-xl">›</span></button>` : ""}
     ${simCard()}
     ${outingCard()}
     ${spontCard()}
@@ -457,7 +461,7 @@ function viewHome() {
     ${birthdaysInHoliday().map((b) => `<div class="flex items-center gap-3 rounded-3xl bg-pink-100 p-4 shadow-sm"><span class="text-3xl">🎂</span><div><div class="font-black">${esc(b.m.name)} fête ses ${b.age} ans</div><div class="text-sm text-pink-800">${dayLabel(b.day, true)} · ${fi(b.f)} ${esc(b.f.name)}</div></div></div>`).join("")}
     ${(() => { const ch = myChoresToday(); return ch.length ? card(`<div class="mb-1 flex items-center justify-between"><div class="font-black">🧹 Vos tâches aujourd'hui</div><button onclick="APP.go('more','chores')" class="text-sm font-bold text-orange-600">Tout</button></div>${ch.map((c) => `<button onclick="APP.toggleChore('${c.day}','${c.id}')" class="press flex w-full items-center gap-3 py-2 text-left"><span class="grid h-8 w-8 place-items-center rounded-lg border-2 ${c.done ? "border-emerald-500 bg-emerald-500 text-white" : "border-slate-300"}">${c.done ? "✓" : c.icon}</span><span class="${c.done ? "text-slate-400 line-through" : "font-semibold"}">${c.label}</span></button>`).join("")}`) : ""; })()}
     ${(() => { const p = [...S.data.polls].sort((a, b) => b.createdAt - a.createdAt).find((x) => !S.data.pollvotes.some((v) => v.pollId === x.id && v.fam === S.me)); return p ? pollCard(p, true) : ""; })()}
-    ${(() => { if (new Date() > START) return ""; const rest = shareOf(S.me) - paidBy(S.me); return rest > 0.5 && S.data.payments.length ? `<button onclick="APP.go('more','pay')" class="press flex w-full items-center gap-3 rounded-3xl bg-white p-4 text-left shadow-sm"><span class="text-3xl">💳</span><span class="flex-1"><span class="block font-black">Villa : reste ${fmtMoney(rest, villaCost().cur)}</span><span class="text-sm text-slate-500">Ta part de la location</span></span><span class="text-slate-300">›</span></button>` : ""; })()}
+    ${(() => { if (new Date() > START || isKid()) return ""; const rest = shareOf(S.me) - paidBy(S.me); return rest > 0.5 && S.data.payments.length ? `<button onclick="APP.go('more','pay')" class="press flex w-full items-center gap-3 rounded-3xl bg-white p-4 text-left shadow-sm"><span class="text-3xl">💳</span><span class="flex-1"><span class="block font-black">Villa : reste ${fmtMoney(rest, villaCost().cur)}</span><span class="text-sm text-slate-500">Ta part de la location</span></span><span class="text-slate-300">›</span></button>` : ""; })()}
     ${todayActs.length ? card(`<div class="mb-2 font-black">Aujourd'hui</div>${todayActs.map(actRow).join("")}`) : ""}
     <div class="grid grid-cols-2 gap-3">
       <button onclick="APP.openPropose()" class="press rounded-3xl bg-slate-900 p-4 text-left text-white shadow-md"><div class="text-3xl">➕</div><div class="mt-2 font-black leading-tight">Proposer une activité</div></button>
@@ -643,7 +647,7 @@ function viewActs() {
   <div class="mb-4 flex gap-2">${chip("mine", "🔒 Ma liste", nMine)}${chip("ideas", "💡 Idées", nIdeas)}</div>
   ${body}`;
 }
-const voteDeck = () => kindActs().filter((a) => !votesOf(a.id).mine && !(S.skipped || []).includes(a.id)).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+const voteDeck = () => isKid() ? [] : kindActs().filter((a) => !votesOf(a.id).mine && !(S.skipped || []).includes(a.id)).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
 const ideasList = () => (curKind() === "resto" ? window.RESTO_IDEAS : window.IDEAS) || [];
 const remainingIdeas = () => { const t = new Set(S.data.activities.map((a) => a.title.toLowerCase())); return ideasList().map((x, i) => ({ ...x, i })).filter((x) => !t.has(x.title.toLowerCase())); };
 function viewMine() {
@@ -683,6 +687,7 @@ function viewVoteList(toVote) {
   const row = (a) => { const v = votesOf(a.id); return `<div class="flex items-center gap-3 rounded-2xl bg-white p-2.5 shadow-sm">
       <button onclick="APP.openAct('${a.id}')" class="press flex min-w-0 flex-1 items-center gap-3 text-left">${thumb(a, "h-14 w-14")}</div><span class="min-w-0 flex-1"><span class="block truncate font-bold">${esc(a.title)}</span>${a.date ? `<span class="block text-xs font-bold text-emerald-700">📅 ${esc(whenLabel(a))}</span>` : ""}<span class="mt-1 block">${quickInfo(a)}</span></span></button>
       <div class="flex shrink-0 flex-col gap-1.5"><button onclick="APP.listVote('${a.id}',1)" class="press grid h-10 w-10 place-items-center rounded-xl text-lg ${v.mine > 0 ? "bg-emerald-500 text-white" : "bg-emerald-50"}">👍</button><button onclick="APP.listVote('${a.id}',-1)" class="press grid h-10 w-10 place-items-center rounded-xl text-lg ${v.mine < 0 ? "bg-rose-500 text-white" : "bg-rose-50"}">👎</button></div></div>`; };
+  if (isKid()) toVote = [];
   return `${toVote.length ? `<div class="mb-2 px-1 text-xs font-black uppercase tracking-wider text-slate-400">À voter (${toVote.length})</div><div class="space-y-2">${toVote.map(row).join("")}</div>` : `<div class="rounded-3xl bg-white p-6 text-center shadow-sm"><div class="text-5xl">🎉</div><div class="mt-2 font-black">Tu as tout voté !</div></div>`}
     ${done.length ? `<div class="mb-2 mt-5 px-1 text-xs font-black uppercase tracking-wider text-slate-400">Déjà votés · tu peux changer d'avis</div><div class="space-y-2">${done.map(row).join("")}</div>` : ""}`;
 }
@@ -860,6 +865,7 @@ function openIdea(i) {
 
 
 async function vote(aid, value) {
+  if (kidNo("Voter")) return;
   vibrate();
   const id = `${aid}__${S.me}`;
   const cur = S.data.votes.find((x) => x.id === id);
@@ -1637,6 +1643,7 @@ function settleCheck(st) {
   return why.length ? { status: "check", why: why.join(" · ") } : { status: "ok", why: "" };
 }
 function openSettle(pre) {
+  if (kidNo("Les dépenses")) return;
   const p = pre || {};
   S.st = { to: p.to || (fams().find((f) => f.id !== S.me) || {}).id, cur: p.cur || "CHF", amount: p.amount ? Math.round(p.amount * 100) / 100 : "", phase: "photo", img: null, thumb: null, ai: null };
   settleSheet();
@@ -1757,6 +1764,7 @@ function viewMoney() {
   </div>`;
 }
 function openExpense(id, pre) {
+  if (kidNo("Les dépenses")) return;
   const e = S.data.expenses.find((x) => x.id === id) || { paidBy: S.me, split: fams().map((f) => f.id), currency: "EUR", mode: "familles", category: "Courses", date: localDate(), ...(pre || {}) };
   RX.state = null;
   sheet(`<h2 class="text-xl font-black">${id ? "Modifier la dépense" : "Nouvelle dépense"}</h2>
@@ -1849,7 +1857,7 @@ function viewMore() {
     ${item("bets", "🔮", "Pronostics", betsTodo() ? `${betsTodo()} à faire` : "On parie, on vérifie à la fin")}
     <div class="px-1 pt-3 text-xs font-black uppercase tracking-wider text-slate-400">Avant le départ</div>
     ${item("trips", "🚗", "Trajets aller", "Départs, covoiturage")}
-    ${item("pay", "💳", "Paiement de la villa", "Qui a payé sa part")}
+    ${isKid() ? "" : item("pay", "💳", "Paiement de la villa", "Qui a payé sa part")}
     <div class="px-1 pt-3 text-xs font-black uppercase tracking-wider text-slate-400">Infos</div>
     ${item("villa", "🏡", "La villa", "Photos, équipements, règles")}
     ${item("album", "📸", "Album souvenirs", `${photosOf("souvenirs").length} photo${photosOf("souvenirs").length > 1 ? "s" : ""} partagée${photosOf("souvenirs").length > 1 ? "s" : ""}`)}
@@ -2548,7 +2556,7 @@ function newPoll() {
     <button class="press w-full rounded-2xl bg-slate-900 py-4 font-bold text-white">Lancer le sondage</button></form>`);
 }
 function savePoll(e) { e.preventDefault(); const f = e.target; const options = f.opts.value.split("\n").map((x) => x.trim()).filter(Boolean).slice(0, 8); if (options.length < 2) return toast("Il faut au moins 2 réponses"); closeSheet(); const question = f.q.value.trim(); save("polls", { id: uid(), question, options, by: S.me, createdAt: Date.now() }); notify(`📊 Nouveau sondage de ${myFam().name}`, question); }
-function votePoll(pid, i) { vibrate(); const id = `${pid}__${S.me}`; const cur = S.data.pollvotes.find((v) => v.id === id); if (cur && cur.choice === i) return remove("pollvotes", id); save("pollvotes", { id, pollId: pid, fam: S.me, choice: i }, true); }
+function votePoll(pid, i) { if (kidNo("Voter")) return; vibrate(); const id = `${pid}__${S.me}`; const cur = S.data.pollvotes.find((v) => v.id === id); if (cur && cur.choice === i) return remove("pollvotes", id); save("pollvotes", { id, pollId: pid, fam: S.me, choice: i }, true); }
 function delPoll(pid) { remove("polls", pid); S.data.pollvotes.filter((v) => v.pollId === pid).forEach((v) => remove("pollvotes", v.id)); }
 
 // ---------- Défis ----------
@@ -3507,7 +3515,7 @@ function spontCard() {
   const live = spontLive();
   const launcher = `<div class="rounded-3xl bg-gradient-to-br from-emerald-400 to-teal-500 p-4 text-white shadow-md shadow-teal-500/20">
     <button onclick="APP.newSpont()" class="press flex w-full items-center gap-3 text-left"><span class="text-4xl">⚡</span><span class="flex-1"><span class="block text-lg font-black">Activité spontanée</span><span class="text-sm text-white/90">Un apéro, une pétanque, les courses… lance, les autres suivent !</span></span><span class="text-2xl">›</span></button>
-    <div class="no-scrollbar -mx-4 mt-3 flex gap-2 overflow-x-auto px-4">${SPONT.slice(0, 10).map(([k, e, n]) => `<button onclick="APP.newSpont('${k}')" class="press flex shrink-0 items-center gap-1.5 rounded-full bg-white/25 px-3 py-1.5 text-sm font-bold backdrop-blur">${e} ${n}</button>`).join("")}</div></div>`;
+    <div class="no-scrollbar -mx-4 mt-3 flex gap-2 overflow-x-auto px-4">${SPONT.filter((x) => !isKid() || x[0] !== "apero").slice(0, 10).map(([k, e, n]) => `<button onclick="APP.newSpont('${k}')" class="press flex shrink-0 items-center gap-1.5 rounded-full bg-white/25 px-3 py-1.5 text-sm font-bold backdrop-blur">${e} ${n}</button>`).join("")}</div></div>`;
   return live.map(spontItem).join("") + launcher;
 }
 function spontItem(x) {
@@ -3527,7 +3535,7 @@ function spontItem(x) {
          ${x.kind === "courses" ? `<button onclick="APP.spontNeed('${x.id}')" class="press rounded-2xl bg-amber-100 px-3 py-2.5 text-sm font-bold text-amber-800">🛒 Ramène-moi…</button>` : ""}`}</div></div>`;
 }
 function newSpont(kind) {
-  const k = kind || "apero";
+  const k = kind || (isKid() ? "petanque" : "apero");
   S.spontF = { kind: k, inMin: 0, scope: "all", max: 0 };
   spontSheet();
 }
@@ -3535,7 +3543,7 @@ function spontSheet() {
   const f = S.spontF, k = spontK(f.kind), chip = (on) => on ? "bg-emerald-500 text-white shadow" : "bg-slate-100 text-slate-700";
   sheet(`<div class="text-center text-6xl">${k[1]}</div><h2 class="mt-1 text-center text-2xl font-black">On se fait un truc ?</h2>
     <p class="text-center text-sm text-slate-500">Les autres reçoivent une notif et peuvent te rejoindre.</p>
-    <div class="mt-4 grid grid-cols-5 gap-1.5">${SPONT.map(([id, e, n]) => `<button onclick="APP.spontSet('kind','${id}')" class="press rounded-2xl py-2 text-center ${chip(f.kind === id)}"><div class="text-2xl">${e}</div><div class="text-[10px] font-bold leading-tight">${n}</div></button>`).join("")}</div>
+    <div class="mt-4 grid grid-cols-5 gap-1.5">${SPONT.filter((x) => !isKid() || x[0] !== "apero").map(([id, e, n]) => `<button onclick="APP.spontSet('kind','${id}')" class="press rounded-2xl py-2 text-center ${chip(f.kind === id)}"><div class="text-2xl">${e}</div><div class="text-[10px] font-bold leading-tight">${n}</div></button>`).join("")}</div>
     <form onsubmit="APP.spontSend(event)" class="mt-4 space-y-3">
       <input id="spTitle" name="title" value="${esc(f.title || (f.kind === "autre" ? "" : k[2]))}" placeholder="Quoi ? (ex : partie de cartes)" required class="w-full rounded-2xl bg-slate-100 px-4 py-3 font-bold outline-none">
       <div><div class="mb-1.5 text-sm font-bold text-slate-600">⏰ Quand ?</div><div class="flex flex-wrap gap-1.5">${[[0, "Maintenant"], [15, "Dans 15 min"], [30, "Dans 30 min"], [60, "Dans 1 h"], [-1, "À une heure…"]].map(([m, l]) => `<button type="button" onclick="APP.spontSet('inMin',${m})" class="press rounded-full px-3 py-2 text-sm font-bold ${chip(f.inMin === m)}">${l}</button>`).join("")}</div>
@@ -3579,6 +3587,7 @@ async function spontEnd(id) { const x = (S.data.spont || []).find((y) => y.id ==
 async function notifyTournee(title, body, famOnly) { if (SIM.on) return simNotify(title, body); api("POST", { title, body, fam: S.me, tournee: true, famOnly: !!famOnly, endpoint: await myEndpoint() }, "", "/api/push/notify").catch(() => {}); }
 
 function tourneeCard() {
+  if (isKid()) return "";
   const r = activeRound();
   if (!r) return `<button onclick="APP.newRound()" class="press flex w-full items-center gap-4 rounded-3xl bg-gradient-to-r from-amber-400 to-orange-500 p-4 text-left text-white shadow-md shadow-orange-500/20"><span class="text-4xl">🍹</span><span class="flex-1"><span class="block text-lg font-black">Préparer une tournée</span><span class="text-sm text-white/85">Chacun choisit sa boisson depuis son téléphone</span></span><span class="text-2xl">›</span></button>`;
   const ords = roundOrders(r.id), mine = ords.find((o) => o.who === meWho());
@@ -3588,6 +3597,7 @@ function tourneeCard() {
     <div class="mt-3 rounded-2xl bg-white/20 px-3 py-2 text-sm font-bold backdrop-blur">${mine?.drink ? `✓ Ta boisson : ${drinkEmoji(mine.drink)} ${esc(mine.drink)}` : "👉 Touche pour choisir ta boisson"}</div></button>`;
 }
 function newRound() {
+  if (kidNo("Les tournées")) return;
   const ps = people().filter((p) => p.id !== meWho());
   sheet(`<div class="text-center text-6xl">🍹</div><h2 class="mt-2 text-center text-2xl font-black">Préparer une tournée</h2>
     <p class="text-center text-sm text-slate-500">Les autres reçoivent une notification et choisissent leur boisson.</p>
@@ -3615,6 +3625,7 @@ async function startRound(e) {
 }
 const roundFor = () => (S.roundFor && myMembers().some((m) => m.id === S.roundFor) ? S.roundFor : meWho());
 function openRound(rid) {
+  if (kidNo("Les tournées")) return;
   const r = S.data.rounds.find((x) => x.id === rid); if (!r) return;
   const ords = roundOrders(rid), forWho = roundFor(), mine = ords.find((o) => o.who === forWho);
   const isBoss = r.by === meWho() || r.helper === meWho();
