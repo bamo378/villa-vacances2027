@@ -87,12 +87,16 @@ async function load(force) {
   if (!S.code) return;
   loadFx();
   try {
-    const d = await api("GET", null, force || !S.data ? "" : `?v=${S.ver ?? ""}`);
-    if (d.same) { S.offline = false; return; }
+    let d = await api("GET", null, force || !S.data ? "" : `?v=${S.ver ?? ""}`);
+    const same = !!d.same;
+    if (same) { S.offline = false; const ch = await simSync(); if (!ch || !S.baseJSON) return; d = JSON.parse(S.baseJSON); }
+    else {
     if (d.offline && !S.offline) toast("📴 Hors-ligne : dernières données enregistrées");
     S.offline = !!d.offline; delete d.offline;
-    S.ver = d.v; delete d.v; normalize(d);
+    S.ver = d.v; delete d.v; normalize(d); S.baseJSON = JSON.stringify(d);
+    }
     { const live = !!((d.settings || []).find((x) => x.id === "main") || {}).appLive; if (!live && !isAdminMode() && !SIM.on) { SIM.on = true; SIM.forced = true; SIM.data = SIM.data || {}; SIM.real = { me: S.me, person: S.mePerson }; simSave(); } }
+    if (!same) await simSync();
     demoSeed(d); simApply(d);
     const j = JSON.stringify(d);
     if (!force && j === S.lastJSON) return;
@@ -119,7 +123,7 @@ async function save(col, item, silent) {
   const list = S.data[col];
   const i = list.findIndex((x) => x.id === item.id);
   if (i >= 0) list[i] = item; else list.push(item);
-  if (SIM.on && !SIM_REAL.includes(col)) { simStore(col, item.id, item); renderView(); if (!silent) toast("🧪 Mode essai : rien n'est partagé"); return item; }
+  if (SIM.on && !SIM_REAL.includes(col)) { simStore(col, item.id, item); renderView(); if (!silent) toast("🧪 Essai : visible seulement par ta famille"); return item; }
   renderView();
   try { await api("PUT", { col, item }); if (!silent) toast("Enregistré ✓"); }
   catch (e) { if (e.message === "403") { toast("🔐 Réservé à l'admin"); load(true); } else toast(S.offline ? "📴 Hors-ligne : pas enregistré" : "⚠️ Pas de réseau, réessaie"); }
@@ -139,8 +143,24 @@ async function remove(col, id) {
 const SIM = (() => { try { const x = JSON.parse(localStorage.getItem("vac_sim") || "null"); return x || { on: false, data: {}, as: null, real: null }; } catch { return { on: false, data: {}, as: null, real: null }; } })();
 const SIM_REAL = ["families", "famitems", "locs"]; // familles, membres et espace famille : toujours réels
 const simSave = () => { try { localStorage.setItem("vac_sim", JSON.stringify(SIM)); } catch {} };
-function simStore(col, id, item) { (SIM.data[col] ||= {})[id] = item; simSave(); }
-// Version d'essai : quelques dépenses d'exemple (sur ce téléphone seulement) pour voir comment marchent les comptes
+// La version d'essai est partagée entre les membres d'une même famille (via le serveur), jamais avec les autres familles
+const simFam = () => (SIM.real && SIM.real.me) || S.me;
+function simStore(col, id, item) {
+  (SIM.data[col] ||= {})[id] = item; simSave();
+  const fam = simFam(); if (fam) api("PUT", { col, id, item }, "", `/api/sim?fam=${encodeURIComponent(fam)}`).catch(() => {});
+}
+async function simSync() {
+  const fam = simFam(); if (!SIM.on || !fam) return false;
+  try {
+    if (SIM.syncFam !== fam) { SIM.syncFam = fam; SIM.syncAt = 0; }
+    const r = await api("GET", null, "", `/api/sim?fam=${encodeURIComponent(fam)}&since=${SIM.syncAt || 0}`);
+    let ch = false;
+    if (r.reset && r.reset > (SIM.resetAt || 0)) { const first = !SIM.resetAt && !SIM.syncAt; SIM.resetAt = r.reset; if (!first) { SIM.data = {}; SIM.seeded = false; ch = true; } }
+    for (const x of r.items || []) { (SIM.data[x.col] ||= {})[x.id] = x.data; ch = true; }
+    SIM.syncAt = r.now; simSave(); return ch;
+  } catch { return false; }
+}
+// Version d'essai : quelques dépenses d'exemple (partagées dans la famille) pour voir comment marchent les comptes
 function demoSeed(d) {
   if (!SIM.on || SIM.seeded) return;
   const fs = (d.families || []).filter((f) => (f.members || []).length); if (fs.length < 2) return;
@@ -153,15 +173,15 @@ function demoSeed(d) {
     ["Glaces et apéro au marché", 46.5, "EUR", "Courses", 3, all, "familles", "2027-08-10"],
     ["Caution ménage de la villa", 300, "CHF", "Villa", 1, all, "familles", "2027-08-07"],
   ];
-  ex.forEach(([label, amount, currency, category, by, split, mode, date], i) => simStore("expenses", "demo-" + i, { id: "demo-" + i, demo: true, label, amount, currency, category, paidBy: F(by), split: [...new Set(split)], mode, date, createdAt: now - i * 1000 }));
+  ex.forEach(([label, amount, currency, category, by, split, mode, date], i) => (SIM.data.expenses || {})["demo-" + i] !== undefined ? null : simStore("expenses", "demo-" + i, { id: "demo-" + i, demo: true, label, amount, currency, category, paidBy: F(by), split: [...new Set(split)], mode, date, createdAt: now - i * 1000 }));
   SIM.seeded = true; simSave();
 }
 function simApply(d) { if (!SIM.on) return; Object.entries(SIM.data).forEach(([col, m]) => { if (!d[col]) return; Object.entries(m).forEach(([id, it]) => { const i = d[col].findIndex((x) => x.id === id); if (it === null) { if (i >= 0) d[col].splice(i, 1); } else if (i >= 0) d[col][i] = it; else d[col].push(it); }); }); }
 function simStart() {
   SIM.on = true; SIM.data = {}; SIM.seeded = false; SIM.real = { me: S.me, person: S.mePerson }; SIM.as = null; SIM.log = []; simSave();
-  toast("🧪 Mode essai activé : rien n'est partagé"); render();
+  toast("🧪 Mode essai activé : partagé seulement avec ta famille"); render();
 }
-function simReset() { SIM.data = {}; SIM.seeded = false; SIM.log = []; simSave(); closeSheet(); toast("↺ Essais effacés"); load(true); }
+async function simReset() { const fam = simFam(); SIM.resetAt = Date.now(); if (fam) { try { const r = await api("DELETE", null, "", `/api/sim?fam=${encodeURIComponent(fam)}`); if (r && r.at) SIM.resetAt = r.at; } catch {} } SIM.data = {}; SIM.seeded = false; SIM.log = []; simSave(); closeSheet(); toast("↺ Essais effacés"); load(true); }
 function simStop() {
   if (SIM.real) { S.me = SIM.real.me; S.mePerson = SIM.real.person; ls.set("vac_family", S.me); ls.set("vac_person", S.mePerson); }
   SIM.on = false; SIM.data = {}; SIM.seeded = false; SIM.as = null; SIM.log = []; simSave();
@@ -190,20 +210,20 @@ function simBar() {
   if (!SIM.on) return "";
   const n = Object.values(SIM.data).reduce((k, m) => k + Object.keys(m).filter((id) => !id.startsWith("demo-")).length, 0);
   return `<div class="sticky z-40 -mx-4 mb-3 bg-amber-400 px-4 py-2 text-amber-950 shadow" style="top:env(safe-area-inset-top)">
-    <div class="flex items-center gap-2 text-sm"><span class="text-lg">🧪</span><div class="min-w-0 flex-1 leading-tight"><b>${forcedTrial() ? "Version d'essai" : "Mode essai"}</b>${SIM.as ? ` · tu es <b>${esc(person(SIM.as)?.name || "?")}</b>` : ""}<div class="truncate text-[11px]">${n} changement${n > 1 ? "s" : ""} simulé${n > 1 ? "s" : ""}, rien n'est partagé</div></div>
+    <div class="flex items-center gap-2 text-sm"><span class="text-lg">🧪</span><div class="min-w-0 flex-1 leading-tight"><b>${forcedTrial() ? "Version d'essai" : "Mode essai"}</b>${SIM.as ? ` · tu es <b>${esc(person(SIM.as)?.name || "?")}</b>` : ""}<div class="truncate text-[11px]">${n} changement${n > 1 ? "s" : ""} simulé${n > 1 ? "s" : ""}, visible par ta famille seulement</div></div>
       <button onclick="APP.simPanel()" class="press rounded-xl bg-white/70 px-3 py-1.5 text-xs font-black">Options</button></div></div>`;
 }
 function simPanel() {
   const log = SIM.log || [];
   sheet(`<h2 class="text-xl font-black">🧪 Mode essai</h2>
-    <p class="mt-1 text-sm text-slate-500">Propose, vote, lance une tournée… comme en vrai. Les changements restent sur ce téléphone, et chaque notification qui partirait en vrai s'affiche à l'écran et arrive <b>seulement sur ton téléphone</b> (avec 🧪).</p>
+    <p class="mt-1 text-sm text-slate-500">Propose, vote, lance une tournée… comme en vrai. Les changements sont partagés <b>seulement avec ta famille</b> (pas avec les autres familles), et chaque notification qui partirait en vrai s'affiche à l'écran et arrive <b>seulement sur ton téléphone</b> (avec 🧪).</p>
     ${isAdminMode() || SIM.as ? `<div class="mt-4 text-sm font-black">👀 Voir l'appli comme… <span class="text-xs font-semibold text-slate-400">(admin)</span></div>
     <div class="mt-2 flex flex-wrap gap-1.5">${people().filter((p) => p.type !== "enfant").map((p) => `<button onclick="APP.simAs('${p.id}')" class="press rounded-full px-3 py-2 text-sm font-bold ${(SIM.as || SIM.real?.person) === p.id ? "bg-amber-400 text-amber-950" : "bg-slate-100"}">${fi(fam(p.fam))} ${esc(p.name)}</button>`).join("")}</div>
     ${SIM.as ? `<button onclick="APP.simBackToMe();APP.closeSheet()" class="press mt-2 w-full rounded-2xl bg-slate-100 py-3 text-sm font-bold">👤 Revenir à moi</button>` : ""}` : ""}
     <div class="mt-5 text-sm font-black">🔔 Notifications simulées (${log.length})</div>
     <div class="mt-2 space-y-1.5">${log.map((x) => `<div class="rounded-xl bg-slate-50 p-2.5 text-sm"><div class="font-bold">${esc(x.title)}</div><div class="text-slate-600">${esc(x.body)}</div><div class="text-[11px] text-slate-400">envoyée par ${esc(x.from)} · ${geoAgo(x.at)}</div></div>`).join("") || `<p class="text-sm text-slate-400">Aucune pour l'instant. Propose une activité pour essayer !</p>`}</div>
     <div class="mt-5 rounded-2xl bg-sky-50 p-3 text-xs text-sky-900">💡 Scénario conseillé : 1) propose une activité, 2) « Voir l'appli comme » un autre membre, 3) va dans <b>Voter</b>, 4) reviens à toi et regarde le classement.</div>
-    ${forcedTrial() ? `<div class="mt-4 rounded-2xl bg-amber-50 p-3 text-sm text-amber-900">🧪 C'est la <b>version d'essai</b>. Baptiste lancera bientôt la version officielle : tes essais seront alors effacés.</div><button onclick="APP.simReset()" class="press mt-2 w-full rounded-2xl bg-slate-100 py-3 text-sm font-bold">↺ Effacer mes essais et recommencer</button>`
+    ${forcedTrial() ? `<div class="mt-4 rounded-2xl bg-amber-50 p-3 text-sm text-amber-900">🧪 C'est la <b>version d'essai</b>. Baptiste lancera bientôt la version officielle : tes essais seront alors effacés.</div><button onclick="APP.simReset()" class="press mt-2 w-full rounded-2xl bg-slate-100 py-3 text-sm font-bold">↺ Effacer les essais de la famille et recommencer</button>`
       : `<button onclick="APP.simStop();APP.closeSheet()" class="press mt-4 w-full rounded-2xl bg-slate-900 py-4 font-black text-white">🚀 Passer en vrai (effacer mes essais)</button>`}`);
 }
 // Avant le lancement officiel (réglage « appLive » de l'admin), tout le monde est en mode essai, sauf l'admin qui choisit
@@ -224,7 +244,7 @@ function introPopup() {
   if (ls.get("vac_intro") || $("#modal").innerHTML) return;
   ls.set("vac_intro", "1");
   if (forcedTrial()) return sheet(`<div class="text-center"><div class="text-6xl">🧪</div><h2 class="mt-2 text-2xl font-black">Bienvenue ${esc(person(S.mePerson)?.name || "")} !</h2>
-    <p class="mt-2 text-[15px] text-slate-600">L'appli est en <b>version d'essai</b> : découvre tout librement ! Propose une activité, vote, lance une tournée, ajoute une dépense… <b>Rien n'est partagé</b> avec les autres pour l'instant.</p>
+    <p class="mt-2 text-[15px] text-slate-600">L'appli est en <b>version d'essai</b> : découvre tout librement ! Propose une activité, vote, lance une tournée, ajoute une dépense… Tes essais sont <b>partagés seulement avec ta famille</b>, les autres familles ne les voient pas.</p>
     <p class="mt-2 text-sm text-slate-500">Ta famille et ses membres sont, eux, bien enregistrés. Quand Baptiste lancera la version officielle, tes essais seront effacés et tout deviendra réel.</p>
     <p class="mt-2 text-sm text-slate-500">💡 Les notifications que les autres recevraient arrivent sur ton téléphone avec 🧪 : active-les pour voir !</p></div>
     <button onclick="APP.closeSheet()" class="press mt-5 w-full rounded-2xl bg-amber-400 py-4 text-lg font-black text-amber-950">🧪 C'est parti, je découvre</button>`);
@@ -2624,7 +2644,7 @@ function viewAdmin() {
   <div class="mb-3 rounded-3xl ${isLive() ? "bg-emerald-600" : "bg-amber-400"} p-4 ${isLive() ? "text-white" : "text-amber-950"}">
     <div class="text-xs font-black uppercase tracking-widest opacity-80">Version de l'appli pour les autres</div>
     <div class="mt-1 text-2xl font-black">${isLive() ? "🚀 Version live" : "🧪 Version d'essai"}</div>
-    <p class="mt-1 text-sm opacity-90">${isLive() ? "Tout ce que les gens font est réel et partagé." : "Chacun découvre et teste sans rien partager. Les familles et leurs membres sont déjà réels."}</p>
+    <p class="mt-1 text-sm opacity-90">${isLive() ? "Tout ce que les gens font est réel et partagé." : "Chaque famille teste de son côté (les essais sont partagés seulement à l'intérieur de la famille). Les familles et leurs membres sont déjà réels."}</p>
     <button onclick="APP.setLive(${!isLive()})" class="press mt-3 w-full rounded-2xl ${isLive() ? "bg-white/20" : "bg-slate-900 text-white"} py-3 font-black">${isLive() ? "↩︎ Remettre tout le monde en essai" : "🚀 Lancer la version live pour tous"}</button>
     <p class="mt-2 text-xs opacity-80">Toi (admin), tu choisis ton mode avec la carte « Mode essai » de l'accueil.</p></div>
   <div id="clubAdmin" class="mb-3"></div>

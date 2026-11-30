@@ -193,6 +193,33 @@ export default {
         if (pathname.startsWith("/api/push/")) return await handlePush(req, env, json, ctx, isAdmin);
         if (pathname === "/api/preview") return await handlePreview(req, json, env);
         if (pathname === "/api/club" || pathname === "/api/club/admin") return await handleClub(req, env, json, ctx, isAdmin);
+        if (pathname === "/api/sim") {
+          // Version d'essai partagée au sein d'une famille (jamais visible par les autres familles)
+          await env.DB.prepare("CREATE TABLE IF NOT EXISTS sim_items (fam TEXT, col TEXT, id TEXT, data TEXT, at INTEGER, PRIMARY KEY (fam, col, id))").run();
+          const fam = String(url.searchParams.get("fam") || "").slice(0, 40);
+          if (!/^[\w-]+$/.test(fam)) return json({ error: "Famille invalide" }, 400);
+          const rk = "simreset_" + fam;
+          if (req.method === "GET") {
+            const since = Number(url.searchParams.get("since")) || 0, now = Date.now();
+            const reset = Number((await env.DB.prepare("SELECT v FROM config WHERE k = ?1").bind(rk).first())?.v || 0);
+            const rows = (await env.DB.prepare("SELECT col, id, data FROM sim_items WHERE fam = ?1 AND at > ?2").bind(fam, since).all()).results;
+            return json({ now, reset, items: rows.map((r) => ({ col: r.col, id: r.id, data: r.data == null ? null : JSON.parse(r.data) })) });
+          }
+          if (req.method === "PUT") {
+            const b = await req.json();
+            if (!COLS.includes(b.col) || !ID_RE.test(String(b.id || ""))) return json({ error: "Requête invalide" }, 400);
+            const data = b.item == null ? null : JSON.stringify(b.item);
+            if (data && data.length > 100000) return json({ error: "Trop gros" }, 413);
+            await env.DB.prepare("INSERT OR REPLACE INTO sim_items (fam, col, id, data, at) VALUES (?1, ?2, ?3, ?4, ?5)").bind(fam, b.col, String(b.id), data, Date.now()).run();
+            return json({ ok: true });
+          }
+          if (req.method === "DELETE") {
+            const at = Date.now();
+            await env.DB.prepare("DELETE FROM sim_items WHERE fam = ?1").bind(fam).run();
+            await env.DB.prepare("INSERT OR REPLACE INTO config (k, v) VALUES (?1, ?2)").bind(rk, String(at)).run();
+            return json({ ok: true, at });
+          }
+        }
         if (pathname === "/api/fx") {
           // Taux EUR → CHF du jour (BCE via Frankfurter), mis en cache 6 h
           const row = await env.DB.prepare("SELECT v FROM config WHERE k = 'fx'").first();
