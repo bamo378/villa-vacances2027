@@ -2583,6 +2583,16 @@ const inviteLink = (fid, pid) => `${location.origin}/?c=${encodeURIComponent(S.c
 // ---------- 📋 Suivi admin + relances ----------
 // Une connexion de plus quand l'appli revient au premier plan après une pause
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") { S.lastBeat = Date.now(); if (Date.now() - (S.lastPing || 0) > 10 * 60000) pingSeen(); } else beat(); });
+// Mise à jour automatique : une appli installée qui revient au premier plan ne se recharge pas toute seule (iPhone)
+async function checkUpdate() {
+  try {
+    const cur = ((document.querySelector('script[src*="app.js"]') || {}).src || "").match(/v=(\d+)/)?.[1]; if (!cur) return;
+    const html = await (await fetch("/", { cache: "no-store" })).text(), nv = html.match(/app\.js\?v=(\d+)/)?.[1];
+    if (nv && nv !== cur && !$("#modal").innerHTML) { beat(); setTimeout(() => location.reload(), 300); }
+  } catch {}
+}
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") checkUpdate(); });
+setInterval(() => { if (document.visibilityState === "visible") checkUpdate(); }, 10 * 60000);
 // Temps passé dans l'appli : un battement par minute tant qu'elle est à l'écran
 function beat() {
   const now = Date.now(), secs = S.lastBeat ? Math.min(90, (now - S.lastBeat) / 1000) : 0; S.lastBeat = now;
