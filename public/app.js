@@ -93,7 +93,7 @@ async function load(force) {
     S.offline = !!d.offline; delete d.offline;
     S.ver = d.v; delete d.v; normalize(d);
     { const live = !!((d.settings || []).find((x) => x.id === "main") || {}).appLive; if (!live && !isAdminMode() && !SIM.on) { SIM.on = true; SIM.forced = true; SIM.data = SIM.data || {}; SIM.real = { me: S.me, person: S.mePerson }; simSave(); } }
-    simApply(d);
+    demoSeed(d); simApply(d);
     const j = JSON.stringify(d);
     if (!force && j === S.lastJSON) return;
     S.lastJSON = j;
@@ -140,15 +140,31 @@ const SIM = (() => { try { const x = JSON.parse(localStorage.getItem("vac_sim") 
 const SIM_REAL = ["families", "famitems", "locs"]; // familles, membres et espace famille : toujours réels
 const simSave = () => { try { localStorage.setItem("vac_sim", JSON.stringify(SIM)); } catch {} };
 function simStore(col, id, item) { (SIM.data[col] ||= {})[id] = item; simSave(); }
+// Version d'essai : quelques dépenses d'exemple (sur ce téléphone seulement) pour voir comment marchent les comptes
+function demoSeed(d) {
+  if (!SIM.on || SIM.seeded) return;
+  const fs = (d.families || []).filter((f) => (f.members || []).length); if (fs.length < 2) return;
+  const F = (i) => fs[i % fs.length].id, all = fs.map((f) => f.id), now = Date.now();
+  const ex = [
+    ["Courses Carrefour Mougins", 186.4, "EUR", "Courses", 0, all, "personnes", "2027-08-07"],
+    ["Pizzeria du port, Cannes", 214, "EUR", "Restaurant", 1, all, "familles", "2027-08-08"],
+    ["Billets Marineland", 268, "EUR", "Activité", 0, [F(0), F(1)], "personnes", "2027-08-09"],
+    ["Essence aller (covoiturage)", 92.3, "CHF", "Essence", 2, [F(0), F(2)], "familles", "2027-08-07"],
+    ["Glaces et apéro au marché", 46.5, "EUR", "Courses", 3, all, "familles", "2027-08-10"],
+    ["Caution ménage de la villa", 300, "CHF", "Villa", 1, all, "familles", "2027-08-07"],
+  ];
+  ex.forEach(([label, amount, currency, category, by, split, mode, date], i) => simStore("expenses", "demo-" + i, { id: "demo-" + i, demo: true, label, amount, currency, category, paidBy: F(by), split: [...new Set(split)], mode, date, createdAt: now - i * 1000 }));
+  SIM.seeded = true; simSave();
+}
 function simApply(d) { if (!SIM.on) return; Object.entries(SIM.data).forEach(([col, m]) => { if (!d[col]) return; Object.entries(m).forEach(([id, it]) => { const i = d[col].findIndex((x) => x.id === id); if (it === null) { if (i >= 0) d[col].splice(i, 1); } else if (i >= 0) d[col][i] = it; else d[col].push(it); }); }); }
 function simStart() {
-  SIM.on = true; SIM.data = {}; SIM.real = { me: S.me, person: S.mePerson }; SIM.as = null; SIM.log = []; simSave();
+  SIM.on = true; SIM.data = {}; SIM.seeded = false; SIM.real = { me: S.me, person: S.mePerson }; SIM.as = null; SIM.log = []; simSave();
   toast("🧪 Mode essai activé : rien n'est partagé"); render();
 }
-function simReset() { SIM.data = {}; SIM.log = []; simSave(); closeSheet(); toast("↺ Essais effacés"); load(true); }
+function simReset() { SIM.data = {}; SIM.seeded = false; SIM.log = []; simSave(); closeSheet(); toast("↺ Essais effacés"); load(true); }
 function simStop() {
   if (SIM.real) { S.me = SIM.real.me; S.mePerson = SIM.real.person; ls.set("vac_family", S.me); ls.set("vac_person", S.mePerson); }
-  SIM.on = false; SIM.data = {}; SIM.as = null; SIM.log = []; simSave();
+  SIM.on = false; SIM.data = {}; SIM.seeded = false; SIM.as = null; SIM.log = []; simSave();
   toast("🚀 Mode essai terminé, tout est effacé"); load(true);
 }
 if (SIM.on && SIM.as) { S.me = SIM.asFam || S.me; S.mePerson = SIM.as; }
@@ -172,7 +188,7 @@ async function simNotify(title, body) {
 }
 function simBar() {
   if (!SIM.on) return "";
-  const n = Object.values(SIM.data).reduce((k, m) => k + Object.keys(m).length, 0);
+  const n = Object.values(SIM.data).reduce((k, m) => k + Object.keys(m).filter((id) => !id.startsWith("demo-")).length, 0);
   return `<div class="sticky z-40 -mx-4 mb-3 bg-amber-400 px-4 py-2 text-amber-950 shadow" style="top:env(safe-area-inset-top)">
     <div class="flex items-center gap-2 text-sm"><span class="text-lg">🧪</span><div class="min-w-0 flex-1 leading-tight"><b>${forcedTrial() ? "Version d'essai" : "Mode essai"}</b>${SIM.as ? ` · tu es <b>${esc(person(SIM.as)?.name || "?")}</b>` : ""}<div class="truncate text-[11px]">${n} changement${n > 1 ? "s" : ""} simulé${n > 1 ? "s" : ""}, rien n'est partagé</div></div>
       <button onclick="APP.simPanel()" class="press rounded-xl bg-white/70 px-3 py-1.5 text-xs font-black">Options</button></div></div>`;
@@ -1590,7 +1606,7 @@ function viewMoney() {
     `)).join("") : card(`<div class="py-6 text-center"><div class="text-5xl">💶</div><p class="mt-3 font-bold">Aucune dépense</p><p class="text-sm text-slate-500">Ajoute les courses, restos, activités… le calcul se fait tout seul.</p></div>`)}
     ${(() => { const n = S.data.expenses.filter((e) => (e.receipts || []).length).length; return `<div class="grid grid-cols-2 gap-2"><button onclick="APP.openExpense()" class="press flex items-center justify-center gap-2 rounded-2xl bg-slate-900 py-4 text-sm font-black text-white shadow-sm">📷 Scanner un ticket</button><button onclick="APP.go('money','receipts')" class="press flex items-center justify-center gap-2 rounded-2xl bg-white py-4 text-sm font-black shadow-sm">🧾 Tickets${n ? ` <span class="rounded-full bg-orange-500 px-1.5 text-[11px] text-white">${n}</span>` : ""}</button></div>`; })()}
     ${exps.length ? card(`<div class="mb-1 font-black">Historique</div>${exps.map((e) => `<button onclick="APP.openExpense('${e.id}')" class="press flex w-full items-center gap-3 border-t border-slate-100 py-3 text-left first:border-0">
-      <span class="text-2xl">${EXP_CATS[e.category] || "💳"}</span><span class="min-w-0 flex-1"><span class="block truncate font-bold">${(e.receipts || []).length ? "🧾 " : ""}${esc(e.label)}</span><span class="text-xs text-slate-500">${fi(fam(e.paidBy))} ${esc(fam(e.paidBy).name)} · ${e.date ? new Date(e.date + "T12:00").toLocaleDateString("fr-CH", { day: "numeric", month: "short" }) : ""} · ${(e.split || []).length === fams().length || !(e.split || []).length ? "tous" : (e.split || []).map((id) => fi(fam(id))).join("")}${e.mode === "personnes" ? " · /pers." : ""}${e.mode === "inscrits" ? ` · 🎯 ${esc((S.data.activities.find((a) => a.id === e.activityId) || {}).title || "inscrits")}` : ""}</span></span>
+      <span class="text-2xl">${EXP_CATS[e.category] || "💳"}</span><span class="min-w-0 flex-1"><span class="block truncate font-bold">${(e.receipts || []).length ? "🧾 " : ""}${esc(e.label)}</span><span class="text-xs text-slate-500">${e.demo ? `<span class="mr-1 rounded-full bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-700">exemple</span>` : ""}${fi(fam(e.paidBy))} ${esc(fam(e.paidBy).name)} · ${e.date ? new Date(e.date + "T12:00").toLocaleDateString("fr-CH", { day: "numeric", month: "short" }) : ""} · ${(e.split || []).length === fams().length || !(e.split || []).length ? "tous" : (e.split || []).map((id) => fi(fam(id))).join("")}${e.mode === "personnes" ? " · /pers." : ""}${e.mode === "inscrits" ? ` · 🎯 ${esc((S.data.activities.find((a) => a.id === e.activityId) || {}).title || "inscrits")}` : ""}</span></span>
       <span class="text-right font-black">${fmtMoney(Number(e.amount), e.currency)}${chfNote(Number(e.amount), e.currency || "EUR")}</span></button>`).join("")}`) : ""}
   </div>`;
 }
