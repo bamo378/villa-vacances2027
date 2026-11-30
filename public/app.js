@@ -1589,7 +1589,10 @@ function loadLeaflet() {
 }
 // Fond de carte moderne (CARTO Voyager), léger et lisible
 function baseLayer(map) {
-  L.tileLayer("https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png", { maxZoom: 19, subdomains: "abcd", detectRetina: true, attribution: '© <a href="https://www.openstreetmap.org/copyright">OSM</a> © <a href="https://carto.com/">CARTO</a>' }).addTo(map);
+  // Fond Esri « World Street Map » (sans clé, style moderne) ; bascule sur OpenStreetMap si les tuiles ne chargent pas
+  let errs = 0;
+  const esri = L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}", { maxZoom: 19, attribution: "© Esri, HERE, Garmin, © OpenStreetMap" }).addTo(map);
+  esri.on("tileerror", () => { if (++errs === 4) { map.removeLayer(esri); L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: "© OpenStreetMap" }).addTo(map); } });
   L.control.zoom({ position: "topright" }).addTo(map);
 }
 const villaPin = () => L.divIcon({ className: "", iconSize: [0, 0], html: `<div style="transform:translate(-50%,-100%)" class="flex flex-col items-center"><div class="grid h-11 w-11 place-items-center rounded-2xl bg-slate-900 text-2xl shadow-xl ring-4 ring-white">🏡</div><div class="-mt-1 h-3 w-3 rotate-45 bg-slate-900"></div></div>` });
