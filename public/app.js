@@ -81,13 +81,15 @@ async function load(force) {
     if (d.same) { S.offline = false; return; }
     if (d.offline && !S.offline) toast("📴 Hors-ligne : dernières données enregistrées");
     S.offline = !!d.offline; delete d.offline;
-    S.ver = d.v; delete d.v; normalize(d); simApply(d);
+    S.ver = d.v; delete d.v; normalize(d);
+    { const live = !!((d.settings || []).find((x) => x.id === "main") || {}).appLive; if (!live && !isAdminMode() && !SIM.on) { SIM.on = true; SIM.forced = true; SIM.data = SIM.data || {}; SIM.real = { me: S.me, person: S.mePerson }; simSave(); } }
+    simApply(d);
     const j = JSON.stringify(d);
     if (!force && j === S.lastJSON) return;
     S.lastJSON = j;
     const first = !S.data;
     S.data = d;
-    geoStart();
+    geoStart(); syncTrial();
     if (first) setTimeout(pingSeen, 2000);
     if (first && navigator.serviceWorker) navigator.serviceWorker.addEventListener("message", (ev) => { if (ev.data && ev.data.open === "/#club") openClub(false); });
     if (first && location.hash === "#club") { history.replaceState(null, "", location.pathname); setTimeout(() => openClub(false), 800); }
@@ -108,7 +110,7 @@ async function save(col, item, silent) {
   const i = list.findIndex((x) => x.id === item.id);
   if (i >= 0) list[i] = item; else list.push(item);
   renderView();
-  if (SIM.on) { simStore(col, item.id, item); if (!silent) toast("🧪 Simulé (rien n'est partagé)"); return item; }
+  if (SIM.on && !SIM_REAL.includes(col)) { simStore(col, item.id, item); if (!silent) toast("🧪 Mode essai : rien n'est partagé"); return item; }
   try { await api("PUT", { col, item }); if (!silent) toast("Enregistré ✓"); }
   catch (e) { if (e.message === "403") { toast("🔐 Réservé à l'admin"); load(true); } else toast(S.offline ? "📴 Hors-ligne : pas enregistré" : "⚠️ Pas de réseau, réessaie"); }
   return item;
@@ -117,7 +119,7 @@ async function save(col, item, silent) {
 async function remove(col, id) {
   S.data[col] = S.data[col].filter((x) => x.id !== id);
   renderView();
-  if (SIM.on) return simStore(col, id, null);
+  if (SIM.on && !SIM_REAL.includes(col)) return simStore(col, id, null);
   try { await api("DELETE", null, `?col=${col}&id=${encodeURIComponent(id)}&by=${encodeURIComponent(S.me)}`); }
   catch (e) { if (e.message === "403") { toast("🔐 Réservé à l'admin"); load(true); } else toast("⚠️ Pas de réseau"); }
 }
@@ -125,17 +127,19 @@ async function remove(col, id) {
 // =====================================================================
 // ---------- 🧪 Mode simulation (admin) : tout reste sur ce téléphone, les notifications n'arrivent qu'à toi ----------
 const SIM = (() => { try { const x = JSON.parse(localStorage.getItem("vac_sim") || "null"); return x || { on: false, data: {}, as: null, real: null }; } catch { return { on: false, data: {}, as: null, real: null }; } })();
+const SIM_REAL = ["families", "famitems", "locs"]; // familles, membres et espace famille : toujours réels
 const simSave = () => { try { localStorage.setItem("vac_sim", JSON.stringify(SIM)); } catch {} };
 function simStore(col, id, item) { (SIM.data[col] ||= {})[id] = item; simSave(); }
 function simApply(d) { if (!SIM.on) return; Object.entries(SIM.data).forEach(([col, m]) => { if (!d[col]) return; Object.entries(m).forEach(([id, it]) => { const i = d[col].findIndex((x) => x.id === id); if (it === null) { if (i >= 0) d[col].splice(i, 1); } else if (i >= 0) d[col][i] = it; else d[col].push(it); }); }); }
 function simStart() {
   SIM.on = true; SIM.data = {}; SIM.real = { me: S.me, person: S.mePerson }; SIM.as = null; SIM.log = []; simSave();
-  toast("🧪 Mode simulation activé"); render();
+  toast("🧪 Mode essai activé : rien n'est partagé"); render();
 }
+function simReset() { SIM.data = {}; SIM.log = []; simSave(); closeSheet(); toast("↺ Essais effacés"); load(true); }
 function simStop() {
   if (SIM.real) { S.me = SIM.real.me; S.mePerson = SIM.real.person; ls.set("vac_family", S.me); ls.set("vac_person", S.mePerson); }
   SIM.on = false; SIM.data = {}; SIM.as = null; SIM.log = []; simSave();
-  toast("Simulation terminée, tout est effacé"); load(true);
+  toast("🚀 Mode essai terminé, tout est effacé"); load(true);
 }
 if (SIM.on && SIM.as) { S.me = SIM.asFam || S.me; S.mePerson = SIM.as; }
 // Voir l'appli comme un autre membre
@@ -151,7 +155,7 @@ async function simNotify(title, body) {
   n.style.top = "calc(env(safe-area-inset-top) + 10px)";
   n.className = "fixed inset-x-3 z-[9999] rounded-2xl bg-white/95 p-3 shadow-2xl ring-1 ring-black/5 backdrop-blur transition-all duration-500";
   n.style.transform = "translateY(-140%)";
-  n.innerHTML = `<div class="flex items-center gap-2 text-[11px] font-bold uppercase text-slate-400"><img src="/icon-192.png" class="h-5 w-5 rounded-md"> Mougins 2027 · maintenant <span class="ml-auto rounded-full bg-amber-100 px-2 text-amber-700">🧪 simulé</span></div><div class="mt-1 font-black">${esc(title)}</div><div class="text-sm text-slate-600">${esc(body)}</div><div class="mt-1 text-[11px] text-slate-400">Reçu par les autres familles (en vrai)</div>`;
+  n.innerHTML = `<div class="flex items-center gap-2 text-[11px] font-bold uppercase text-slate-400"><img src="/icon-192.png" class="h-5 w-5 rounded-md"> Mougins 2027 · maintenant <span class="ml-auto rounded-full bg-amber-100 px-2 text-amber-700">🧪 simulé</span></div><div class="mt-1 font-black">${esc(title)}</div><div class="text-sm text-slate-600">${esc(body)}</div><div class="mt-1 text-[11px] text-slate-400">En vrai, les autres familles recevraient cette notification</div>`;
   document.body.appendChild(n); requestAnimationFrame(() => (n.style.transform = "translateY(0)"));
   setTimeout(() => { n.style.transform = "translateY(-140%)"; setTimeout(() => n.remove(), 600); }, 5000);
   try { const ep = await myEndpoint(); if (ep) api("POST", { test: true, endpoint: ep, title: "🧪 " + title, body }, "", "/api/push/notify").catch(() => {}); } catch {}
@@ -160,22 +164,52 @@ function simBar() {
   if (!SIM.on) return "";
   const n = Object.values(SIM.data).reduce((k, m) => k + Object.keys(m).length, 0);
   return `<div class="sticky z-40 -mx-4 mb-3 bg-amber-400 px-4 py-2 text-amber-950 shadow" style="top:env(safe-area-inset-top)">
-    <div class="flex items-center gap-2 text-sm"><span class="text-lg">🧪</span><div class="min-w-0 flex-1 leading-tight"><b>Simulation</b>${SIM.as ? ` · tu es <b>${esc(person(SIM.as)?.name || "?")}</b>` : ""}<div class="truncate text-[11px]">${n} changement${n > 1 ? "s" : ""} simulé${n > 1 ? "s" : ""}, rien n'est partagé</div></div>
+    <div class="flex items-center gap-2 text-sm"><span class="text-lg">🧪</span><div class="min-w-0 flex-1 leading-tight"><b>${forcedTrial() ? "Version d'essai" : "Mode essai"}</b>${SIM.as ? ` · tu es <b>${esc(person(SIM.as)?.name || "?")}</b>` : ""}<div class="truncate text-[11px]">${n} changement${n > 1 ? "s" : ""} simulé${n > 1 ? "s" : ""}, rien n'est partagé</div></div>
       <button onclick="APP.simPanel()" class="press rounded-xl bg-white/70 px-3 py-1.5 text-xs font-black">Options</button></div></div>`;
 }
 function simPanel() {
   const log = SIM.log || [];
-  sheet(`<h2 class="text-xl font-black">🧪 Mode simulation</h2>
+  sheet(`<h2 class="text-xl font-black">🧪 Mode essai</h2>
     <p class="mt-1 text-sm text-slate-500">Propose, vote, lance une tournée… comme en vrai. Les changements restent sur ce téléphone, et chaque notification qui partirait en vrai s'affiche à l'écran et arrive <b>seulement sur ton téléphone</b> (avec 🧪).</p>
-    <div class="mt-4 text-sm font-black">👀 Voir l'appli comme…</div>
+    ${isAdminMode() || SIM.as ? `<div class="mt-4 text-sm font-black">👀 Voir l'appli comme… <span class="text-xs font-semibold text-slate-400">(admin)</span></div>
     <div class="mt-2 flex flex-wrap gap-1.5">${people().filter((p) => p.type !== "enfant").map((p) => `<button onclick="APP.simAs('${p.id}')" class="press rounded-full px-3 py-2 text-sm font-bold ${(SIM.as || SIM.real?.person) === p.id ? "bg-amber-400 text-amber-950" : "bg-slate-100"}">${fam(p.fam).emoji || "🙂"} ${esc(p.name)}</button>`).join("")}</div>
-    ${SIM.as ? `<button onclick="APP.simBackToMe();APP.closeSheet()" class="press mt-2 w-full rounded-2xl bg-slate-100 py-3 text-sm font-bold">👤 Revenir à moi</button>` : ""}
+    ${SIM.as ? `<button onclick="APP.simBackToMe();APP.closeSheet()" class="press mt-2 w-full rounded-2xl bg-slate-100 py-3 text-sm font-bold">👤 Revenir à moi</button>` : ""}` : ""}
     <div class="mt-5 text-sm font-black">🔔 Notifications simulées (${log.length})</div>
     <div class="mt-2 space-y-1.5">${log.map((x) => `<div class="rounded-xl bg-slate-50 p-2.5 text-sm"><div class="font-bold">${esc(x.title)}</div><div class="text-slate-600">${esc(x.body)}</div><div class="text-[11px] text-slate-400">envoyée par ${esc(x.from)} · ${geoAgo(x.at)}</div></div>`).join("") || `<p class="text-sm text-slate-400">Aucune pour l'instant. Propose une activité pour essayer !</p>`}</div>
     <div class="mt-5 rounded-2xl bg-sky-50 p-3 text-xs text-sky-900">💡 Scénario conseillé : 1) propose une activité, 2) « Voir l'appli comme » un autre membre, 3) va dans <b>Voter</b>, 4) reviens à toi et regarde le classement.</div>
-    <button onclick="APP.simStop();APP.closeSheet()" class="press mt-4 w-full rounded-2xl bg-rose-600 py-4 font-black text-white">⏹ Quitter la simulation (tout effacer)</button>`);
+    ${forcedTrial() ? `<div class="mt-4 rounded-2xl bg-amber-50 p-3 text-sm text-amber-900">🧪 C'est la <b>version d'essai</b>. Baptiste lancera bientôt la version officielle : tes essais seront alors effacés.</div><button onclick="APP.simReset()" class="press mt-2 w-full rounded-2xl bg-slate-100 py-3 text-sm font-bold">↺ Effacer mes essais et recommencer</button>`
+      : `<button onclick="APP.simStop();APP.closeSheet()" class="press mt-4 w-full rounded-2xl bg-slate-900 py-4 font-black text-white">🚀 Passer en vrai (effacer mes essais)</button>`}`);
 }
-const simCard = () => (isAdminMode() && !SIM.on ? `<button onclick="APP.simStart()" class="press flex w-full items-center gap-3 rounded-3xl bg-amber-50 p-4 text-left ring-1 ring-amber-200"><span class="text-3xl">🧪</span><span class="flex-1"><span class="block font-black">Mode simulation</span><span class="text-sm text-slate-500">Teste une proposition, les votes et les notifications sans rien partager</span></span><span class="text-2xl text-amber-500">›</span></button>` : "");
+// Avant le lancement officiel (réglage « appLive » de l'admin), tout le monde est en mode essai, sauf l'admin qui choisit
+const isLive = () => !!(S.data && settings().appLive);
+const forcedTrial = () => !isLive() && !isAdminMode();
+function syncTrial() {
+  if (!S.data) return;
+  if (forcedTrial() && !SIM.on) { SIM.on = true; SIM.data = SIM.data || {}; SIM.real = { me: S.me, person: S.mePerson }; SIM.as = null; SIM.log = SIM.log || []; SIM.forced = true; simSave(); }
+  if (isLive() && SIM.forced && !isAdminMode()) { SIM.on = false; SIM.data = {}; SIM.forced = false; SIM.log = []; simSave(); setTimeout(() => sheet(`<div class="text-center"><div class="text-6xl">🚀</div><h2 class="mt-2 text-2xl font-black">C'est parti pour de vrai !</h2><p class="mt-2 text-slate-600">L'appli est maintenant <b>en ligne pour tout le monde</b>. Tes essais ont été effacés : tout ce que tu fais maintenant est partagé avec le groupe.</p></div><button onclick="APP.closeSheet()" class="press mt-5 w-full rounded-2xl bg-orange-500 py-4 text-lg font-black text-white">Super !</button>`), 500); load(true); }
+}
+async function setLive(on) {
+  if (!isAdminMode()) return;
+  if (!confirm(on ? "Lancer la version live pour TOUT le monde ? Les essais de chacun seront effacés." : "Remettre tout le monde en mode essai ?")) return;
+  const st = await freshSettings(); st.appLive = on; const wasSim = SIM.on; SIM.on = false; await save("settings", st); SIM.on = wasSim; simSave();
+  toast(on ? "🚀 Version live lancée pour tout le monde" : "🧪 Tout le monde est repassé en mode essai"); renderView();
+}
+function introPopup() {
+  if (ls.get("vac_intro") || $("#modal").innerHTML) return;
+  ls.set("vac_intro", "1");
+  if (forcedTrial()) return sheet(`<div class="text-center"><div class="text-6xl">🧪</div><h2 class="mt-2 text-2xl font-black">Bienvenue ${esc(person(S.mePerson)?.name || "")} !</h2>
+    <p class="mt-2 text-[15px] text-slate-600">L'appli est en <b>version d'essai</b> : découvre tout librement ! Propose une activité, vote, lance une tournée, ajoute une dépense… <b>Rien n'est partagé</b> avec les autres pour l'instant.</p>
+    <p class="mt-2 text-sm text-slate-500">Ta famille et ses membres sont, eux, bien enregistrés. Quand Baptiste lancera la version officielle, tes essais seront effacés et tout deviendra réel.</p>
+    <p class="mt-2 text-sm text-slate-500">💡 Les notifications que les autres recevraient arrivent sur ton téléphone avec 🧪 : active-les pour voir !</p></div>
+    <button onclick="APP.closeSheet()" class="press mt-5 w-full rounded-2xl bg-amber-400 py-4 text-lg font-black text-amber-950">🧪 C'est parti, je découvre</button>`);
+  sheet(`<div class="text-center"><div class="text-6xl">👋</div><h2 class="mt-2 text-2xl font-black">Bienvenue ${esc(person(S.mePerson)?.name || "")} !</h2>
+    <p class="mt-2 text-[15px] text-slate-600">Avant de te lancer, tu peux <b>découvrir l'appli en mode essai</b> : propose une activité, vote, lance une tournée, ajoute une dépense… <b>Rien n'est partagé</b> avec les autres et tout s'efface à la fin.</p>
+    <p class="mt-2 text-sm text-slate-500">Ta famille et ses membres restent, eux, toujours enregistrés pour de vrai.</p></div>
+    <div class="mt-5 grid gap-2"><button onclick="APP.closeSheet();APP.simStart()" class="press rounded-2xl bg-amber-400 py-4 text-lg font-black text-amber-950">🧪 Découvrir en mode essai</button>
+    <button onclick="APP.closeSheet()" class="press rounded-2xl bg-slate-900 py-4 text-lg font-black text-white">🚀 Commencer pour de vrai</button></div>
+    <p class="mt-3 text-center text-xs text-slate-400">Tu pourras passer d'un mode à l'autre à tout moment depuis l'accueil.</p>`);
+}
+const simCard = () => (!SIM.on && isAdminMode() ? `<button onclick="APP.simStart()" class="press flex w-full items-center gap-3 rounded-3xl bg-amber-50 p-4 text-left ring-1 ring-amber-200"><span class="text-3xl">🧪</span><span class="flex-1"><span class="block font-black">Mode essai</span><span class="text-sm text-slate-500">Découvre et teste tout sans rien partager avec les autres</span></span><span class="text-2xl text-amber-500">›</span></button>` : "");
 // =====================================================================
 const ALL_COLS = ["families", "activities", "votes", "rsvp", "comments", "expenses", "shopping", "settings", "photos", "meals", "chores", "trips", "payments", "polls", "pollvotes", "points", "challenges", "messages", "bets", "betanswers", "famitems", "rounds", "roundorders", "locs", "reports"];
 // Trajet estimé depuis la villa quand le calcul d'itinéraire n'a pas abouti (vol d'oiseau × 1,35)
@@ -243,6 +277,7 @@ function render() {
   if (S.onb) return renderOnboarding(app);
   if (!S.me || !fams().some((f) => f.id === S.me)) return renderPickFamily(app);
   if (S.pickPerson || !S.mePerson || S.mePerson === "skip" || !(myFam().members || []).some((m) => m.id === S.mePerson)) return renderPickPerson(app);
+  if (!ls.get("vac_intro")) setTimeout(introPopup, 600);
   app.innerHTML = `
     <main id="view" class="mx-auto max-w-xl px-4 pb-28 safe-t"></main>
     <nav class="fixed inset-x-0 bottom-0 z-40 border-t border-slate-200 bg-white/95 backdrop-blur safe-b">
@@ -2342,6 +2377,12 @@ function viewAdmin() {
   const ppl = fams().reduce((n, f) => n + famSize(f), 0);
   const link = (sub, icon, label, sub2) => `<button onclick="APP.go('more','${sub}')" class="press flex items-center gap-3 rounded-2xl bg-white p-3 text-left shadow-sm"><span class="text-2xl">${icon}</span><span class="min-w-0 flex-1"><span class="block text-sm font-black">${label}</span><span class="block truncate text-xs text-slate-500">${sub2}</span></span></button>`;
   return `${back("🔐 Administration", "Tout ce qui se passe dans l'appli")}
+  <div class="mb-3 rounded-3xl ${isLive() ? "bg-emerald-600" : "bg-amber-400"} p-4 ${isLive() ? "text-white" : "text-amber-950"}">
+    <div class="text-xs font-black uppercase tracking-widest opacity-80">Version de l'appli pour les autres</div>
+    <div class="mt-1 text-2xl font-black">${isLive() ? "🚀 Version live" : "🧪 Version d'essai"}</div>
+    <p class="mt-1 text-sm opacity-90">${isLive() ? "Tout ce que les gens font est réel et partagé." : "Chacun découvre et teste sans rien partager. Les familles et leurs membres sont déjà réels."}</p>
+    <button onclick="APP.setLive(${!isLive()})" class="press mt-3 w-full rounded-2xl ${isLive() ? "bg-white/20" : "bg-slate-900 text-white"} py-3 font-black">${isLive() ? "↩︎ Remettre tout le monde en essai" : "🚀 Lancer la version live pour tous"}</button>
+    <p class="mt-2 text-xs opacity-80">Toi (admin), tu choisis ton mode avec la carte « Mode essai » de l'accueil.</p></div>
   <div id="clubAdmin" class="mb-3"></div>
   <div class="grid grid-cols-2 gap-2">
     ${[["👨‍👩‍👧‍👦", "Familles", fams().length, `${ppl} personnes`], ["🎯", "Activités", pub.filter((a) => !isResto(a)).length, "dans la liste commune"], ["🍽️", "Restos", pub.filter(isResto).length, "dans la liste commune"], ["💶", "Dépenses", fmtMoney(spent), `${S.data.expenses.length} saisies`]].map(([i, l, n, sub]) => `<div class="rounded-2xl bg-white p-3 shadow-sm"><div class="text-xs font-bold text-slate-500">${i} ${l}</div><div class="text-2xl font-black">${n}</div><div class="text-[11px] text-slate-400">${sub}</div></div>`).join("")}
@@ -3299,7 +3340,7 @@ const installCard = () => isStandalone() || ls.get("vac_install_dismiss") ? "" :
   <div class="mt-3 grid grid-cols-3 gap-2"><button onclick="APP.installTip()" class="press col-span-2 rounded-xl bg-orange-500 py-2.5 text-sm font-bold">Comment faire ?</button><button onclick="localStorage.setItem('vac_install_dismiss','1');APP.go('home')" class="rounded-xl bg-white/10 py-2.5 text-xs font-bold">C'est fait</button></div></div>`;
 
 // ---------- Démarrage ----------
-window.APP = { expPickAct, expActInfo, whenOk, slotAll, slotFam, pickWhen, doShare, slotSheet, slotGo, simStart, simStop, simAs, simBackToMe, simPanel, clubDown: clubPressStart, clubUp: clubPressEnd, clubStart, clubOrder, clubHelp, clubClose, clubToggle, openBeach, reportJelly, beachToPlan, parkTip, bSort: (k) => { S.bSort = k; renderView(); }, bFilter: (k) => { toggleIn((S.bF ||= new Set()), k); renderView(); }, bMap: () => { S.bMap = !S.bMap; renderView(); }, rxAdd, rxUndo, rxAnalyze, rxReset, openReceipt, rxZoom, rxSearch: (v) => { S.rxq = v; clearTimeout(S._rxt); S._rxt = setTimeout(() => { renderView(); const i = document.querySelector('input[oninput*=rxSearch]'); if (i) { i.focus(); i.setSelectionRange(v.length, v.length); } }, 300); }, mapStyle: () => CUR_MAP && CUR_MAP.style(), roundFor: (rid, pid) => { S.roundFor = pid; openRound(rid); }, rsvpToggle, rsvpAll, copyAdminLink, remindFam, remindAll, refreshStatus: () => { S.status = null; renderView(); }, mapVilla, mapMe, mapKind: (k) => { const f = mapF(); f.has(k) ? f.delete(k) : f.add(k); renderView(); }, planOuting, saveOuting, rsvpNo, copyBooking, searchAny, quickHeart, guideOS: setGuideOS, nativeInstall, testNotif, geoToggle, geoRefresh, newRound, startRound, openRound, orderDrink, helpRound, serveRound, addSelf, onbStep, famType, famPick, installTip, famTab: (t) => { S.famTab = t; renderView(); }, addFamItem, fillPacking, toggleFamItem, buyFamItem, saveBuy, assignFamItem, setFamWho, resetPacking, newBet, saveBet, addBetIdea, answerBet, saveAnswer, revealBet, saveResult, setKind: (k) => { S.kind = k; S.actTab = null; S.actF = new Set(); renderView(); }, toggleShare, pickVis, pickLvl, shareInvite, expenseFromAct, enableNotifs, disableNotifs, sendMsg, delMsg, restore, adminSheet, adminLogin, delFamily, autoChores, takeChore, startOnboarding, onbNext, onbAdd, onbDel, onbMe, onbBack, onbCancel, onbFinish, onbDone, pickPersonScreen, pickPerson, shopType, shopSubmit, addShopItem, lpStart, lpEnd, tileTap, editShop, saveShopSpec, pickDur, editMeal, saveMeal, autoMeals, choreDay: (d) => { S.choreDay = d; renderView(); }, toggleChore, swapChore, setChore, editTrip, saveTrip, addPayment, savePayment, editVillaPrice, saveVillaPrice, newPoll, savePoll, votePoll, delPoll, newDefi, addDefi, givePoints, savePoints, planMode: (m) => { S.planMode = m; renderView(); }, actTab: (t) => { S.tab = "acts"; S.actTab = t; renderView(); window.scrollTo({ top: 0 }); }, deckVote, deckSkip, unskip, openIdea, showDetails, pickCat, pasteLink, go, login, pick, switchFam, filter: (f) => { toggleIn(actF(), f); renderView(); }, vote, openPropose, fetchPreview, calcRoute, submitAct, proposeIdea,
+window.APP = { setLive, simReset, expPickAct, expActInfo, whenOk, slotAll, slotFam, pickWhen, doShare, slotSheet, slotGo, simStart, simStop, simAs, simBackToMe, simPanel, clubDown: clubPressStart, clubUp: clubPressEnd, clubStart, clubOrder, clubHelp, clubClose, clubToggle, openBeach, reportJelly, beachToPlan, parkTip, bSort: (k) => { S.bSort = k; renderView(); }, bFilter: (k) => { toggleIn((S.bF ||= new Set()), k); renderView(); }, bMap: () => { S.bMap = !S.bMap; renderView(); }, rxAdd, rxUndo, rxAnalyze, rxReset, openReceipt, rxZoom, rxSearch: (v) => { S.rxq = v; clearTimeout(S._rxt); S._rxt = setTimeout(() => { renderView(); const i = document.querySelector('input[oninput*=rxSearch]'); if (i) { i.focus(); i.setSelectionRange(v.length, v.length); } }, 300); }, mapStyle: () => CUR_MAP && CUR_MAP.style(), roundFor: (rid, pid) => { S.roundFor = pid; openRound(rid); }, rsvpToggle, rsvpAll, copyAdminLink, remindFam, remindAll, refreshStatus: () => { S.status = null; renderView(); }, mapVilla, mapMe, mapKind: (k) => { const f = mapF(); f.has(k) ? f.delete(k) : f.add(k); renderView(); }, planOuting, saveOuting, rsvpNo, copyBooking, searchAny, quickHeart, guideOS: setGuideOS, nativeInstall, testNotif, geoToggle, geoRefresh, newRound, startRound, openRound, orderDrink, helpRound, serveRound, addSelf, onbStep, famType, famPick, installTip, famTab: (t) => { S.famTab = t; renderView(); }, addFamItem, fillPacking, toggleFamItem, buyFamItem, saveBuy, assignFamItem, setFamWho, resetPacking, newBet, saveBet, addBetIdea, answerBet, saveAnswer, revealBet, saveResult, setKind: (k) => { S.kind = k; S.actTab = null; S.actF = new Set(); renderView(); }, toggleShare, pickVis, pickLvl, shareInvite, expenseFromAct, enableNotifs, disableNotifs, sendMsg, delMsg, restore, adminSheet, adminLogin, delFamily, autoChores, takeChore, startOnboarding, onbNext, onbAdd, onbDel, onbMe, onbBack, onbCancel, onbFinish, onbDone, pickPersonScreen, pickPerson, shopType, shopSubmit, addShopItem, lpStart, lpEnd, tileTap, editShop, saveShopSpec, pickDur, editMeal, saveMeal, autoMeals, choreDay: (d) => { S.choreDay = d; renderView(); }, toggleChore, swapChore, setChore, editTrip, saveTrip, addPayment, savePayment, editVillaPrice, saveVillaPrice, newPoll, savePoll, votePoll, delPoll, newDefi, addDefi, givePoints, savePoints, planMode: (m) => { S.planMode = m; renderView(); }, actTab: (t) => { S.tab = "acts"; S.actTab = t; renderView(); window.scrollTo({ top: 0 }); }, deckVote, deckSkip, unskip, openIdea, showDetails, pickCat, pasteLink, go, login, pick, switchFam, filter: (f) => { toggleIn(actF(), f); renderView(); }, vote, openPropose, fetchPreview, calcRoute, submitAct, proposeIdea,
   openAct, editAct, delAct, rsvp, addCom, delCom, openSchedule, unschedule, pickForSlot, exportIcs, openExpense, submitExpense,
   toggleShop, clearShop, editVilla, saveVilla, editFam, saveFam, editMember, saveMember, delMember, uploadPhotos, viewPhoto, closeViewer, setCover, delPhoto, viewUrl, fetchListingPhotos, closeSheet, remove, installTip };
 

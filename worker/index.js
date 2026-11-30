@@ -74,7 +74,7 @@ async function handleData(req, env, ctx) {
     if (col === "settings") {
       const cur = await env.DB.prepare("SELECT data FROM items WHERE col = 'settings' AND id = ?1").bind(item.id).first();
       const old = cur ? JSON.parse(cur.data) : {};
-      const changed = ["villaPrice", "villaCur", "villaSplit"].some((k) => (old[k] ?? null) !== (item[k] ?? null));
+      const changed = ["villaPrice", "villaCur", "villaSplit", "appLive"].some((k) => (old[k] ?? null) !== (item[k] ?? null));
       if (changed && !(await isAdmin(req, env))) return json({ error: "Réservé à l'admin" }, 403);
     }
     item.updatedAt = Date.now();
