@@ -155,36 +155,40 @@ async function simSync() {
     if (SIM.syncFam !== fam) { SIM.syncFam = fam; SIM.syncAt = 0; }
     const r = await api("GET", null, "", `/api/sim?fam=${encodeURIComponent(fam)}&since=${SIM.syncAt || 0}`);
     let ch = false;
-    if (r.reset && r.reset > (SIM.resetAt || 0)) { const first = !SIM.resetAt && !SIM.syncAt; SIM.resetAt = r.reset; if (!first) { SIM.data = {}; SIM.seeded = false; ch = true; } }
+    if (r.reset && r.reset > (SIM.resetAt || 0)) { const first = !SIM.resetAt && !SIM.syncAt; SIM.resetAt = r.reset; if (!first) { SIM.data = {}; SIM.seeded = false; SIM.seeded2 = false; ch = true; } }
     for (const x of r.items || []) { (SIM.data[x.col] ||= {})[x.id] = x.data; ch = true; }
     SIM.syncAt = r.now; simSave(); return ch;
   } catch { return false; }
 }
 // Version d'essai : quelques dépenses d'exemple (partagées dans la famille) pour voir comment marchent les comptes
 function demoSeed(d) {
-  if (!SIM.on || SIM.seeded) return;
-  const fs = (d.families || []).filter((f) => (f.members || []).length); if (fs.length < 2) return;
-  const F = (i) => fs[i % fs.length].id, all = fs.map((f) => f.id), now = Date.now();
+  if (!SIM.on || SIM.seeded2) return;
+  const all0 = (d.families || []).filter((f) => (f.members || []).length); if (all0.length < 2) return;
+  // Les exemples sont payés surtout par les AUTRES familles : la sienne doit un peu d'argent (on voit comment rembourser)
+  const mine = simFam(), others = all0.filter((f) => f.id !== mine), me = all0.find((f) => f.id === mine) || all0[0];
+  const O = (i) => (others.length ? others[i % others.length] : me).id, M = me.id, all = all0.map((f) => f.id), now = Date.now();
   const ex = [
-    ["Courses Carrefour Mougins", 186.4, "EUR", "Courses", 0, all, "personnes", "2027-08-07"],
-    ["Pizzeria du port, Cannes", 214, "EUR", "Restaurant", 1, all, "familles", "2027-08-08"],
-    ["Billets Marineland", 268, "EUR", "Activité", 0, [F(0), F(1)], "personnes", "2027-08-09"],
-    ["Essence aller (covoiturage)", 92.3, "CHF", "Essence", 2, [F(0), F(2)], "familles", "2027-08-07"],
-    ["Glaces et apéro au marché", 46.5, "EUR", "Courses", 3, all, "familles", "2027-08-10"],
-    ["Caution ménage de la villa", 300, "CHF", "Villa", 1, all, "familles", "2027-08-07"],
+    ["Courses Carrefour Mougins", 186.4, "EUR", "Courses", O(0), all, "personnes", "2027-08-07"],
+    ["Pizzeria du port, Cannes", 214, "EUR", "Restaurant", O(1), all, "familles", "2027-08-08"],
+    ["Billets Marineland", 268, "EUR", "Activité", O(0), [O(0), M], "personnes", "2027-08-09"],
+    ["Essence aller (covoiturage)", 92.3, "CHF", "Essence", O(2), [M, O(2)], "familles", "2027-08-07"],
+    ["Glaces et apéro au marché", 46.5, "EUR", "Courses", M, all, "familles", "2027-08-10"],
+    ["Caution ménage de la villa", 300, "CHF", "Villa", O(1), all, "familles", "2027-08-07"],
   ];
-  ex.forEach(([label, amount, currency, category, by, split, mode, date], i) => (SIM.data.expenses || {})["demo-" + i] !== undefined ? null : simStore("expenses", "demo-" + i, { id: "demo-" + i, demo: true, label, amount, currency, category, paidBy: F(by), split: [...new Set(split)], mode, date, createdAt: now - i * 1000 }));
-  SIM.seeded = true; simSave();
+  const E = SIM.data.expenses || {};
+  for (let i = 0; i < 6; i++) if (E["demo-" + i]) simStore("expenses", "demo-" + i, null); // anciens exemples remplacés
+  ex.forEach(([label, amount, currency, category, by, split, mode, date], i) => E["demo2-" + i] !== undefined ? null : simStore("expenses", "demo2-" + i, { id: "demo2-" + i, demo: true, label, amount, currency, category, paidBy: by, split: [...new Set(split)], mode, date, createdAt: now - i * 1000 }));
+  SIM.seeded2 = true; simSave();
 }
 function simApply(d) { if (!SIM.on) return; Object.entries(SIM.data).forEach(([col, m]) => { if (!d[col]) return; Object.entries(m).forEach(([id, it]) => { const i = d[col].findIndex((x) => x.id === id); if (it === null) { if (i >= 0) d[col].splice(i, 1); } else if (i >= 0) d[col][i] = it; else d[col].push(it); }); }); }
 function simStart() {
-  SIM.on = true; SIM.data = {}; SIM.seeded = false; SIM.real = { me: S.me, person: S.mePerson }; SIM.as = null; SIM.log = []; simSave();
+  SIM.on = true; SIM.data = {}; SIM.seeded = false; SIM.seeded2 = false; SIM.real = { me: S.me, person: S.mePerson }; SIM.as = null; SIM.log = []; simSave();
   toast("🧪 Mode essai activé : partagé seulement avec ta famille"); render();
 }
-async function simReset() { const fam = simFam(); SIM.resetAt = Date.now(); if (fam) { try { const r = await api("DELETE", null, "", `/api/sim?fam=${encodeURIComponent(fam)}`); if (r && r.at) SIM.resetAt = r.at; } catch {} } SIM.data = {}; SIM.seeded = false; SIM.log = []; simSave(); closeSheet(); toast("↺ Essais effacés"); load(true); }
+async function simReset() { const fam = simFam(); SIM.resetAt = Date.now(); if (fam) { try { const r = await api("DELETE", null, "", `/api/sim?fam=${encodeURIComponent(fam)}`); if (r && r.at) SIM.resetAt = r.at; } catch {} } SIM.data = {}; SIM.seeded = false; SIM.seeded2 = false; SIM.log = []; simSave(); closeSheet(); toast("↺ Essais effacés"); load(true); }
 function simStop() {
   if (SIM.real) { S.me = SIM.real.me; S.mePerson = SIM.real.person; ls.set("vac_family", S.me); ls.set("vac_person", S.mePerson); }
-  SIM.on = false; SIM.data = {}; SIM.seeded = false; SIM.as = null; SIM.log = []; simSave();
+  SIM.on = false; SIM.data = {}; SIM.seeded = false; SIM.seeded2 = false; SIM.as = null; SIM.log = []; simSave();
   toast("🚀 Mode essai terminé, tout est effacé"); load(true);
 }
 if (SIM.on && SIM.as) { S.me = SIM.asFam || S.me; S.mePerson = SIM.as; }
@@ -208,7 +212,7 @@ async function simNotify(title, body) {
 }
 function simBar() {
   if (!SIM.on) return "";
-  const n = Object.values(SIM.data).reduce((k, m) => k + Object.keys(m).filter((id) => !id.startsWith("demo-")).length, 0);
+  const n = Object.values(SIM.data).reduce((k, m) => k + Object.keys(m).filter((id) => !id.startsWith("demo")).length, 0);
   return `<div class="sticky z-40 -mx-4 mb-3 bg-amber-400 px-4 py-2 text-amber-950 shadow" style="top:env(safe-area-inset-top)">
     <div class="flex items-center gap-2 text-sm"><span class="text-lg">🧪</span><div class="min-w-0 flex-1 leading-tight"><b>${forcedTrial() ? "Version d'essai" : "Mode essai"}</b>${SIM.as ? ` · tu es <b>${esc(person(SIM.as)?.name || "?")}</b>` : ""}<div class="truncate text-[11px]">${n} changement${n > 1 ? "s" : ""} simulé${n > 1 ? "s" : ""}, visible par ta famille seulement</div></div>
       <button onclick="APP.simPanel()" class="press rounded-xl bg-white/70 px-3 py-1.5 text-xs font-black">Options</button></div></div>`;
@@ -2627,7 +2631,9 @@ function viewSuivi(embedded) {
 const dur = (sec) => { sec = Math.round(sec || 0); if (sec < 60) return sec ? `${sec} s` : "0"; const m = Math.round(sec / 60); return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, "0")}`; };
 function connSet(k, v) { S.cs = { range: "7", metric: "time", ...(S.cs || {}), [k]: v }; if (k === "day") S.cs.range = "day"; if (k === "range") S.cs.day = null; renderView(); }
 function connStats() {
-  const st = S.status; if (!st || st.error) return "";
+  const st = S.status;
+  if (!st) return `<div class="mt-3 rounded-3xl bg-white p-4 text-center text-sm text-slate-400 shadow-sm">📈 Chargement des connexions…</div>`;
+  if (st.error) return `<div class="mt-3 rounded-3xl bg-rose-50 p-4 text-sm text-rose-800 shadow-sm"><b>📈 Connexions indisponibles</b><br>Ton code admin enregistré sur ce téléphone n'est plus valable. <button onclick="localStorage.removeItem('vac_admin');APP.adminSheet && APP.adminSheet()" class="mt-2 w-full rounded-xl bg-rose-600 py-2.5 font-bold text-white">🔐 Entrer à nouveau le code admin</button></div>`;
   const cs = S.cs || { range: "7", metric: "time" }, v = st.visits || [];
   const d = (i) => new Date(Date.now() - i * 86400000).toLocaleDateString("sv-SE"), today = d(0);
   const days = Array.from({ length: 14 }, (_, i) => d(13 - i));
