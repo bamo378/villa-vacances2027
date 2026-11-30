@@ -62,7 +62,7 @@ export async function handlePush(req, env, json, ctx, isAdmin) {
     const { title, body, fam, tournee, endpoint, test, famOnly } = await req.json();
     if (test) {
       if (!endpoint) return json({ error: "Pas d'abonnement" }, 400);
-      await broadcast(env, { title: "🔔 Test de notification", body: "Ça marche ! Tu recevras les alertes de l'appli Mougins 2027 🎉" }, null, false, null, null, endpoint);
+      await broadcast(env, title ? { title, body } : { title: "🔔 Test de notification", body: "Ça marche ! Tu recevras les alertes de l'appli Mougins 2027 🎉" }, null, false, null, null, endpoint);
       return json({ ok: true });
     }
     if (tournee) {
