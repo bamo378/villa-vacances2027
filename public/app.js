@@ -560,19 +560,16 @@ function viewMine() {
 function toggleShare(id) {
   const a = S.data.activities.find((x) => x.id === id); if (!a || a.by !== S.me) return;
   if (isPublic(a)) return doShare(id);
-  sheet(`<h2 class="text-xl font-black">🌍 Mettre dans la liste commune</h2><p class="text-sm text-slate-500">${esc(a.title)}</p>
-    <form onsubmit="event.preventDefault();APP.doShare('${id}', this.wday.value, this.wpart.value)" class="mt-4 space-y-4"><input type="hidden" name="kind" value="${a.kind || "activity"}"><input type="hidden" name="id" value="${id}">
-      ${whenPicker(a.date || "", a.part || "", isResto(a))}
-      <button class="press w-full rounded-2xl bg-orange-500 py-4 text-lg font-black text-white">🌍 Partager avec le groupe</button></form>`);
+  askWhen("🌍 Mettre dans la liste commune", esc(a.title), a.kind || "activity", (w) => doShare(id, w), { id, date: a.date, moment: a.date ? momentOf(a)[0] : "", time: a.time });
 }
-async function doShare(id, day, part) {
+async function doShare(id, w) {
   const a = S.data.activities.find((x) => x.id === id); if (!a || a.by !== S.me) return;
   const pub = !isPublic(a);
   const upd = { ...a, visibility: pub ? "public" : "private" };
-  if (pub && day !== undefined) { upd.date = day || a.date || null; upd.part = upd.date ? part || a.part || "aprem" : null; }
+  if (pub && w) Object.assign(upd, w);
   closeSheet();
   await save("activities", upd, true);
-  if (pub) { toast("🌍 Ajouté à la liste commune"); notify(`${isResto(a) ? "🍽️" : "🎯"} ${myFam().name} propose ${isResto(a) ? "un resto" : "une activité"}`, `${a.title}${upd.date ? ` · ${dayLabel(upd.date)} ${partOf(upd.part).label.toLowerCase()}` : ""} — viens voter !`); if (!votesOf(a.id).mine) save("votes", { id: `${a.id}__${S.me}`, activityId: a.id, familyId: S.me, value: 1 }, true); }
+  if (pub) { toast("🌍 Ajouté à la liste commune"); notify(`${isResto(a) ? "🍽️" : "🎯"} ${myFam().name} propose ${isResto(a) ? "un resto" : "une activité"}`, `${a.title}${upd.date ? ` · ${whenLabel(upd)}` : ""} — viens voter !`); if (!votesOf(a.id).mine) save("votes", { id: `${a.id}__${S.me}`, activityId: a.id, familyId: S.me, value: 1 }, true); }
   else toast("🔒 Remis dans votre liste perso");
   if ($("#modal").innerHTML) openAct(id);
 }
@@ -782,7 +779,7 @@ function openPropose(prefill) {
       <input type="hidden" name="driveMin" value="${esc(p.driveMin ?? "")}"><input type="hidden" name="driveKm" value="${esc(p.driveKm ?? "")}">
       <input type="hidden" name="category" value="${esc(cat)}"><input type="hidden" name="kind" value="${kind}"><input type="hidden" name="visibility" value="${vis}">
       <div class="grid grid-cols-2 gap-1 rounded-2xl bg-slate-100 p-1" id="pvis">${[["private", "🔒 Liste perso"], ["public", "🌍 Liste commune"]].map(([v, l]) => `<button type="button" data-v="${v}" onclick="APP.pickVis('${v}')" class="press rounded-xl py-2.5 text-sm font-bold ${v === vis ? "bg-white shadow-sm" : "text-slate-500"}">${l}</button>`).join("")}</div>
-      <div id="pwhen" class="${vis === "public" ? "" : "hidden"}">${whenPicker(p.date || "", p.part || "", R)}</div>
+      <div id="pwhen" class="${vis === "public" ? "" : "hidden"}">${whenPicker(p.date || "", p.date ? momentOf(p)[0] : "", p.time || "")}</div>
       <div id="pstep1" class="${edit ? "hidden" : ""}">
         <div class="rounded-3xl bg-orange-50 p-4">
           <div class="font-bold">🔎 Tape le nom ou colle un lien</div>
@@ -821,26 +818,46 @@ function openPropose(prefill) {
   const u = $("#purl");
   if (u) { u.addEventListener("paste", () => setTimeout(fetchPreview, 50)); u.addEventListener("input", () => { clearTimeout(u._t); if (/^https?:\/\//i.test(u.value.trim())) u._t = setTimeout(fetchPreview, 600); }); if (!edit) setTimeout(() => u.focus(), 250); }
 }
-// Choix du moment (facultatif) quand on partage dans la liste commune
-function whenPicker(day, part, R) {
-  const parts = R ? [["aprem", "☀️ Midi"], ["soir", "🌙 Soir"]] : PARTS.map((x) => [x.id, `${x.icon} ${x.label}`]);
-  return `<div class="rounded-2xl bg-orange-50 p-3"><div class="mb-2 text-sm font-black">📅 Quand ? <span class="font-semibold text-slate-500">(facultatif)</span></div>
-    <input type="hidden" name="wday" value="${day}"><input type="hidden" name="wpart" value="${part}">
-    <div class="-mx-3 flex gap-1.5 overflow-x-auto px-3 pb-1 no-scrollbar">${[["", "Pas encore"], ...DAYS.map((d) => [d, dayLabel(d)])].map(([d, l]) => `<button type="button" data-wd="${d}" onclick="APP.pickWhen('wday','${d}')" class="press shrink-0 rounded-full px-3 py-2 text-xs font-bold ${d === day ? "bg-slate-900 text-white" : "bg-white"}">${l}</button>`).join("")}</div>
-    <div class="mt-2 grid grid-cols-${parts.length} gap-1.5 ${day ? "" : "pointer-events-none opacity-40"}" id="wparts">${parts.map(([id, l]) => `<button type="button" data-wp="${id}" onclick="APP.pickWhen('wpart','${id}')" class="press rounded-xl py-2 text-xs font-bold ${id === part ? "bg-orange-500 text-white" : "bg-white"}">${l}</button>`).join("")}</div>
-    <div id="wclash" class="mt-2 text-xs font-bold text-amber-700">${clashTxt(day, part)}</div></div>`;
+// Choix du moment, OBLIGATOIRE pour la liste commune : jour + moment (matin, midi, après-midi, soir) + heure
+const MOMENTS = [["matin", "🌅 Matin", "matin", "09:30"], ["midi", "🍽️ Midi", "aprem", "12:30"], ["aprem", "☀️ Après-midi", "aprem", "14:00"], ["soir", "🌙 Soir", "soir", "19:30"]];
+const momentOf = (a) => (a.moment ? MOMENTS.find((m) => m[0] === a.moment) : MOMENTS.find((m) => m[0] === (a.part === "aprem" ? "aprem" : a.part))) || MOMENTS[2];
+const whenLabel = (a) => (a.date ? `${dayLabel(a.date)} ${momentOf(a)[1].split(" ").slice(1).join(" ").toLowerCase()}${a.time ? " " + String(a.time).replace(":", "h") : ""}` : "");
+function whenPicker(day, mom, time) {
+  return `<div class="rounded-2xl bg-orange-50 p-3 ring-1 ring-orange-200"><div class="mb-2 text-sm font-black">📅 Quand ? <span class="font-semibold text-rose-600">obligatoire</span></div>
+    <input type="hidden" name="wday" value="${day}"><input type="hidden" name="wmom" value="${mom}">
+    <div class="-mx-3 flex gap-1.5 overflow-x-auto px-3 pb-1 no-scrollbar">${DAYS.map((d) => `<button type="button" data-wd="${d}" onclick="APP.pickWhen('wday','${d}')" class="press shrink-0 rounded-full px-3 py-2 text-xs font-bold ${d === day ? "bg-slate-900 text-white" : "bg-white"}">${dayLabel(d)}</button>`).join("")}</div>
+    <div class="mt-2 grid grid-cols-4 gap-1.5">${MOMENTS.map(([id, l]) => `<button type="button" data-wm="${id}" onclick="APP.pickWhen('wmom','${id}')" class="press rounded-xl px-1 py-2 text-[11px] font-bold ${id === mom ? "bg-orange-500 text-white" : "bg-white"}">${l}</button>`).join("")}</div>
+    <label class="mt-2 flex items-center justify-between rounded-xl bg-white px-3 py-2"><span class="text-sm font-bold">🕐 Heure</span><input type="time" name="wtime" value="${time || ""}" step="900" class="bg-transparent text-right text-base font-black outline-none"></label>
+    <div id="wclash" class="mt-2 text-xs font-bold text-amber-700">${clashTxt(day, mom)}</div></div>`;
 }
-function clashTxt(day, part, exceptId) { if (!day || !part) return ""; const o = pubActs().filter((a) => a.date === day && a.part === part && a.id !== exceptId); return o.length ? `🔀 Déjà prévu sur ce créneau : ${o.map((a) => esc(a.title)).join(", ")}. Chacun pourra choisir où il va.` : ""; }
+function clashTxt(day, mom, exceptId) { if (!day || !mom) return ""; const part = (MOMENTS.find((m) => m[0] === mom) || [])[2]; const o = pubActs().filter((a) => a.date === day && a.part === part && a.id !== exceptId); return o.length ? `🔀 Déjà prévu sur ce créneau : ${o.map((a) => esc(a.title)).join(", ")}. Chacun pourra choisir où il va.` : ""; }
 function pickWhen(k, v) {
   const f = document.querySelector("#modal form"); if (!f) return;
-  f[k].value = f[k].value === v && k === "wpart" ? "" : v;
-  if (k === "wday" && !v) f.wpart.value = "";
-  if (k === "wday" && v && !f.wpart.value) f.wpart.value = f.kind && f.kind.value === "resto" ? "soir" : "aprem";
+  const prevDefault = (MOMENTS.find((m) => m[0] === f.wmom.value) || [])[3];
+  f[k].value = v;
+  if (k === "wday" && !f.wmom.value) f.wmom.value = f.kind && f.kind.value === "resto" ? "soir" : "aprem";
+  const def = (MOMENTS.find((m) => m[0] === f.wmom.value) || [])[3];
+  if (def && (!f.wtime.value || f.wtime.value === prevDefault)) f.wtime.value = def;
   f.querySelectorAll("[data-wd]").forEach((b) => { const on = b.dataset.wd === f.wday.value; b.classList.toggle("bg-slate-900", on); b.classList.toggle("text-white", on); b.classList.toggle("bg-white", !on); });
-  f.querySelectorAll("[data-wp]").forEach((b) => { const on = b.dataset.wp === f.wpart.value; b.classList.toggle("bg-orange-500", on); b.classList.toggle("text-white", on); b.classList.toggle("bg-white", !on); });
-  const wp = f.querySelector("#wparts"); if (wp) { wp.classList.toggle("opacity-40", !f.wday.value); wp.classList.toggle("pointer-events-none", !f.wday.value); }
-  const c = f.querySelector("#wclash"); if (c) c.innerHTML = clashTxt(f.wday.value, f.wpart.value, f.id && f.id.value);
+  f.querySelectorAll("[data-wm]").forEach((b) => { const on = b.dataset.wm === f.wmom.value; b.classList.toggle("bg-orange-500", on); b.classList.toggle("text-white", on); b.classList.toggle("bg-white", !on); });
+  const c = f.querySelector("#wclash"); if (c) c.innerHTML = clashTxt(f.wday.value, f.wmom.value, f.id && f.id.value);
 }
+// Lit le moment choisi ; affiche une erreur si incomplet
+function getWhen(f) {
+  const day = f.wday && f.wday.value, mom = f.wmom && f.wmom.value, time = f.wtime && f.wtime.value;
+  if (!day || !mom || !time) { toast(!day ? "📅 Choisis le jour" : !mom ? "📅 Choisis le moment" : "🕐 Indique l'heure"); f.querySelector("[name=wday]")?.closest("div")?.scrollIntoView({ behavior: "smooth", block: "center" }); return null; }
+  const m = MOMENTS.find((x) => x[0] === mom);
+  return { date: day, part: m[2], moment: mom, time };
+}
+// Petite fenêtre « Quand ? » réutilisable (partage, idées, plages)
+function askWhen(title, sub, kind, cb, pre, btnLabel) {
+  S._whenCb = cb;
+  sheet(`<h2 class="text-xl font-black">${title}</h2><p class="text-sm text-slate-500">${sub}</p>
+    <form onsubmit="event.preventDefault();APP.whenOk(this)" class="mt-4 space-y-4"><input type="hidden" name="kind" value="${kind}"><input type="hidden" name="id" value="${(pre && pre.id) || ""}">
+      ${whenPicker((pre && pre.date) || "", (pre && pre.moment) || "", (pre && pre.time) || "")}
+      <button class="press w-full rounded-2xl bg-orange-500 py-4 text-lg font-black text-white">${btnLabel || "🌍 Proposer au groupe"}</button></form>`);
+}
+function whenOk(f) { const w = getWhen(f); if (!w) return; const cb = S._whenCb; S._whenCb = null; closeSheet(); cb && cb(w); }
 function pickVis(v) {
   const f = $("#pform"); if (!f) return; f.visibility.value = v;
   const w = $("#pwhen"); if (w) w.classList.toggle("hidden", v !== "public");
@@ -951,17 +968,18 @@ async function submitAct(e) {
     driveMin: g("driveMin") ? Number(g("driveMin")) : null, driveKm: g("driveKm") ? Number(g("driveKm")) : null,
     by: old.by || S.me, createdAt: old.createdAt || Date.now(),
   };
-  if (isPublic(item) && f.wday) { item.date = f.wday.value || null; item.part = f.wday.value ? f.wpart.value || "aprem" : null; if (!item.date) item.time = ""; }
+  if (isPublic(item) && f.wday) { const w = getWhen(f); if (!w) return; Object.assign(item, w); }
   closeSheet();
   await save("activities", item);
   const becamePublic = isPublic(item) && (!old.id || !isPublic(old));
-  if (becamePublic) { notify(`${isResto(item) ? "🍽️" : "🎯"} ${myFam().name} propose ${isResto(item) ? "un resto" : "une activité"}`, `${item.title}${item.date ? ` · ${dayLabel(item.date)} ${partOf(item.part).label.toLowerCase()}` : ""} — viens voter !`); if (!votesOf(item.id).mine) save("votes", { id: `${item.id}__${S.me}`, activityId: item.id, familyId: S.me, value: 1 }, true); }
+  if (becamePublic) { notify(`${isResto(item) ? "🍽️" : "🎯"} ${myFam().name} propose ${isResto(item) ? "un resto" : "une activité"}`, `${item.title}${item.date ? ` · ${whenLabel(item)}` : ""} — viens voter !`); if (!votesOf(item.id).mine) save("votes", { id: `${item.id}__${S.me}`, activityId: item.id, familyId: S.me, value: 1 }, true); }
   if (!old.id) { S.tab = "acts"; S.kind = item.kind; S.actTab = isPublic(item) ? "top" : "mine"; S.actF = new Set(); renderView(); }
 }
-async function proposeIdea(i, priv) {
+async function proposeIdea(i, priv, w) {
   const idea = ideasList()[i];
+  if (!priv && !w) return askWhen("🌍 Proposer au groupe", esc(idea.title), idea.kind || curKind(), (ww) => proposeIdea(i, false, ww));
   const v = settings().villa;
-  const item = { ...idea, kind: idea.kind || curKind(), visibility: priv ? "private" : "public", id: uid(), by: S.me, createdAt: Date.now() };
+  const item = { ...idea, kind: idea.kind || curKind(), visibility: priv ? "private" : "public", id: uid(), by: S.me, createdAt: Date.now(), ...(w || {}) };
   toast("⏳ Recherche photo et trajet…");
   try {
     const d = await api("GET", null, `?lat=${idea.lat}&lon=${idea.lon}&vlat=${v.lat}&vlon=${v.lon}&title=${encodeURIComponent(idea.title.replace(/\s*\(.*\)/, ""))}${idea.url ? `&url=${encodeURIComponent(idea.url)}` : ""}`, "/api/preview");
@@ -971,7 +989,7 @@ async function proposeIdea(i, priv) {
   await save("activities", item, true);
   if (priv) { toast("🔒 Ajouté à votre liste perso"); return; }
   save("votes", { id: `${item.id}__${S.me}`, activityId: item.id, familyId: S.me, value: 1 }, true);
-  notify(`${isResto(item) ? "🍽️" : "🎯"} ${myFam().name} propose ${isResto(item) ? "un resto" : "une activité"}`, `${item.title} — viens voter !`);
+  notify(`${isResto(item) ? "🍽️" : "🎯"} ${myFam().name} propose ${isResto(item) ? "un resto" : "une activité"}`, `${item.title} · ${whenLabel(item)} — viens voter !`);
   toast("Proposé au groupe 🚀");
 }
 
@@ -1004,7 +1022,7 @@ function openAct(id) {
     </div>
     ${isResto(a) ? restoOuting(a) : ""}
     <div class="mt-3 rounded-2xl bg-slate-50 p-3 ${isResto(a) ? "hidden" : ""}">
-      <div class="flex items-center justify-between"><div class="font-bold">${a.date ? `📅 ${dayLabel(a.date, true)} · ${partOf(a.part).label}${a.time ? " · " + esc(a.time) : ""}` : "📅 Pas encore planifiée"}</div>
+      <div class="flex items-center justify-between"><div class="font-bold">${a.date ? `📅 ${dayLabel(a.date, true)} · ${momentOf(a)[1].split(" ").slice(1).join(" ")}${a.time ? " · " + esc(String(a.time).replace(":", "h")) : ""}` : "📅 Pas encore planifiée"}</div>
       <button onclick="APP.openSchedule('${id}')" class="press rounded-xl bg-white px-3 py-2 text-sm font-bold shadow-sm">${a.date ? "Modifier" : "Planifier"}</button></div>
       ${a.date ? rsvpBlock(a) : ""}
     </div>
@@ -1058,10 +1076,10 @@ function planOuting(id) {
 }
 async function saveOuting(e, id) {
   e.preventDefault(); const f = e.target, a = S.data.activities.find((x) => x.id === id);
-  const part = f.part.value === "midi" ? "aprem" : "soir", time = f.time.value.trim() || (part === "soir" ? "19h30" : "12h30");
+  const part = f.part.value === "midi" ? "aprem" : "soir", moment = f.part.value === "midi" ? "midi" : "soir", time = f.time.value.trim() || (part === "soir" ? "19:30" : "12:30");
   const isNew = !a.date;
   closeSheet();
-  await save("activities", { ...a, date: f.day.value, part, time, visibility: "public" }, true);
+  await save("activities", { ...a, date: f.day.value, part, moment, time, visibility: "public" }, true);
   if (!rsvpOf(id).mine) { const pp = defaultPeople(); await save("rsvp", { id: `${id}__${S.me}`, activityId: id, familyId: S.me, count: pp ? pp.length : famSize(myFam()) || 1, ...(pp ? { people: pp } : {}) }, true); }
   const n = S.data.activities.find((x) => x.id === id);
   notify(`🍽️ ${isNew ? "On va au resto ?" : "Resto modifié"} · ${a.title}`, `${myFam().name} propose ${outingWhen(n)} à ${time}. Tu viens ? Réponds dans l'appli`);
@@ -1155,23 +1173,8 @@ async function delAct(id) {
 // --- Planifier ---
 function openSchedule(id, presetDay, presetPart) {
   const a = S.data.activities.find((x) => x.id === id);
-  const d = presetDay || a.date || DAYS[1], p = presetPart || a.part || "matin";
-  sheet(`<h2 class="text-xl font-black">📅 Planifier</h2><p class="text-sm text-slate-500">${esc(a.title)}</p>
-    <form onsubmit="APP.submitSchedule(event,'${id}')" class="mt-4 space-y-4">
-      <div><div class="mb-2 text-sm font-bold text-slate-600">Jour</div>
-        <div class="grid grid-cols-4 gap-2">${DAYS.map((x) => `<label class="cursor-pointer"><input type="radio" name="day" value="${x}" ${x === d ? "checked" : ""} class="peer hidden"><span class="block rounded-2xl bg-slate-100 py-3 text-center text-sm font-bold peer-checked:bg-slate-900 peer-checked:text-white">${dayLabel(x)}</span></label>`).join("")}</div></div>
-      <div><div class="mb-2 text-sm font-bold text-slate-600">Moment</div>
-        <div class="grid grid-cols-3 gap-2">${PARTS.map((x) => `<label class="cursor-pointer"><input type="radio" name="part" value="${x.id}" ${x.id === p ? "checked" : ""} class="peer hidden"><span class="block rounded-2xl bg-slate-100 py-3 text-center text-sm font-bold peer-checked:bg-orange-500 peer-checked:text-white">${x.icon}<br>${x.label}</span></label>`).join("")}</div></div>
-      ${field("time", "Heure précise (optionnel)", a.time, "Ex : 9h30 départ")}
-      <button class="press w-full rounded-2xl bg-slate-900 py-4 text-lg font-bold text-white">Valider</button>
-      ${a.date ? `<button type="button" onclick="APP.unschedule('${id}')" class="w-full py-2 text-sm font-bold text-rose-600">Retirer du programme</button>` : ""}
-    </form>`);
-}
-function submitSchedule(e, id) {
-  e.preventDefault(); const f = e.target;
-  const a = S.data.activities.find((x) => x.id === id);
-  closeSheet();
-  save("activities", { ...a, date: f.day.value, part: f.part.value, time: f.time.value.trim() });
+  const mom = presetPart ? (presetPart === "aprem" ? "aprem" : presetPart) : a.date ? momentOf(a)[0] : "";
+  askWhen("📅 Planifier", esc(a.title), a.kind || "activity", (w) => { const was = whenLabel(a); save("activities", { ...a, ...w }).then(() => { if (isPublic(a) && was && was !== whenLabel({ ...a, ...w })) notify(`📅 Changement d'horaire`, `${a.title} : ${whenLabel({ ...a, ...w })}`); }); }, { id, date: presetDay || a.date, moment: mom, time: a.time }, "✅ Valider");
 }
 function unschedule(id) { const a = S.data.activities.find((x) => x.id === id); closeSheet(); save("activities", { ...a, date: null, part: null, time: "" }); }
 
@@ -2911,7 +2914,7 @@ function openBeach(id) {
     ${googleLinks(b.name + " " + b.town.split(" (")[0])}
     ${goButtons(b.lat, b.lon)}
     ${parkingBlock("beach:" + id, b.lat, b.lon, b.parking)}
-    <div class="mt-3 grid grid-cols-2 gap-2"><button onclick="APP.reportJelly('${id}')" class="press rounded-2xl bg-rose-50 py-3 text-sm font-bold text-rose-700">🪼 Signaler des méduses</button><button onclick="APP.beachToPlan('${id}')" class="press rounded-2xl bg-orange-50 py-3 text-sm font-bold text-orange-700">📅 Au programme</button></div>`);
+    <div class="mt-3 grid grid-cols-2 gap-2"><button onclick="APP.reportJelly('${id}')" class="press rounded-2xl bg-rose-50 py-3 text-sm font-bold text-rose-700">🪼 Signaler des méduses</button><button onclick="APP.beachToPlan('${id}')" class="press rounded-2xl bg-orange-50 py-3 text-sm font-bold text-orange-700">📅 Proposer au groupe</button></div>`);
   loadParkings("beach:" + id, b.lat, b.lon);
 }
 function reportJelly(id) {
@@ -2920,11 +2923,15 @@ function reportJelly(id) {
   notify(`🪼 Méduses à ${beach(id).name}`, `Signalé par ${whoName2(meWho())}, choisissez une autre plage aujourd'hui`);
   toast("🪼 Merci, le groupe est prévenu");
 }
-function beachToPlan(id) {
-  const b = beach(id), ex = S.data.activities.find((a) => a.beachId === id);
-  if (ex) { closeSheet(); return openAct(ex.id); }
-  const a = { id: uid(), beachId: id, kind: "activity", title: `🏖️ ${b.name}`, category: "Nature", place: `${b.name}, ${b.town}`, lat: b.lat, lon: b.lon, kids: b.kids, price: "Gratuit", description: b.note, image: imgCache["plage:" + id] || "", by: S.me, visibility: "public", createdAt: Date.now() };
-  closeSheet(); save("activities", withTravel(a), true).then(() => { toast("📅 Ajoutée, choisis le jour"); openAct(a.id); });
+function beachToPlan(id, w) {
+  const b = beach(id);
+  if (!w) return askWhen("🏖️ Proposer cette plage", esc(b.name), "activity", (ww) => beachToPlan(id, ww), { moment: "matin", time: "10:00" });
+  const a = { id: uid(), beachId: id, kind: "activity", title: `🏖️ ${b.name}`, category: "Nature", place: `${b.name}, ${b.town}`, lat: b.lat, lon: b.lon, kids: b.kids, price: "Gratuit", description: b.note, image: imgCache["plage:" + id] || "", by: S.me, visibility: "public", createdAt: Date.now(), ...w };
+  save("activities", withTravel(a), true).then(() => {
+    save("votes", { id: `${a.id}__${S.me}`, activityId: a.id, familyId: S.me, value: 1 }, true);
+    notify(`🏖️ ${myFam().name} propose une plage`, `${b.name} · ${whenLabel(a)} — viens voter !`);
+    toast("🏖️ Proposée au groupe"); openAct(a.id);
+  });
 }
 
 // ---------- Liens Google : fiche, avis, photos ----------
@@ -3258,8 +3265,8 @@ const installCard = () => isStandalone() || ls.get("vac_install_dismiss") ? "" :
   <div class="mt-3 grid grid-cols-3 gap-2"><button onclick="APP.installTip()" class="press col-span-2 rounded-xl bg-orange-500 py-2.5 text-sm font-bold">Comment faire ?</button><button onclick="localStorage.setItem('vac_install_dismiss','1');APP.go('home')" class="rounded-xl bg-white/10 py-2.5 text-xs font-bold">C'est fait</button></div></div>`;
 
 // ---------- Démarrage ----------
-window.APP = { slotAll, slotFam, pickWhen, doShare, slotSheet, slotGo, simStart, simStop, simAs, simBackToMe, simPanel, clubDown: clubPressStart, clubUp: clubPressEnd, clubStart, clubOrder, clubHelp, clubClose, clubToggle, openBeach, reportJelly, beachToPlan, parkTip, bSort: (k) => { S.bSort = k; renderView(); }, bFilter: (k) => { toggleIn((S.bF ||= new Set()), k); renderView(); }, bMap: () => { S.bMap = !S.bMap; renderView(); }, rxAdd, rxUndo, rxAnalyze, rxReset, openReceipt, rxZoom, rxSearch: (v) => { S.rxq = v; clearTimeout(S._rxt); S._rxt = setTimeout(() => { renderView(); const i = document.querySelector('input[oninput*=rxSearch]'); if (i) { i.focus(); i.setSelectionRange(v.length, v.length); } }, 300); }, mapStyle: () => CUR_MAP && CUR_MAP.style(), roundFor: (rid, pid) => { S.roundFor = pid; openRound(rid); }, rsvpToggle, rsvpAll, copyAdminLink, remindFam, remindAll, refreshStatus: () => { S.status = null; renderView(); }, mapVilla, mapMe, mapKind: (k) => { const f = mapF(); f.has(k) ? f.delete(k) : f.add(k); renderView(); }, planOuting, saveOuting, rsvpNo, copyBooking, searchAny, quickHeart, guideOS: setGuideOS, nativeInstall, testNotif, geoToggle, geoRefresh, newRound, startRound, openRound, orderDrink, helpRound, serveRound, addSelf, onbStep, famType, famPick, installTip, famTab: (t) => { S.famTab = t; renderView(); }, addFamItem, fillPacking, toggleFamItem, buyFamItem, saveBuy, assignFamItem, setFamWho, resetPacking, newBet, saveBet, addBetIdea, answerBet, saveAnswer, revealBet, saveResult, setKind: (k) => { S.kind = k; S.actTab = null; S.actF = new Set(); renderView(); }, toggleShare, pickVis, pickLvl, shareInvite, expenseFromAct, enableNotifs, disableNotifs, sendMsg, delMsg, restore, adminSheet, adminLogin, delFamily, autoChores, takeChore, startOnboarding, onbNext, onbAdd, onbDel, onbMe, onbBack, onbCancel, onbFinish, onbDone, pickPersonScreen, pickPerson, shopType, shopSubmit, addShopItem, lpStart, lpEnd, tileTap, editShop, saveShopSpec, pickDur, editMeal, saveMeal, autoMeals, choreDay: (d) => { S.choreDay = d; renderView(); }, toggleChore, swapChore, setChore, editTrip, saveTrip, addPayment, savePayment, editVillaPrice, saveVillaPrice, newPoll, savePoll, votePoll, delPoll, newDefi, addDefi, givePoints, savePoints, planMode: (m) => { S.planMode = m; renderView(); }, actTab: (t) => { S.tab = "acts"; S.actTab = t; renderView(); window.scrollTo({ top: 0 }); }, deckVote, deckSkip, unskip, openIdea, showDetails, pickCat, pasteLink, go, login, pick, switchFam, filter: (f) => { toggleIn(actF(), f); renderView(); }, vote, openPropose, fetchPreview, calcRoute, submitAct, proposeIdea,
-  openAct, editAct, delAct, rsvp, addCom, delCom, openSchedule, submitSchedule, unschedule, pickForSlot, exportIcs, openExpense, submitExpense,
+window.APP = { whenOk, slotAll, slotFam, pickWhen, doShare, slotSheet, slotGo, simStart, simStop, simAs, simBackToMe, simPanel, clubDown: clubPressStart, clubUp: clubPressEnd, clubStart, clubOrder, clubHelp, clubClose, clubToggle, openBeach, reportJelly, beachToPlan, parkTip, bSort: (k) => { S.bSort = k; renderView(); }, bFilter: (k) => { toggleIn((S.bF ||= new Set()), k); renderView(); }, bMap: () => { S.bMap = !S.bMap; renderView(); }, rxAdd, rxUndo, rxAnalyze, rxReset, openReceipt, rxZoom, rxSearch: (v) => { S.rxq = v; clearTimeout(S._rxt); S._rxt = setTimeout(() => { renderView(); const i = document.querySelector('input[oninput*=rxSearch]'); if (i) { i.focus(); i.setSelectionRange(v.length, v.length); } }, 300); }, mapStyle: () => CUR_MAP && CUR_MAP.style(), roundFor: (rid, pid) => { S.roundFor = pid; openRound(rid); }, rsvpToggle, rsvpAll, copyAdminLink, remindFam, remindAll, refreshStatus: () => { S.status = null; renderView(); }, mapVilla, mapMe, mapKind: (k) => { const f = mapF(); f.has(k) ? f.delete(k) : f.add(k); renderView(); }, planOuting, saveOuting, rsvpNo, copyBooking, searchAny, quickHeart, guideOS: setGuideOS, nativeInstall, testNotif, geoToggle, geoRefresh, newRound, startRound, openRound, orderDrink, helpRound, serveRound, addSelf, onbStep, famType, famPick, installTip, famTab: (t) => { S.famTab = t; renderView(); }, addFamItem, fillPacking, toggleFamItem, buyFamItem, saveBuy, assignFamItem, setFamWho, resetPacking, newBet, saveBet, addBetIdea, answerBet, saveAnswer, revealBet, saveResult, setKind: (k) => { S.kind = k; S.actTab = null; S.actF = new Set(); renderView(); }, toggleShare, pickVis, pickLvl, shareInvite, expenseFromAct, enableNotifs, disableNotifs, sendMsg, delMsg, restore, adminSheet, adminLogin, delFamily, autoChores, takeChore, startOnboarding, onbNext, onbAdd, onbDel, onbMe, onbBack, onbCancel, onbFinish, onbDone, pickPersonScreen, pickPerson, shopType, shopSubmit, addShopItem, lpStart, lpEnd, tileTap, editShop, saveShopSpec, pickDur, editMeal, saveMeal, autoMeals, choreDay: (d) => { S.choreDay = d; renderView(); }, toggleChore, swapChore, setChore, editTrip, saveTrip, addPayment, savePayment, editVillaPrice, saveVillaPrice, newPoll, savePoll, votePoll, delPoll, newDefi, addDefi, givePoints, savePoints, planMode: (m) => { S.planMode = m; renderView(); }, actTab: (t) => { S.tab = "acts"; S.actTab = t; renderView(); window.scrollTo({ top: 0 }); }, deckVote, deckSkip, unskip, openIdea, showDetails, pickCat, pasteLink, go, login, pick, switchFam, filter: (f) => { toggleIn(actF(), f); renderView(); }, vote, openPropose, fetchPreview, calcRoute, submitAct, proposeIdea,
+  openAct, editAct, delAct, rsvp, addCom, delCom, openSchedule, unschedule, pickForSlot, exportIcs, openExpense, submitExpense,
   toggleShop, clearShop, editVilla, saveVilla, editFam, saveFam, editMember, saveMember, delMember, uploadPhotos, viewPhoto, closeViewer, setCover, delPhoto, viewUrl, fetchListingPhotos, closeSheet, remove, installTip };
 
 // Lien d'invitation : ?c=code
