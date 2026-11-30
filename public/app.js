@@ -2873,7 +2873,7 @@ function renderClub() {
       ${r.by === me ? `<button onclick="APP.clubClose('${r.id}')" class="press mt-3 w-full rounded-2xl bg-amber-400 py-3 font-black text-amber-950">✅ Servi ! Santé 🍻</button>` : ""}
       <p class="mt-2 text-center text-[11px] text-white/40">La tournée disparaît toute seule après 3 h.</p></div>`;
   } else if (d.member) {
-    const others = people().filter((p) => p.id !== me);
+    const others = people().filter((p) => p.id !== me && p.type !== "enfant");
     body = `<form onsubmit="APP.clubStart(event)" class="mt-4 space-y-4 rounded-3xl bg-white/10 p-4">
       <div class="text-lg font-black">🍻 Lancer une tournée secrète</div>
       <div><div class="mb-2 text-xs font-bold uppercase tracking-widest text-white/60">Où ?</div><div class="flex flex-wrap gap-2">${CLUB_WHERE.map((w, i) => `<label class="cursor-pointer"><input type="radio" name="where" value="${w}" ${i === 0 ? "checked" : ""} class="peer hidden"><span class="block rounded-full bg-white/10 px-3 py-2 text-sm font-bold peer-checked:bg-amber-400 peer-checked:text-amber-950">${w}</span></label>`).join("")}</div>
