@@ -555,11 +555,22 @@ function viewMine() {
       <div class="min-w-0 flex-1"><div class="truncate font-bold">${esc(a.title)}</div><div class="mt-1">${quickInfo(a)}</div></div></button>
     <button onclick="APP.toggleShare('${a.id}')" class="press shrink-0 rounded-xl px-2.5 py-2 text-xs font-black ${isPublic(a) ? "bg-emerald-50 text-emerald-700" : "bg-orange-500 text-white"}">${isPublic(a) ? "🌍 Dans la commune" : "→ 🌍 Commune"}</button></div>`).join("") || card(`<div class="py-6 text-center"><div class="text-4xl">${R ? "🍽️" : "📝"}</div><p class="mt-2 font-bold">Votre liste est vide</p><p class="text-sm text-slate-500">Ajoutez vos envies en privé, puis partagez celles que vous voulez proposer au groupe.</p><div class="mt-4">${btn("＋ Ajouter", "APP.openPropose()")}</div></div>`)}</div>`;
 }
-async function toggleShare(id) {
+function toggleShare(id) {
+  const a = S.data.activities.find((x) => x.id === id); if (!a || a.by !== S.me) return;
+  if (isPublic(a)) return doShare(id);
+  sheet(`<h2 class="text-xl font-black">🌍 Mettre dans la liste commune</h2><p class="text-sm text-slate-500">${esc(a.title)}</p>
+    <form onsubmit="event.preventDefault();APP.doShare('${id}', this.wday.value, this.wpart.value)" class="mt-4 space-y-4"><input type="hidden" name="kind" value="${a.kind || "activity"}"><input type="hidden" name="id" value="${id}">
+      ${whenPicker(a.date || "", a.part || "", isResto(a))}
+      <button class="press w-full rounded-2xl bg-orange-500 py-4 text-lg font-black text-white">🌍 Partager avec le groupe</button></form>`);
+}
+async function doShare(id, day, part) {
   const a = S.data.activities.find((x) => x.id === id); if (!a || a.by !== S.me) return;
   const pub = !isPublic(a);
-  await save("activities", { ...a, visibility: pub ? "public" : "private" }, true);
-  if (pub) { toast("🌍 Ajouté à la liste commune"); notify(`${isResto(a) ? "🍽️" : "🎯"} ${myFam().name} propose ${isResto(a) ? "un resto" : "une activité"}`, `${a.title} — viens voter !`); if (!votesOf(a.id).mine) save("votes", { id: `${a.id}__${S.me}`, activityId: a.id, familyId: S.me, value: 1 }, true); }
+  const upd = { ...a, visibility: pub ? "public" : "private" };
+  if (pub && day !== undefined) { upd.date = day || a.date || null; upd.part = upd.date ? part || a.part || "aprem" : null; }
+  closeSheet();
+  await save("activities", upd, true);
+  if (pub) { toast("🌍 Ajouté à la liste commune"); notify(`${isResto(a) ? "🍽️" : "🎯"} ${myFam().name} propose ${isResto(a) ? "un resto" : "une activité"}`, `${a.title}${upd.date ? ` · ${dayLabel(upd.date)} ${partOf(upd.part).label.toLowerCase()}` : ""} — viens voter !`); if (!votesOf(a.id).mine) save("votes", { id: `${a.id}__${S.me}`, activityId: a.id, familyId: S.me, value: 1 }, true); }
   else toast("🔒 Remis dans votre liste perso");
   if ($("#modal").innerHTML) openAct(id);
 }
@@ -769,6 +780,7 @@ function openPropose(prefill) {
       <input type="hidden" name="driveMin" value="${esc(p.driveMin ?? "")}"><input type="hidden" name="driveKm" value="${esc(p.driveKm ?? "")}">
       <input type="hidden" name="category" value="${esc(cat)}"><input type="hidden" name="kind" value="${kind}"><input type="hidden" name="visibility" value="${vis}">
       <div class="grid grid-cols-2 gap-1 rounded-2xl bg-slate-100 p-1" id="pvis">${[["private", "🔒 Liste perso"], ["public", "🌍 Liste commune"]].map(([v, l]) => `<button type="button" data-v="${v}" onclick="APP.pickVis('${v}')" class="press rounded-xl py-2.5 text-sm font-bold ${v === vis ? "bg-white shadow-sm" : "text-slate-500"}">${l}</button>`).join("")}</div>
+      <div id="pwhen" class="${vis === "public" ? "" : "hidden"}">${whenPicker(p.date || "", p.part || "", R)}</div>
       <div id="pstep1" class="${edit ? "hidden" : ""}">
         <div class="rounded-3xl bg-orange-50 p-4">
           <div class="font-bold">🔎 Tape le nom ou colle un lien</div>
@@ -807,8 +819,29 @@ function openPropose(prefill) {
   const u = $("#purl");
   if (u) { u.addEventListener("paste", () => setTimeout(fetchPreview, 50)); u.addEventListener("input", () => { clearTimeout(u._t); if (/^https?:\/\//i.test(u.value.trim())) u._t = setTimeout(fetchPreview, 600); }); if (!edit) setTimeout(() => u.focus(), 250); }
 }
+// Choix du moment (facultatif) quand on partage dans la liste commune
+function whenPicker(day, part, R) {
+  const parts = R ? [["aprem", "☀️ Midi"], ["soir", "🌙 Soir"]] : PARTS.map((x) => [x.id, `${x.icon} ${x.label}`]);
+  return `<div class="rounded-2xl bg-orange-50 p-3"><div class="mb-2 text-sm font-black">📅 Quand ? <span class="font-semibold text-slate-500">(facultatif)</span></div>
+    <input type="hidden" name="wday" value="${day}"><input type="hidden" name="wpart" value="${part}">
+    <div class="-mx-3 flex gap-1.5 overflow-x-auto px-3 pb-1 no-scrollbar">${[["", "Pas encore"], ...DAYS.map((d) => [d, dayLabel(d)])].map(([d, l]) => `<button type="button" data-wd="${d}" onclick="APP.pickWhen('wday','${d}')" class="press shrink-0 rounded-full px-3 py-2 text-xs font-bold ${d === day ? "bg-slate-900 text-white" : "bg-white"}">${l}</button>`).join("")}</div>
+    <div class="mt-2 grid grid-cols-${parts.length} gap-1.5 ${day ? "" : "pointer-events-none opacity-40"}" id="wparts">${parts.map(([id, l]) => `<button type="button" data-wp="${id}" onclick="APP.pickWhen('wpart','${id}')" class="press rounded-xl py-2 text-xs font-bold ${id === part ? "bg-orange-500 text-white" : "bg-white"}">${l}</button>`).join("")}</div>
+    <div id="wclash" class="mt-2 text-xs font-bold text-amber-700">${clashTxt(day, part)}</div></div>`;
+}
+function clashTxt(day, part, exceptId) { if (!day || !part) return ""; const o = pubActs().filter((a) => a.date === day && a.part === part && a.id !== exceptId); return o.length ? `🔀 Déjà prévu sur ce créneau : ${o.map((a) => esc(a.title)).join(", ")}. Chacun pourra choisir où il va.` : ""; }
+function pickWhen(k, v) {
+  const f = document.querySelector("#modal form"); if (!f) return;
+  f[k].value = f[k].value === v && k === "wpart" ? "" : v;
+  if (k === "wday" && !v) f.wpart.value = "";
+  if (k === "wday" && v && !f.wpart.value) f.wpart.value = f.kind && f.kind.value === "resto" ? "soir" : "aprem";
+  f.querySelectorAll("[data-wd]").forEach((b) => { const on = b.dataset.wd === f.wday.value; b.classList.toggle("bg-slate-900", on); b.classList.toggle("text-white", on); b.classList.toggle("bg-white", !on); });
+  f.querySelectorAll("[data-wp]").forEach((b) => { const on = b.dataset.wp === f.wpart.value; b.classList.toggle("bg-orange-500", on); b.classList.toggle("text-white", on); b.classList.toggle("bg-white", !on); });
+  const wp = f.querySelector("#wparts"); if (wp) { wp.classList.toggle("opacity-40", !f.wday.value); wp.classList.toggle("pointer-events-none", !f.wday.value); }
+  const c = f.querySelector("#wclash"); if (c) c.innerHTML = clashTxt(f.wday.value, f.wpart.value, f.id && f.id.value);
+}
 function pickVis(v) {
   const f = $("#pform"); if (!f) return; f.visibility.value = v;
+  const w = $("#pwhen"); if (w) w.classList.toggle("hidden", v !== "public");
   document.querySelectorAll("#pvis [data-v]").forEach((b) => { const on = b.dataset.v === v; b.classList.toggle("bg-white", on); b.classList.toggle("shadow-sm", on); b.classList.toggle("text-slate-500", !on); });
   const sb = $("#psubmit"); if (sb && !f.id.value) sb.textContent = v === "private" ? "🔒 Ajouter à ma liste perso" : "🌍 Ajouter à la liste commune";
 }
@@ -916,10 +949,11 @@ async function submitAct(e) {
     driveMin: g("driveMin") ? Number(g("driveMin")) : null, driveKm: g("driveKm") ? Number(g("driveKm")) : null,
     by: old.by || S.me, createdAt: old.createdAt || Date.now(),
   };
+  if (isPublic(item) && f.wday) { item.date = f.wday.value || null; item.part = f.wday.value ? f.wpart.value || "aprem" : null; if (!item.date) item.time = ""; }
   closeSheet();
   await save("activities", item);
   const becamePublic = isPublic(item) && (!old.id || !isPublic(old));
-  if (becamePublic) { notify(`${isResto(item) ? "🍽️" : "🎯"} ${myFam().name} propose ${isResto(item) ? "un resto" : "une activité"}`, `${item.title} — viens voter !`); if (!votesOf(item.id).mine) save("votes", { id: `${item.id}__${S.me}`, activityId: item.id, familyId: S.me, value: 1 }, true); }
+  if (becamePublic) { notify(`${isResto(item) ? "🍽️" : "🎯"} ${myFam().name} propose ${isResto(item) ? "un resto" : "une activité"}`, `${item.title}${item.date ? ` · ${dayLabel(item.date)} ${partOf(item.part).label.toLowerCase()}` : ""} — viens voter !`); if (!votesOf(item.id).mine) save("votes", { id: `${item.id}__${S.me}`, activityId: item.id, familyId: S.me, value: 1 }, true); }
   if (!old.id) { S.tab = "acts"; S.kind = item.kind; S.actTab = isPublic(item) ? "top" : "mine"; S.actF = new Set(); renderView(); }
 }
 async function proposeIdea(i, priv) {
@@ -1059,8 +1093,24 @@ function whoPicker(aid, label) {
   return `<div class="mt-2"><div class="mb-1.5 flex items-center justify-between text-xs font-bold text-slate-500"><span>${label} : touche les prénoms</span><button onclick="APP.rsvpAll('${aid}')" class="press rounded-full ${all ? "bg-slate-200" : "bg-emerald-500 text-white"} px-2.5 py-1 font-black">${all ? "Personne" : "👨‍👩‍👧‍👦 Toute la famille"}</button></div>
     <div class="flex flex-wrap gap-1.5">${ms.map((m) => `<button onclick="APP.rsvpToggle('${aid}','${m.id}')" class="press rounded-full px-3 py-2 text-sm font-bold ${sel.has(m.id) ? "bg-emerald-500 text-white shadow" : "bg-white text-slate-600 shadow-sm"}">${sel.has(m.id) ? "✓ " : ""}${m.type === "enfant" ? "🧒" : "🧑"} ${esc(m.name)}</button>`).join("")}</div></div>`;
 }
+// Activités au même créneau : on ne peut être qu'à un seul endroit
+const slotMates = (a) => (a && a.date && a.part ? pubActs().filter((x) => x.id !== a.id && x.date === a.date && x.part === a.part) : []);
+const goers = (aid) => rsvpOf(aid).list.flatMap((x) => (x.people && x.people.length ? x.people.map((id) => ({ id, name: (person(id) || {}).name, fam: x.familyId })) : [{ id: x.familyId, name: `${fam(x.familyId).name} (${x.count})`, fam: x.familyId }])).filter((g) => g.name);
+async function freeFromMates(aid, ids) {
+  const a = S.data.activities.find((x) => x.id === aid); const moved = [];
+  for (const m of slotMates(a)) {
+    const r = S.data.rsvp.find((x) => x.id === `${m.id}__${S.me}`); if (!r || r.no) continue;
+    const cur = r.people && r.people.length ? r.people : myMembers().map((x) => x.id);
+    const left = cur.filter((x) => !ids.includes(x));
+    if (left.length === cur.length) continue;
+    moved.push(m.title);
+    if (left.length) await save("rsvp", { ...r, people: left, count: left.length }, true); else await remove("rsvp", r.id);
+  }
+  if (moved.length) toast(`🔀 Retiré de : ${moved.join(", ")} (même créneau)`);
+}
 async function setRsvpPeople(aid, ids) {
   vibrate(); const id = `${aid}__${S.me}`;
+  if (ids.length) await freeFromMates(aid, ids);
   if (!ids.length) await remove("rsvp", id); else await save("rsvp", { id, activityId: aid, familyId: S.me, count: ids.length, people: ids }, true);
   if ($("#modal").innerHTML) openAct(aid);
 }
@@ -1072,8 +1122,10 @@ function rsvpToggle(aid, pid) {
 function rsvpAll(aid) { const mine = rsvpOf(aid).mine; const all = mine && myMembers().every((m) => (mine.people || myMembers().map((x) => x.id)).includes(m.id)); setRsvpPeople(aid, all ? [] : myMembers().map((m) => m.id)); }
 const defaultPeople = () => { const ms = myMembers(); return ms.length ? ms.map((m) => m.id) : null; };
 function rsvpBlock(a) {
-  const r = rsvpOf(a.id);
+  const r = rsvpOf(a.id), mates = slotMates(a);
   return `<div class="mt-3 border-t border-slate-200 pt-3">
+    ${mates.length ? `<button onclick="APP.slotSheet('${a.date}','${a.part}')" class="press mb-3 block w-full rounded-2xl bg-amber-50 p-3 text-left ring-1 ring-amber-200"><div class="text-sm font-black text-amber-900">🔀 ${mates.length + 1} choix sur ce créneau</div>
+      ${mates.map((m) => `<div class="mt-1 text-xs text-amber-900">• ${esc(m.title)} · ${goers(m.id).length} inscrit${goers(m.id).length > 1 ? "s" : ""}</div>`).join("")}<div class="mt-1 text-xs font-bold text-amber-700">Touche pour voir qui va où →</div></button>` : ""}
     <div class="text-sm font-bold text-slate-700">✋ ${r.people ? `${r.people} participant${r.people > 1 ? "s" : ""}` : "Personne inscrit pour l'instant"}</div>
     ${r.list.map((x) => `<div class="text-xs text-slate-500">${fam(x.familyId).emoji || "🙂"} ${esc(fam(x.familyId).name)} : ${esc(rsvpNames(x))}</div>`).join("")}
     ${whoPicker(a.id, "Qui participe chez vous ?")}</div>`;
@@ -1166,7 +1218,10 @@ function planList(acts, today) {
         return `<div class="mb-2 rounded-2xl bg-slate-50 p-3">
           <div class="flex items-center justify-between"><div class="text-sm font-black text-slate-500">${p.icon} ${p.label}</div>
           <button onclick="APP.pickForSlot('${d}','${p.id}')" class="press rounded-xl bg-white px-3 py-1.5 text-xs font-bold shadow-sm">＋ Ajouter</button></div>
-          ${list.map((a) => { const r = rsvpOf(a.id); return `<button onclick="APP.openAct('${a.id}')" class="press mt-2 flex w-full items-center gap-3 rounded-2xl bg-white p-3 text-left shadow-sm">
+          ${list.length > 1 ? `<button onclick="APP.slotSheet('${d}','${p.id}')" class="press mt-2 flex w-full items-center justify-between rounded-2xl bg-amber-400 px-3 py-2.5 text-left text-sm font-black text-amber-950"><span>🔀 ${list.length} choix : où allez-vous ?</span><span>Choisir ›</span></button>
+            <div class="mt-2 grid gap-2">${list.map((a) => { const g = goers(a.id); return `<button onclick="APP.openAct('${a.id}')" class="press rounded-2xl bg-white p-3 text-left shadow-sm"><div class="flex items-center gap-2"><span class="text-xl">${CATS[a.category] || "✨"}</span><span class="min-w-0 flex-1 truncate font-bold">${esc(a.title)}</span><span class="rounded-full bg-slate-100 px-2 py-0.5 text-xs font-black">${g.length}</span></div>
+              <div class="mt-1.5 flex flex-wrap gap-1">${g.map((x) => `<span class="rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-bold text-emerald-800">${fam(x.fam).emoji || "🙂"} ${esc(x.name)}</span>`).join("") || `<span class="text-[11px] text-slate-400">Personne pour l'instant</span>`}</div></button>`; }).join("")}</div>` : ""}
+          ${(list.length > 1 ? [] : list).map((a) => { const r = rsvpOf(a.id); return `<button onclick="APP.openAct('${a.id}')" class="press mt-2 flex w-full items-center gap-3 rounded-2xl bg-white p-3 text-left shadow-sm">
             <span class="text-2xl">${CATS[a.category] || "✨"}</span><span class="min-w-0 flex-1"><span class="block truncate font-bold">${esc(a.title)}</span>
             <span class="text-xs text-slate-500">${a.time ? esc(a.time) + " · " : ""}${a.driveMin ? `🚗 ${a.driveMin} min · ` : ""}✋ ${r.people} pers.</span></span>
             ${r.mine ? `<span class="text-lg">✅</span>` : `<span class="text-xs font-bold text-orange-600">Je viens ?</span>`}</button>`; }).join("")}
@@ -1175,6 +1230,35 @@ function planList(acts, today) {
     </section>`;
   }).join("")}</div>`;
 }
+function slotSheet(day, part) {
+  const list = pubActs().filter((a) => a.date === day && a.part === part);
+  const ms = myMembers(), where = (pid) => list.find((a) => goers(a.id).some((g) => g.id === pid));
+  sheet(`<h2 class="text-xl font-black">🔀 Qui va où ?</h2><p class="text-sm text-slate-500 first-letter:uppercase">${dayLabel(day, true)} · ${partOf(part).icon} ${partOf(part).label}</p>
+    <div class="mt-4 space-y-2">${list.map((a) => { const g = goers(a.id); return `<div class="rounded-2xl bg-slate-50 p-3"><div class="flex items-center gap-2"><span class="text-xl">${CATS[a.category] || "✨"}</span><button onclick="APP.closeSheet();APP.openAct('${a.id}')" class="min-w-0 flex-1 truncate text-left font-black">${esc(a.title)}</button><span class="text-xs font-bold text-slate-500">${a.driveMin ? `🚗 ${a.driveMin} min · ` : ""}${g.length} pers.</span></div>
+      <div class="mt-1.5 flex flex-wrap gap-1">${g.map((x) => `<span class="rounded-full bg-white px-2 py-0.5 text-[11px] font-bold shadow-sm">${fam(x.fam).emoji || "🙂"} ${esc(x.name)}</span>`).join("") || `<span class="text-[11px] text-slate-400">Personne pour l'instant</span>`}</div></div>`; }).join("")}</div>
+    ${ms.length ? `<div class="mt-5 text-sm font-black">👨‍👩‍👧 Pour ta famille : touche où va chacun</div>
+    <div class="mt-2 space-y-2">${ms.map((m) => { const w = where(m.id); return `<div class="rounded-2xl bg-white p-2.5 ring-1 ring-slate-100"><div class="mb-1.5 text-sm font-bold">${m.type === "enfant" ? "🧒" : "🧑"} ${esc(m.name)}</div>
+      <div class="flex flex-wrap gap-1.5">${list.map((a) => `<button onclick="APP.slotGo('${day}','${part}','${m.id}','${a.id}')" class="press rounded-full px-3 py-1.5 text-xs font-bold ${w && w.id === a.id ? "bg-emerald-500 text-white" : "bg-slate-100"}">${w && w.id === a.id ? "✓ " : ""}${esc(a.title.length > 22 ? a.title.slice(0, 21) + "…" : a.title)}</button>`).join("")}<button onclick="APP.slotGo('${day}','${part}','${m.id}','')" class="press rounded-full px-3 py-1.5 text-xs font-bold ${!w ? "bg-slate-700 text-white" : "bg-slate-100"}">Aucun</button></div></div>`; }).join("")}</div>
+    <button onclick="APP.slotAll('${day}','${part}')" class="mt-2 w-full py-2 text-xs font-bold text-slate-500">Mettre toute la famille au même endroit…</button>` : ""}`);
+}
+async function slotGo(day, part, pid, aid) {
+  vibrate();
+  const list = pubActs().filter((a) => a.date === day && a.part === part);
+  for (const a of list) {
+    const id = `${a.id}__${S.me}`, r = S.data.rsvp.find((x) => x.id === id);
+    const cur = r && !r.no ? (r.people && r.people.length ? r.people : myMembers().map((x) => x.id)) : [];
+    let next = cur.filter((x) => x !== pid); if (a.id === aid) next = [...next, pid];
+    next = myMembers().map((x) => x.id).filter((x) => next.includes(x));
+    if (next.length === cur.length && next.every((x) => cur.includes(x))) continue;
+    if (next.length) await save("rsvp", { id, activityId: a.id, familyId: S.me, count: next.length, people: next }, true); else if (r) await remove("rsvp", id);
+  }
+  slotSheet(day, part);
+}
+function slotAll(day, part) {
+  const list = pubActs().filter((a) => a.date === day && a.part === part);
+  sheet(`<h2 class="text-xl font-black">Toute la famille va à…</h2><div class="mt-3 space-y-2">${list.map((a) => `<button onclick="APP.slotFam('${day}','${part}','${a.id}')" class="press w-full rounded-2xl bg-slate-50 p-3 text-left font-bold">${CATS[a.category] || "✨"} ${esc(a.title)}</button>`).join("")}</div>`);
+}
+async function slotFam(day, part, aid) { await setRsvpPeople(aid, myMembers().map((x) => x.id)); slotSheet(day, part); }
 function pickForSlot(day, part) {
   const list = sortedActs().filter((a) => !(a.date === day && a.part === part));
   sheet(`<h2 class="text-xl font-black">Ajouter au ${dayLabel(day, true)}</h2><p class="text-sm text-slate-500">${partOf(part).icon} ${partOf(part).label} · triées par votes</p>
@@ -3172,7 +3256,7 @@ const installCard = () => isStandalone() || ls.get("vac_install_dismiss") ? "" :
   <div class="mt-3 grid grid-cols-3 gap-2"><button onclick="APP.installTip()" class="press col-span-2 rounded-xl bg-orange-500 py-2.5 text-sm font-bold">Comment faire ?</button><button onclick="localStorage.setItem('vac_install_dismiss','1');APP.go('home')" class="rounded-xl bg-white/10 py-2.5 text-xs font-bold">C'est fait</button></div></div>`;
 
 // ---------- Démarrage ----------
-window.APP = { simStart, simStop, simAs, simBackToMe, simPanel, clubDown: clubPressStart, clubUp: clubPressEnd, clubStart, clubOrder, clubHelp, clubClose, clubToggle, openBeach, reportJelly, beachToPlan, parkTip, bSort: (k) => { S.bSort = k; renderView(); }, bFilter: (k) => { toggleIn((S.bF ||= new Set()), k); renderView(); }, bMap: () => { S.bMap = !S.bMap; renderView(); }, rxAdd, rxUndo, rxAnalyze, rxReset, openReceipt, rxZoom, rxSearch: (v) => { S.rxq = v; clearTimeout(S._rxt); S._rxt = setTimeout(() => { renderView(); const i = document.querySelector('input[oninput*=rxSearch]'); if (i) { i.focus(); i.setSelectionRange(v.length, v.length); } }, 300); }, mapStyle: () => CUR_MAP && CUR_MAP.style(), roundFor: (rid, pid) => { S.roundFor = pid; openRound(rid); }, rsvpToggle, rsvpAll, copyAdminLink, remindFam, remindAll, refreshStatus: () => { S.status = null; renderView(); }, mapVilla, mapMe, mapKind: (k) => { const f = mapF(); f.has(k) ? f.delete(k) : f.add(k); renderView(); }, planOuting, saveOuting, rsvpNo, copyBooking, searchAny, quickHeart, guideOS: setGuideOS, nativeInstall, testNotif, geoToggle, geoRefresh, newRound, startRound, openRound, orderDrink, helpRound, serveRound, addSelf, onbStep, famType, famPick, installTip, famTab: (t) => { S.famTab = t; renderView(); }, addFamItem, fillPacking, toggleFamItem, buyFamItem, saveBuy, assignFamItem, setFamWho, resetPacking, newBet, saveBet, addBetIdea, answerBet, saveAnswer, revealBet, saveResult, setKind: (k) => { S.kind = k; S.actTab = null; S.actF = new Set(); renderView(); }, toggleShare, pickVis, pickLvl, shareInvite, expenseFromAct, enableNotifs, disableNotifs, sendMsg, delMsg, restore, adminSheet, adminLogin, delFamily, autoChores, takeChore, startOnboarding, onbNext, onbAdd, onbDel, onbMe, onbBack, onbCancel, onbFinish, onbDone, pickPersonScreen, pickPerson, shopType, shopSubmit, addShopItem, lpStart, lpEnd, tileTap, editShop, saveShopSpec, pickDur, editMeal, saveMeal, autoMeals, choreDay: (d) => { S.choreDay = d; renderView(); }, toggleChore, swapChore, setChore, editTrip, saveTrip, addPayment, savePayment, editVillaPrice, saveVillaPrice, newPoll, savePoll, votePoll, delPoll, newDefi, addDefi, givePoints, savePoints, planMode: (m) => { S.planMode = m; renderView(); }, actTab: (t) => { S.tab = "acts"; S.actTab = t; renderView(); window.scrollTo({ top: 0 }); }, deckVote, deckSkip, unskip, openIdea, showDetails, pickCat, pasteLink, go, login, pick, switchFam, filter: (f) => { toggleIn(actF(), f); renderView(); }, vote, openPropose, fetchPreview, calcRoute, submitAct, proposeIdea,
+window.APP = { slotAll, slotFam, pickWhen, doShare, slotSheet, slotGo, simStart, simStop, simAs, simBackToMe, simPanel, clubDown: clubPressStart, clubUp: clubPressEnd, clubStart, clubOrder, clubHelp, clubClose, clubToggle, openBeach, reportJelly, beachToPlan, parkTip, bSort: (k) => { S.bSort = k; renderView(); }, bFilter: (k) => { toggleIn((S.bF ||= new Set()), k); renderView(); }, bMap: () => { S.bMap = !S.bMap; renderView(); }, rxAdd, rxUndo, rxAnalyze, rxReset, openReceipt, rxZoom, rxSearch: (v) => { S.rxq = v; clearTimeout(S._rxt); S._rxt = setTimeout(() => { renderView(); const i = document.querySelector('input[oninput*=rxSearch]'); if (i) { i.focus(); i.setSelectionRange(v.length, v.length); } }, 300); }, mapStyle: () => CUR_MAP && CUR_MAP.style(), roundFor: (rid, pid) => { S.roundFor = pid; openRound(rid); }, rsvpToggle, rsvpAll, copyAdminLink, remindFam, remindAll, refreshStatus: () => { S.status = null; renderView(); }, mapVilla, mapMe, mapKind: (k) => { const f = mapF(); f.has(k) ? f.delete(k) : f.add(k); renderView(); }, planOuting, saveOuting, rsvpNo, copyBooking, searchAny, quickHeart, guideOS: setGuideOS, nativeInstall, testNotif, geoToggle, geoRefresh, newRound, startRound, openRound, orderDrink, helpRound, serveRound, addSelf, onbStep, famType, famPick, installTip, famTab: (t) => { S.famTab = t; renderView(); }, addFamItem, fillPacking, toggleFamItem, buyFamItem, saveBuy, assignFamItem, setFamWho, resetPacking, newBet, saveBet, addBetIdea, answerBet, saveAnswer, revealBet, saveResult, setKind: (k) => { S.kind = k; S.actTab = null; S.actF = new Set(); renderView(); }, toggleShare, pickVis, pickLvl, shareInvite, expenseFromAct, enableNotifs, disableNotifs, sendMsg, delMsg, restore, adminSheet, adminLogin, delFamily, autoChores, takeChore, startOnboarding, onbNext, onbAdd, onbDel, onbMe, onbBack, onbCancel, onbFinish, onbDone, pickPersonScreen, pickPerson, shopType, shopSubmit, addShopItem, lpStart, lpEnd, tileTap, editShop, saveShopSpec, pickDur, editMeal, saveMeal, autoMeals, choreDay: (d) => { S.choreDay = d; renderView(); }, toggleChore, swapChore, setChore, editTrip, saveTrip, addPayment, savePayment, editVillaPrice, saveVillaPrice, newPoll, savePoll, votePoll, delPoll, newDefi, addDefi, givePoints, savePoints, planMode: (m) => { S.planMode = m; renderView(); }, actTab: (t) => { S.tab = "acts"; S.actTab = t; renderView(); window.scrollTo({ top: 0 }); }, deckVote, deckSkip, unskip, openIdea, showDetails, pickCat, pasteLink, go, login, pick, switchFam, filter: (f) => { toggleIn(actF(), f); renderView(); }, vote, openPropose, fetchPreview, calcRoute, submitAct, proposeIdea,
   openAct, editAct, delAct, rsvp, addCom, delCom, openSchedule, submitSchedule, unschedule, pickForSlot, exportIcs, openExpense, submitExpense,
   toggleShop, clearShop, editVilla, saveVilla, editFam, saveFam, editMember, saveMember, delMember, uploadPhotos, viewPhoto, closeViewer, setCover, delPhoto, viewUrl, fetchListingPhotos, closeSheet, remove, installTip };
 
