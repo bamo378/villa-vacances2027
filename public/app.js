@@ -89,6 +89,8 @@ async function load(force) {
     S.data = d;
     geoStart();
     if (first) setTimeout(pingSeen, 2000);
+    if (first && navigator.serviceWorker) navigator.serviceWorker.addEventListener("message", (ev) => { if (ev.data && ev.data.open === "/#club") openClub(false); });
+    if (first && location.hash === "#club") { history.replaceState(null, "", location.pathname); setTimeout(() => openClub(false), 800); }
     if (first && notifsOn() && window.Notification && Notification.permission === "granted") enableNotifs(true);
     if (first || !$("#view")) return render();
     const active = document.activeElement;
@@ -206,6 +208,7 @@ function renderView() {
   if (S.tab === "plan" && !S.weather) fetchWeather().then(() => { if (S.tab === "plan" && S.weather) renderView(); });
   if (S.tab === "more" && S.sub === "geo") initGeoMap();
   if (S.tab === "beach" && S.bMap) initBeachMap();
+  if (S.tab === "more" && S.sub === "admin" && isAdminMode()) clubAdminBlock();
   if (S.tab === "acts") { attachDeck(); if (S.actTab === "map") initMap(); }
   if (!listingPhotos().length) fetchListingPhotos();
 }
@@ -274,7 +277,7 @@ function viewHome() {
   return `
   ${(() => { const c = coverUrl(); return c ? `<div class="-mx-4 mb-4 overflow-hidden rounded-b-[36px] bg-cover bg-center text-white shadow-lg" style="background-image:url('${esc(c)}')"><div class="bg-gradient-to-b from-black/50 via-black/10 to-black/70 px-5 pb-6 pt-6">` : `<div class="-mx-4 mb-4 rounded-b-[36px] bg-gradient-to-br from-orange-500 via-rose-500 to-sky-600 text-white shadow-lg"><div class="px-5 pb-6 pt-6">`; })()}
     <div class="flex items-center justify-between">
-      <div class="text-xs font-bold uppercase tracking-[0.2em] text-white/80">La Californian · Mougins</div>
+      <div class="flex items-center gap-2 text-xs font-bold uppercase tracking-[0.2em] text-white/80"><span onpointerdown="APP.clubDown(event)" onpointerup="APP.clubUp(event)" onpointerleave="APP.clubUp(event)" onpointercancel="APP.clubUp(event)" oncontextmenu="return false" class="inline-block select-none text-base" style="-webkit-touch-callout:none;-webkit-user-select:none;touch-action:none">🏡</span>La Californian · Mougins</div>
       <button onclick="APP.pickPersonScreen()" class="press rounded-full bg-white/20 px-3 py-1 text-sm font-bold backdrop-blur">${myFam().emoji} ${esc(person(S.mePerson)?.name || myFam().name)}</button>
     </div>
     <div class="mt-5">${countdown}</div>
@@ -2154,6 +2157,7 @@ function viewAdmin() {
     ${link("msgs", "💬", "Messages", `${S.data.messages.length} message${S.data.messages.length > 1 ? "s" : ""}`)}${link("trash", "🗑️", "Corbeille", "Restaurer un élément")}
   </div>
   <button onclick="APP.copyAdminLink()" class="press mt-2 w-full rounded-2xl bg-white py-3 text-sm font-bold text-slate-700 shadow-sm">🔗 Copier le lien direct vers cette page</button>
+  <div id="clubAdmin" class="mt-3"></div>
   ${viewSuivi(true)}
   <button onclick="localStorage.removeItem('vac_admin');APP.go('more')" class="press mt-6 w-full rounded-2xl bg-slate-200 py-3 text-sm font-bold">Quitter le mode admin</button>`;
 }
@@ -2808,6 +2812,105 @@ function heatAlert() {
 }
 // =====================================================================
 
+// =====================================================================
+// ---------- 🦉 Le Club (easter egg) : appui long 3 s sur 🏡 dans l'accueil ----------
+const CLUB_DRINKS = [["🍺", "Bière"], ["🥃", "Pastis"], ["🥃", "Whisky"], ["🍹", "Rhum"], ["🍋", "Limoncello"], ["🍷", "Rouge"], ["🥂", "Spritz"], ["🥤", "Soft"]];
+const CLUB_WHERE = ["Au fond du jardin", "Au garage", "Au bar de la plage", "Au bord de la piscine", "Sur la terrasse"];
+const CLUB = { data: null, timer: null };
+function clubPressStart(e) {
+  clearTimeout(CLUB.timer);
+  const el = e.currentTarget; el.style.transition = "transform 3s"; el.style.transform = "scale(1.25)";
+  CLUB.timer = setTimeout(() => { el.style.transform = ""; openClub(true); }, 3000);
+}
+function clubPressEnd(e) { clearTimeout(CLUB.timer); const el = e.currentTarget; el.style.transition = "transform .2s"; el.style.transform = ""; }
+const clubMe = () => (S.mePerson && S.mePerson !== "skip" ? S.mePerson : "");
+async function clubFetch() { CLUB.data = await api("GET", null, `?me=${encodeURIComponent(clubMe())}`, "/api/club"); return CLUB.data; }
+async function clubPost(body) { try { const r = await api("POST", { ...body, me: clubMe(), endpoint: await myEndpoint() }, "", "/api/club"); return r; } catch { toast("Tournée terminée"); return null; } }
+// Son de décapsulage (synthétisé, sans fichier)
+function popSound() {
+  try {
+    const A = new (window.AudioContext || window.webkitAudioContext)(), t = A.currentTime;
+    const o = A.createOscillator(), g = A.createGain(); o.type = "triangle"; o.frequency.setValueAtTime(900, t); o.frequency.exponentialRampToValueAtTime(120, t + 0.09);
+    g.gain.setValueAtTime(0.8, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.12); o.connect(g).connect(A.destination); o.start(t); o.stop(t + 0.13);
+    const n = A.createBuffer(1, A.sampleRate * 0.9, A.sampleRate), d = n.getChannelData(0);
+    for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / d.length, 2) * 0.35;
+    const src = A.createBufferSource(), f = A.createBiquadFilter(), g2 = A.createGain(); f.type = "highpass"; f.frequency.value = 3500; g2.gain.value = 0.5;
+    src.buffer = n; src.connect(f).connect(g2).connect(A.destination); src.start(t + 0.08);
+  } catch {}
+}
+async function openClub(fromPress) {
+  if (!clubMe()) return;
+  let d; try { d = await clubFetch(); } catch { return; }
+  if (!d.member && !(d.rounds || []).length) return; // aucun indice pour les non-membres
+  if (fromPress) { popSound(); vibrate(); }
+  renderClub();
+}
+const clubName = (id) => person(id)?.name || "?";
+function renderClub() {
+  const d = CLUB.data; if (!d) return;
+  const me = clubMe(), r = (d.rounds || [])[0];
+  const card = d.card ? `<div class="relative overflow-hidden rounded-3xl bg-gradient-to-br from-amber-300 via-amber-500 to-amber-700 p-4 text-amber-950 shadow-xl">
+      <div class="absolute -right-6 -top-6 text-8xl opacity-20">🦉</div>
+      <div class="text-[10px] font-black uppercase tracking-[0.3em]">Carte de membre</div>
+      <div class="mt-1 text-2xl font-black">${esc(clubName(me))}</div>
+      <div class="mt-3 flex items-end justify-between"><div><div class="text-[10px] font-bold uppercase opacity-70">Membre depuis</div><div class="text-sm font-black">${new Date(d.card.since).toLocaleDateString("fr-CH", { day: "numeric", month: "long", year: "numeric" })}</div></div><div class="font-mono text-3xl font-black">N° ${String(d.card.n).padStart(3, "0")}</div></div></div>` : `<div class="rounded-2xl bg-white/10 p-3 text-center text-sm">🎟️ Tu es <b>invité</b> par ${esc(clubName(r?.by))}</div>`;
+  let body;
+  if (r) {
+    const mine = r.orders[me], cnt = {};
+    Object.entries(r.orders).forEach(([w, dr]) => (cnt[dr] ||= []).push(w));
+    const emo = (dr) => (CLUB_DRINKS.find((x) => x[1] === dr) || ["🥃"])[0];
+    body = `<div class="mt-4 rounded-3xl bg-white/10 p-4">
+      <div class="flex items-center justify-between"><div><div class="text-xs font-bold uppercase tracking-widest text-amber-300">Tournée en cours</div><div class="text-lg font-black">par ${esc(clubName(r.by))}${r.invite ? ` · 🎟️ ${esc(clubName(r.invite))}` : ""}</div></div><div class="text-right text-xs text-white/60">${geoAgo(r.at)}</div></div>
+      ${r.where ? `<div class="mt-2 rounded-xl bg-black/30 px-3 py-2 text-sm">📍 ${esc(r.where)}${r.note ? ` · ${esc(r.note)}` : ""}</div>` : ""}
+      ${r.helpers.length ? `<div class="mt-2 text-sm text-amber-300">🙋 ${r.helpers.map((h) => esc(clubName(h))).join(", ")} vien${r.helpers.length > 1 ? "nent" : "t"} aider</div>` : ""}
+      <div class="mt-3 text-sm font-bold text-white/70">Ta boisson${mine ? ` : <span class="text-amber-300">${emo(mine)} ${esc(mine)}</span>` : ""}</div>
+      <div class="mt-2 grid grid-cols-4 gap-2">${CLUB_DRINKS.map(([e, dr]) => `<button onclick="APP.clubOrder('${r.id}','${dr}')" class="press flex flex-col items-center rounded-2xl py-2 text-[11px] font-bold ${mine === dr ? "bg-amber-400 text-amber-950" : "bg-white/10"}"><span class="text-2xl">${e}</span>${dr}</button>`).join("")}</div>
+      <form onsubmit="event.preventDefault();APP.clubOrder('${r.id}',this.d.value.trim())" class="mt-2 flex gap-2"><input name="d" placeholder="Autre…" class="min-w-0 flex-1 rounded-xl bg-white/10 px-3 py-2.5 text-white placeholder-white/40 outline-none"><button class="press rounded-xl bg-white/20 px-4 font-bold">OK</button></form>
+      <div class="mt-2 grid grid-cols-2 gap-2">${mine ? `<button onclick="APP.clubOrder('${r.id}','')" class="press rounded-xl bg-white/10 py-2.5 text-xs font-bold">🙅 Rien pour moi</button>` : "<span></span>"}${r.by !== me ? `<button onclick="APP.clubHelp('${r.id}')" class="press rounded-xl py-2.5 text-xs font-bold ${r.helpers.includes(me) ? "bg-emerald-500" : "bg-white/10"}">${r.helpers.includes(me) ? "✓ Je viens t'aider" : "🙋 Je viens t'aider"}</button>` : ""}</div>
+      <div class="mt-4 rounded-2xl bg-black/30 p-3"><div class="mb-1 flex justify-between text-sm font-black"><span>📋 La commande</span><span class="text-amber-300">${Object.keys(r.orders).length}</span></div>
+        ${Object.entries(cnt).map(([dr, ws]) => `<div class="flex items-center gap-2 border-t border-white/10 py-1.5 text-sm first:border-0"><span class="text-xl">${emo(dr)}</span><b>${ws.length} × ${esc(dr)}</b><span class="truncate text-xs text-white/60">${ws.map((w) => esc(clubName(w))).join(", ")}</span></div>`).join("") || `<p class="text-xs text-white/50">En attente…</p>`}</div>
+      ${r.by === me ? `<button onclick="APP.clubClose('${r.id}')" class="press mt-3 w-full rounded-2xl bg-amber-400 py-3 font-black text-amber-950">✅ Servi ! Santé 🍻</button>` : ""}
+      <p class="mt-2 text-center text-[11px] text-white/40">La tournée disparaît toute seule après 3 h.</p></div>`;
+  } else if (d.member) {
+    const others = people().filter((p) => p.id !== me);
+    body = `<form onsubmit="APP.clubStart(event)" class="mt-4 space-y-4 rounded-3xl bg-white/10 p-4">
+      <div class="text-lg font-black">🍻 Lancer une tournée secrète</div>
+      <div><div class="mb-2 text-xs font-bold uppercase tracking-widest text-white/60">Où ?</div><div class="flex flex-wrap gap-2">${CLUB_WHERE.map((w, i) => `<label class="cursor-pointer"><input type="radio" name="where" value="${w}" ${i === 0 ? "checked" : ""} class="peer hidden"><span class="block rounded-full bg-white/10 px-3 py-2 text-sm font-bold peer-checked:bg-amber-400 peer-checked:text-amber-950">${w}</span></label>`).join("")}</div>
+        <input name="note" placeholder="Précision (facultatif) : dans 10 min…" class="mt-2 w-full rounded-xl bg-white/10 px-3 py-2.5 text-white placeholder-white/40 outline-none"></div>
+      <div><div class="mb-2 text-xs font-bold uppercase tracking-widest text-white/60">Qui prévenir ?</div>
+        <select name="invite" class="w-full rounded-xl bg-white/10 px-3 py-3 font-bold text-white outline-none"><option value="" class="text-slate-900">🦉 Tout le Club</option>${others.map((p) => `<option value="${p.id}" class="text-slate-900">🎟️ Seulement ${esc(p.name)}${(d.members || []).some((m) => m.id === p.id) ? "" : " (invité)"}</option>`).join("")}</select></div>
+      <div><div class="mb-2 text-xs font-bold uppercase tracking-widest text-white/60">Ta boisson</div><div class="grid grid-cols-4 gap-2">${CLUB_DRINKS.map(([e, dr], i) => `<label class="cursor-pointer"><input type="radio" name="drink" value="${dr}" ${i === 0 ? "checked" : ""} class="peer hidden"><span class="flex flex-col items-center rounded-2xl bg-white/10 py-2 text-[11px] font-bold peer-checked:bg-amber-400 peer-checked:text-amber-950"><span class="text-2xl">${e}</span>${dr}</span></label>`).join("")}</div></div>
+      <button class="press w-full rounded-2xl bg-amber-400 py-4 text-lg font-black text-amber-950">🦉 Envoyer le signal</button>
+      <p class="text-center text-[11px] text-white/50">Notification discrète : « 🦉 Rappel : arroser les plantes 🌱 »</p></form>`;
+  } else body = "";
+  sheet(`<div class="-m-5 rounded-t-[28px] bg-gradient-to-b from-stone-900 via-stone-900 to-black p-5 pb-8 text-white">
+    <div class="mb-4 text-center"><div class="text-5xl">🦉</div><div class="mt-1 text-2xl font-black tracking-[0.25em]">LE CLUB</div><div class="text-[11px] uppercase tracking-[0.3em] text-amber-300/70">Ce qui se dit au Club reste au Club</div></div>
+    ${card}${body}</div>`);
+}
+async function clubStart(e) {
+  e.preventDefault(); const f = e.target, g = (n) => (f.querySelector(`[name=${n}]:checked`) || f[n] || {}).value || "";
+  const r = await clubPost({ action: "round", where: g("where"), note: f.note.value.trim(), invite: f.invite.value, drink: g("drink") });
+  if (r) { popSound(); toast(f.invite.value ? `🎟️ Signal envoyé à ${clubName(f.invite.value)}` : "🦉 Signal envoyé au Club"); await clubFetch(); renderClub(); }
+}
+async function clubOrder(id, drink) { vibrate(); if (await clubPost({ action: "order", id, drink })) { await clubFetch(); renderClub(); } }
+async function clubHelp(id) { vibrate(); if (await clubPost({ action: "help", id })) { await clubFetch(); renderClub(); } }
+async function clubClose(id) { if (await clubPost({ action: "close", id })) { popSound(); toast("🍻 Santé !"); await clubFetch(); renderClub(); } }
+// Admin : choisir les membres du Club
+async function clubAdminBlock() {
+  const el = document.getElementById("clubAdmin"); if (!el) return;
+  let m = {}; try { m = (await api("GET", null, "", "/api/club/admin")).members || {}; } catch { el.innerHTML = ""; return; }
+  el.innerHTML = `<div class="rounded-3xl bg-stone-900 p-4 text-white"><div class="flex items-center justify-between"><div class="font-black">🦉 Le Club</div><span class="text-xs text-white/50">${Object.keys(m).length} membre${Object.keys(m).length > 1 ? "s" : ""}</span></div>
+    <p class="mt-1 text-xs text-white/60">Secret : appui long 3 s sur 🏡 dans l'accueil. Les non-membres ne voient rien.</p>
+    <div class="mt-3 flex flex-wrap gap-1.5">${fams().flatMap((f) => (f.members || []).filter((x) => x.type !== "enfant").map((x) => `<button onclick="APP.clubToggle('${x.id}')" class="press rounded-full px-3 py-2 text-sm font-bold ${m[x.id] ? "bg-amber-400 text-amber-950" : "bg-white/10 text-white/70"}">${m[x.id] ? `N°${String(m[x.id].n).padStart(3, "0")} ` : ""}${esc(x.name)} <span class="opacity-60">${f.emoji || ""}</span></button>`)).join("")}</div></div>`;
+  CLUB.admin = m;
+}
+async function clubToggle(id) {
+  const m = { ...(CLUB.admin || {}) }; if (m[id]) delete m[id]; else m[id] = 1;
+  try { await api("POST", { members: Object.keys(m) }, "", "/api/club/admin"); } catch { return toast("Échec"); }
+  clubAdminBlock();
+}
+// =====================================================================
+
 // ---------- 🍹 Tournée ----------
 const DRINKS = [["🍷", "Vin rouge"], ["🥂", "Vin blanc"], ["🌸", "Rosé"], ["🥃", "Pastis"], ["🍺", "Bière"], ["🍹", "Cocktail"], ["🥤", "Soft"], ["💧", "Eau"], ["☕", "Café"]];
 const TOURNEE_LIVE = new Date("2027-08-05T00:00:00+02:00");
@@ -2994,7 +3097,7 @@ const installCard = () => isStandalone() || ls.get("vac_install_dismiss") ? "" :
   <div class="mt-3 grid grid-cols-3 gap-2"><button onclick="APP.installTip()" class="press col-span-2 rounded-xl bg-orange-500 py-2.5 text-sm font-bold">Comment faire ?</button><button onclick="localStorage.setItem('vac_install_dismiss','1');APP.go('home')" class="rounded-xl bg-white/10 py-2.5 text-xs font-bold">C'est fait</button></div></div>`;
 
 // ---------- Démarrage ----------
-window.APP = { openBeach, reportJelly, beachToPlan, parkTip, bSort: (k) => { S.bSort = k; renderView(); }, bFilter: (k) => { S.bFilter = k; renderView(); }, bMap: () => { S.bMap = !S.bMap; renderView(); }, rxAdd, rxUndo, rxAnalyze, rxReset, openReceipt, rxZoom, rxSearch: (v) => { S.rxq = v; clearTimeout(S._rxt); S._rxt = setTimeout(() => { renderView(); const i = document.querySelector('input[oninput*=rxSearch]'); if (i) { i.focus(); i.setSelectionRange(v.length, v.length); } }, 300); }, mapStyle: () => CUR_MAP && CUR_MAP.style(), roundFor: (rid, pid) => { S.roundFor = pid; openRound(rid); }, rsvpToggle, rsvpAll, copyAdminLink, remindFam, remindAll, refreshStatus: () => { S.status = null; renderView(); }, mapVilla, mapMe, mapKind: (k) => { S.mapKind = k; renderView(); }, planOuting, saveOuting, rsvpNo, copyBooking, searchAny, quickHeart, guideOS: setGuideOS, nativeInstall, testNotif, geoToggle, geoRefresh, newRound, startRound, openRound, orderDrink, helpRound, serveRound, addSelf, onbStep, famType, famPick, installTip, famTab: (t) => { S.famTab = t; renderView(); }, addFamItem, fillPacking, toggleFamItem, buyFamItem, saveBuy, assignFamItem, setFamWho, resetPacking, newBet, saveBet, addBetIdea, answerBet, saveAnswer, revealBet, saveResult, setKind: (k) => { S.kind = k; S.actTab = null; S.actFilter = "all"; renderView(); }, toggleShare, pickVis, pickLvl, shareInvite, expenseFromAct, enableNotifs, disableNotifs, sendMsg, delMsg, restore, adminSheet, adminLogin, delFamily, autoChores, takeChore, startOnboarding, onbNext, onbAdd, onbDel, onbMe, onbBack, onbCancel, onbFinish, onbDone, pickPersonScreen, pickPerson, shopType, shopSubmit, addShopItem, lpStart, lpEnd, tileTap, editShop, saveShopSpec, pickDur, editMeal, saveMeal, autoMeals, choreDay: (d) => { S.choreDay = d; renderView(); }, toggleChore, swapChore, setChore, editTrip, saveTrip, addPayment, savePayment, editVillaPrice, saveVillaPrice, newPoll, savePoll, votePoll, delPoll, newDefi, addDefi, givePoints, savePoints, planMode: (m) => { S.planMode = m; renderView(); }, actTab: (t) => { S.tab = "acts"; S.actTab = t; renderView(); window.scrollTo({ top: 0 }); }, deckVote, deckSkip, unskip, openIdea, showDetails, pickCat, pasteLink, go, login, pick, switchFam, filter: (f) => { S.actFilter = f; renderView(); }, vote, openPropose, fetchPreview, calcRoute, submitAct, proposeIdea,
+window.APP = { clubDown: clubPressStart, clubUp: clubPressEnd, clubStart, clubOrder, clubHelp, clubClose, clubToggle, openBeach, reportJelly, beachToPlan, parkTip, bSort: (k) => { S.bSort = k; renderView(); }, bFilter: (k) => { S.bFilter = k; renderView(); }, bMap: () => { S.bMap = !S.bMap; renderView(); }, rxAdd, rxUndo, rxAnalyze, rxReset, openReceipt, rxZoom, rxSearch: (v) => { S.rxq = v; clearTimeout(S._rxt); S._rxt = setTimeout(() => { renderView(); const i = document.querySelector('input[oninput*=rxSearch]'); if (i) { i.focus(); i.setSelectionRange(v.length, v.length); } }, 300); }, mapStyle: () => CUR_MAP && CUR_MAP.style(), roundFor: (rid, pid) => { S.roundFor = pid; openRound(rid); }, rsvpToggle, rsvpAll, copyAdminLink, remindFam, remindAll, refreshStatus: () => { S.status = null; renderView(); }, mapVilla, mapMe, mapKind: (k) => { S.mapKind = k; renderView(); }, planOuting, saveOuting, rsvpNo, copyBooking, searchAny, quickHeart, guideOS: setGuideOS, nativeInstall, testNotif, geoToggle, geoRefresh, newRound, startRound, openRound, orderDrink, helpRound, serveRound, addSelf, onbStep, famType, famPick, installTip, famTab: (t) => { S.famTab = t; renderView(); }, addFamItem, fillPacking, toggleFamItem, buyFamItem, saveBuy, assignFamItem, setFamWho, resetPacking, newBet, saveBet, addBetIdea, answerBet, saveAnswer, revealBet, saveResult, setKind: (k) => { S.kind = k; S.actTab = null; S.actFilter = "all"; renderView(); }, toggleShare, pickVis, pickLvl, shareInvite, expenseFromAct, enableNotifs, disableNotifs, sendMsg, delMsg, restore, adminSheet, adminLogin, delFamily, autoChores, takeChore, startOnboarding, onbNext, onbAdd, onbDel, onbMe, onbBack, onbCancel, onbFinish, onbDone, pickPersonScreen, pickPerson, shopType, shopSubmit, addShopItem, lpStart, lpEnd, tileTap, editShop, saveShopSpec, pickDur, editMeal, saveMeal, autoMeals, choreDay: (d) => { S.choreDay = d; renderView(); }, toggleChore, swapChore, setChore, editTrip, saveTrip, addPayment, savePayment, editVillaPrice, saveVillaPrice, newPoll, savePoll, votePoll, delPoll, newDefi, addDefi, givePoints, savePoints, planMode: (m) => { S.planMode = m; renderView(); }, actTab: (t) => { S.tab = "acts"; S.actTab = t; renderView(); window.scrollTo({ top: 0 }); }, deckVote, deckSkip, unskip, openIdea, showDetails, pickCat, pasteLink, go, login, pick, switchFam, filter: (f) => { S.actFilter = f; renderView(); }, vote, openPropose, fetchPreview, calcRoute, submitAct, proposeIdea,
   openAct, editAct, delAct, rsvp, addCom, delCom, openSchedule, submitSchedule, unschedule, pickForSlot, exportIcs, openExpense, submitExpense,
   toggleShop, clearShop, editVilla, saveVilla, editFam, saveFam, editMember, saveMember, delMember, uploadPhotos, viewPhoto, closeViewer, setCover, delPhoto, viewUrl, fetchListingPhotos, closeSheet, remove, installTip };
 

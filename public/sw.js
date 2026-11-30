@@ -63,7 +63,7 @@ self.addEventListener("notificationclick", (e) => {
   e.notification.close();
   e.waitUntil((async () => {
     const all = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
-    if (all.length) { all[0].focus(); return; }
+    if (all.length) { all[0].focus(); all[0].postMessage({ open: e.notification.data?.url || "/" }); return; }
     await self.clients.openWindow(e.notification.data?.url || "/");
   })());
 });
