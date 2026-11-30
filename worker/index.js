@@ -266,8 +266,12 @@ export default {
           if (!b.person) return json({ ok: false });
           await env.DB.prepare("CREATE TABLE IF NOT EXISTS seen (person TEXT PRIMARY KEY, fam TEXT, standalone INTEGER, os TEXT, notif TEXT, at INTEGER)").run();
           // Compteur de connexions : une nouvelle connexion = appli ouverte après 30 min sans activité
-          await env.DB.prepare("CREATE TABLE IF NOT EXISTS visits (person TEXT, fam TEXT, day TEXT, n INTEGER, PRIMARY KEY (person, day))").run();
+          await env.DB.prepare("CREATE TABLE IF NOT EXISTS visits (person TEXT, fam TEXT, day TEXT, n INTEGER, secs INTEGER DEFAULT 0, PRIMARY KEY (person, day))").run();
           const prev = await env.DB.prepare("SELECT at FROM seen WHERE person = ?1").bind(String(b.person)).first();
+          const day0 = new Date().toLocaleDateString("sv-SE", { timeZone: "Europe/Zurich" });
+          // Temps passé : l'appli envoie un « battement » par minute tant qu'elle est ouverte à l'écran
+          const secs = Math.max(0, Math.min(120, Math.round(Number(b.secs) || 0)));
+          if (secs) await env.DB.prepare("INSERT INTO visits (person, fam, day, n, secs) VALUES (?1, ?2, ?3, 0, ?4) ON CONFLICT(person, day) DO UPDATE SET secs = COALESCE(secs, 0) + ?4").bind(String(b.person), String(b.fam || ""), day0, secs).run();
           const known = await env.DB.prepare("SELECT 1 FROM visits WHERE person = ?1 LIMIT 1").bind(String(b.person)).first();
           if (!prev || !known || Date.now() - (prev.at || 0) > 30 * 60000) {
             const day = new Date().toLocaleDateString("sv-SE", { timeZone: "Europe/Zurich" });
@@ -281,8 +285,8 @@ export default {
           await env.DB.prepare("CREATE TABLE IF NOT EXISTS seen (person TEXT PRIMARY KEY, fam TEXT, standalone INTEGER, os TEXT, notif TEXT, at INTEGER)").run();
           const seen = (await env.DB.prepare("SELECT person, fam, standalone, os, notif, at FROM seen").all()).results;
           const subs = (await env.DB.prepare("SELECT fam, person, admin, created FROM push_subs").all()).results;
-          await env.DB.prepare("CREATE TABLE IF NOT EXISTS visits (person TEXT, fam TEXT, day TEXT, n INTEGER, PRIMARY KEY (person, day))").run();
-          const visits = (await env.DB.prepare("SELECT person, fam, day, n FROM visits").all()).results;
+          await env.DB.prepare("CREATE TABLE IF NOT EXISTS visits (person TEXT, fam TEXT, day TEXT, n INTEGER, secs INTEGER DEFAULT 0, PRIMARY KEY (person, day))").run();
+          const visits = (await env.DB.prepare("SELECT person, fam, day, n, COALESCE(secs, 0) AS secs FROM visits").all()).results;
           return json({ seen, subs, visits });
         }
         return json({ error: "Introuvable" }, 404);
