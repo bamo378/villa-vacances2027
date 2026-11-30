@@ -2555,8 +2555,11 @@ function savePoints(e, cid) { e.preventDefault(); const f = e.target; const fid 
 // ---------- 1. Invitation ----------
 const inviteLink = (fid, pid) => `${location.origin}/?c=${encodeURIComponent(S.code)}${fid ? `&f=${encodeURIComponent(fid)}` : ""}${pid ? `&p=${encodeURIComponent(pid)}` : ""}`;
 // ---------- 📋 Suivi admin + relances ----------
+// Une connexion de plus quand l'appli revient au premier plan après une pause
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && Date.now() - (S.lastPing || 0) > 10 * 60000) pingSeen(); });
 function pingSeen() {
   const who = meWho(); if (!who || who === S.me || !person(who)) return;
+  S.lastPing = Date.now();
   const os = isIOS() ? "iPhone" : /SamsungBrowser/i.test(navigator.userAgent) ? "Samsung" : /android/i.test(navigator.userAgent) ? "Android" : "Ordinateur";
   api("POST", { person: who, fam: S.me, standalone: isStandalone(), os, notif: window.Notification ? Notification.permission : "na" }, "", "/api/seen").catch(() => {});
 }
@@ -2592,6 +2595,25 @@ function viewSuivi(embedded) {
   <button onclick="APP.refreshStatus()" class="mt-3 w-full py-2 text-sm font-bold text-slate-500">🔄 Actualiser</button>
   <p class="mt-1 px-2 text-center text-[11px] text-slate-400">« Connecté » = a ouvert l'appli depuis cette mise à jour. Les enfants n'ont pas besoin de l'appli.</p>`;
 }
+// Statistiques de connexion (admin)
+function connStats() {
+  const st = S.status; if (!st || st.error) return "";
+  const v = st.visits || [], today = new Date().toLocaleDateString("sv-SE"), d7 = new Date(Date.now() - 6 * 86400000).toLocaleDateString("sv-SE");
+  const days = Array.from({ length: 14 }, (_, i) => new Date(Date.now() - (13 - i) * 86400000).toLocaleDateString("sv-SE"));
+  const per = {}; v.forEach((x) => { const p = (per[x.person] ||= { total: 0, week: 0, today: 0 }); p.total += x.n; if (x.day >= d7) p.week += x.n; if (x.day === today) p.today += x.n; });
+  const tot = (k) => Object.values(per).reduce((n, p) => n + p[k], 0);
+  const byDay = days.map((d) => v.filter((x) => x.day === d).reduce((n, x) => n + x.n, 0)), max = Math.max(1, ...byDay);
+  const since = v.length ? v.map((x) => x.day).sort()[0] : null;
+  const rows = people().filter((m) => m.type !== "enfant").map((m) => ({ m, p: per[m.id] || { total: 0, week: 0, today: 0 }, at: personStatus(m).at })).sort((a, b) => b.p.total - a.p.total || (b.at || 0) - (a.at || 0));
+  const ago = (t) => { if (!t) return "jamais"; const m = Math.round((Date.now() - t) / 60000); return m < 2 ? "à l'instant" : m < 60 ? `il y a ${m} min` : m < 1440 ? `il y a ${Math.round(m / 60)} h` : `il y a ${Math.round(m / 1440)} j`; };
+  return `<div class="mt-3 rounded-3xl bg-white p-4 shadow-sm">
+    <div class="flex items-baseline justify-between"><div class="font-black">📈 Connexions</div><div class="text-[11px] text-slate-400">${since ? `depuis le ${new Date(since + "T12:00").toLocaleDateString("fr-CH")}` : "pas encore de données"}</div></div>
+    <div class="mt-3 grid grid-cols-4 gap-2 text-center">${[["Total", tot("total")], ["7 jours", tot("week")], ["Aujourd'hui", tot("today")], ["Personnes", Object.keys(per).length]].map(([l, n]) => `<div class="rounded-2xl bg-slate-50 py-2"><div class="text-xl font-black">${n}</div><div class="text-[10px] font-bold text-slate-500">${l}</div></div>`).join("")}</div>
+    <div class="mt-3 flex h-16 items-end gap-1">${byDay.map((n, i) => `<div class="flex flex-1 flex-col items-center justify-end gap-0.5"><div class="w-full rounded-t ${i === 13 ? "bg-orange-500" : "bg-sky-400"}" style="height:${Math.max(2, (n / max) * 48)}px" title="${n}"></div><div class="text-[8px] text-slate-400">${days[i].slice(8)}</div></div>`).join("")}</div>
+    <div class="mt-3 divide-y divide-slate-100">${rows.map(({ m, p, at }) => `<div class="flex items-center gap-2 py-2 text-sm"><span class="w-6 text-center">${fi(fam(m.fam))}</span><span class="min-w-0 flex-1"><span class="block truncate font-bold">${esc(m.name)}</span><span class="text-[11px] text-slate-400">${ago(at)}</span></span>
+      <span class="text-right"><span class="block font-black">${p.total} <span class="text-xs font-bold text-slate-400">fois</span></span><span class="text-[11px] text-slate-400">${p.week} cette sem.</span></span></div>`).join("")}</div>
+    <p class="mt-2 text-[11px] text-slate-400">1 connexion = l'appli ouverte après au moins 30 min sans l'utiliser. Comptées à partir d'aujourd'hui.</p></div>`;
+}
 function viewAdmin() {
   if (!isAdminMode()) { setTimeout(adminSheet, 50); return `${back("🔐 Administration", "Code requis")}${card(`<p class="py-6 text-center text-sm text-slate-500">Entre le code admin pour ouvrir cette page.</p><div class="text-center">${btn("🔐 Entrer le code", "APP.adminSheet()")}</div>`)}`; }
   const acts = S.data.activities, pub = acts.filter(isPublic);
@@ -2616,6 +2638,7 @@ function viewAdmin() {
     ${link("msgs", "💬", "Messages", `${S.data.messages.length} message${S.data.messages.length > 1 ? "s" : ""}`)}${link("trash", "🗑️", "Corbeille", "Restaurer un élément")}
   </div>
   <button onclick="APP.copyAdminLink()" class="press mt-2 w-full rounded-2xl bg-white py-3 text-sm font-bold text-slate-700 shadow-sm">🔗 Copier le lien direct vers cette page</button>
+  ${connStats()}
 
   ${viewSuivi(true)}
   <button onclick="localStorage.removeItem('vac_admin');APP.go('more')" class="press mt-6 w-full rounded-2xl bg-slate-200 py-3 text-sm font-bold">Quitter le mode admin</button>`;
