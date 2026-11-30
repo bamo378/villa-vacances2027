@@ -74,8 +74,18 @@ async function api(method, body, qs = "", path = "/api/data") {
   return r.json();
 }
 
+// ---------- Taux EUR → CHF du jour ----------
+S.fx = (() => { try { return JSON.parse(localStorage.getItem("vac_fx") || "null"); } catch { return null; } })();
+async function loadFx() {
+  if (S.fx && Date.now() - (S.fx.got || 0) < 3 * 3600000) return;
+  try { const r = await api("GET", null, "", "/api/fx"); if (r && r.rate) { S.fx = { ...r, got: Date.now() }; try { localStorage.setItem("vac_fx", JSON.stringify(S.fx)); } catch {} renderView(); } } catch {}
+}
+const toChf = (n, cur) => (cur === "CHF" ? n : S.fx && S.fx.rate ? n * S.fx.rate : null);
+const chfNote = (n, cur, cls = "") => { if (cur === "CHF") return ""; const c = toChf(n, cur); return c == null ? "" : `<span class="block text-[11px] font-semibold text-slate-400 ${cls}">≈ ${fmtMoney(c, "CHF")}</span>`; };
+const fxLine = () => S.fx && S.fx.rate ? `1 € = ${S.fx.rate.toFixed(4)} CHF · taux du ${S.fx.date ? new Date(S.fx.date + "T12:00").toLocaleDateString("fr-CH") : "jour"}` : "";
 async function load(force) {
   if (!S.code) return;
+  loadFx();
   try {
     const d = await api("GET", null, force || !S.data ? "" : `?v=${S.ver ?? ""}`);
     if (d.same) { S.offline = false; return; }
@@ -1383,8 +1393,12 @@ function balances() {
     b.bal[e.paidBy] = (b.bal[e.paidBy] || 0) + amt;
     parts.forEach((id, i) => { b.bal[id] = (b.bal[id] || 0) - (amt * weights[i]) / wsum; });
   }
-  for (const cur in byCur) {
-    const b = byCur[cur];
+  for (const cur in byCur) byCur[cur].transfers = settle(byCur[cur].bal);
+  return byCur;
+}
+function settle(bal) {
+  {
+    const b = { bal };
     const deb = [], cre = [];
     Object.entries(b.bal).forEach(([id, v]) => { if (v < -0.01) deb.push([id, -v]); else if (v > 0.01) cre.push([id, v]); });
     deb.sort((x, y) => y[1] - x[1]); cre.sort((x, y) => y[1] - x[1]);
@@ -1396,8 +1410,8 @@ function balances() {
       deb[i][1] -= m; cre[j][1] -= m;
       if (deb[i][1] < 0.01) i++; if (cre[j][1] < 0.01) j++;
     }
+    return b.transfers;
   }
-  return byCur;
 }
 // ---------- 🧾 Tickets de caisse : scan, lecture automatique, archivage ----------
 const MAX_STORE = 1_400_000; // limite par image stockée
@@ -1551,21 +1565,33 @@ function viewReceipts() {
     <div class="p-2.5"><div class="truncate text-sm font-black">${esc(e.label)}</div><div class="flex justify-between text-xs text-slate-500"><span>${e.date ? new Date(e.date + "T12:00").toLocaleDateString("fr-CH", { day: "numeric", month: "short" }) : ""}${e.receipts.length > 1 ? ` · ${e.receipts.length} parties` : ""}</span><b class="text-slate-800">${fmtMoney(Number(e.amount), e.currency)}</b></div></div></button>`).join("") || `<p class="col-span-2 py-8 text-center text-sm text-slate-400">${q ? "Aucun ticket trouvé" : "Aucun ticket gardé pour l'instant. Scanne un ticket en ajoutant une dépense."}</p>`}</div>`;
 }
 
+// Tout ramené en CHF au taux du jour (seulement s'il y a des dépenses en euros)
+function chfAll(b) {
+  if (!b.EUR || !b.CHF || !S.fx || !S.fx.rate) return null; // le bilan global n'a de sens que si on a des euros ET des francs
+  const bal = {}; let total = 0;
+  for (const [cur, x] of Object.entries(b)) { total += toChf(x.total, cur); for (const [id, v] of Object.entries(x.bal)) bal[id] = (bal[id] || 0) + toChf(v, cur); }
+  return { total, bal, transfers: settle(bal) };
+}
 function viewMoney() {
   if (S.sub === "receipts") return viewReceipts();
-  const b = balances();
+  const b = balances(), all = chfAll(b);
   const exps = [...S.data.expenses].sort((x, y) => (y.date || "").localeCompare(x.date || "") || (y.createdAt || 0) - (x.createdAt || 0));
   return `${header("Dépenses", "Qui a payé quoi, qui doit combien", `<button onclick="APP.openExpense()" class="press grid h-12 w-12 place-items-center rounded-2xl bg-orange-500 text-2xl font-black text-white shadow-lg">＋</button>`)}
   <div class="space-y-4">
+    ${all ? `<div class="rounded-3xl bg-gradient-to-br from-rose-600 to-red-700 p-4 text-white shadow-md">
+      <div class="flex items-end justify-between"><div><div class="text-xs font-bold uppercase tracking-wider text-white/70">🇨🇭 Bilan global en francs suisses</div><div class="text-3xl font-black">${fmtMoney(all.total, "CHF")}</div></div></div>
+      <div class="mt-3 space-y-1.5">${fams().map((f) => { const v = all.bal[f.id] || 0; return `<div class="flex items-center justify-between"><span class="font-bold">${fi(f)} ${esc(f.name)}</span><span class="font-black">${v > 0 ? "+" : ""}${fmtMoney(v, "CHF")}</span></div>`; }).join("")}</div>
+      ${all.transfers.length ? `<div class="mt-3 rounded-2xl bg-white/15 p-3"><div class="mb-1 text-sm font-black">💸 Pour tout équilibrer en CHF</div>${all.transfers.map((t) => `<div class="flex items-center gap-2 py-0.5 text-sm"><span class="min-w-0 flex-1 truncate">${fi(fam(t.from))} ${esc(fam(t.from).name)} → ${fi(fam(t.to))} ${esc(fam(t.to).name)}</span><span class="shrink-0 font-black">${fmtMoney(t.amount, "CHF")}</span></div>`).join("")}</div>` : ""}
+      <div class="mt-2 text-[11px] text-white/70">💱 ${fxLine()} · euros et francs additionnés</div></div>` : ""}
     ${Object.keys(b).length ? Object.entries(b).map(([cur, x]) => card(`
-      <div class="flex items-end justify-between"><div><div class="text-xs font-bold uppercase tracking-wider text-slate-400">Total ${cur}</div><div class="text-3xl font-black">${fmtMoney(x.total, cur)}</div></div></div>
-      <div class="mt-4 space-y-2">${fams().map((f) => { const v = x.bal[f.id] || 0; return `<div class="flex items-center justify-between"><span>${famChip(f.id)}</span><span class="font-black ${v > 0.01 ? "text-emerald-600" : v < -0.01 ? "text-rose-600" : "text-slate-400"}">${v > 0 ? "+" : ""}${fmtMoney(v, cur)}</span></div>`; }).join("")}</div>
-      ${x.transfers.length ? `<div class="mt-4 rounded-2xl bg-slate-50 p-3"><div class="mb-2 text-sm font-black">💸 Pour équilibrer</div>${x.transfers.map((t) => `<div class="flex items-center justify-between py-1 text-sm">${famChip(t.from, true)}<span class="text-slate-400">→</span>${famChip(t.to, true)}<span class="font-black">${fmtMoney(t.amount, cur)}</span></div>`).join("")}</div>` : `<div class="mt-4 rounded-2xl bg-emerald-50 p-3 text-center text-sm font-bold text-emerald-700">Tout est équilibré ✨</div>`}
+      <div class="flex items-end justify-between"><div><div class="text-xs font-bold uppercase tracking-wider text-slate-400">Total ${cur}</div><div class="text-3xl font-black">${fmtMoney(x.total, cur)}</div>${chfNote(x.total, cur, "text-sm")}</div>${cur === "EUR" && fxLine() ? `<div class="text-right text-[10px] text-slate-400">💱 ${fxLine().replace(" · ", "<br>")}</div>` : ""}</div>
+      <div class="mt-4 space-y-2">${fams().map((f) => { const v = x.bal[f.id] || 0; return `<div class="flex items-center justify-between"><span>${famChip(f.id)}</span><span class="text-right font-black ${v > 0.01 ? "text-emerald-600" : v < -0.01 ? "text-rose-600" : "text-slate-400"}">${v > 0 ? "+" : ""}${fmtMoney(v, cur)}${Math.abs(v) > 0.01 ? chfNote(v, cur) : ""}</span></div>`; }).join("")}</div>
+      ${x.transfers.length ? `<div class="mt-4 rounded-2xl bg-slate-50 p-3"><div class="mb-2 text-sm font-black">💸 Pour équilibrer</div>${x.transfers.map((t) => `<div class="flex items-center justify-between py-1 text-sm">${famChip(t.from, true)}<span class="text-slate-400">→</span>${famChip(t.to, true)}<span class="text-right font-black">${fmtMoney(t.amount, cur)}${chfNote(t.amount, cur)}</span></div>`).join("")}</div>` : `<div class="mt-4 rounded-2xl bg-emerald-50 p-3 text-center text-sm font-bold text-emerald-700">Tout est équilibré ✨</div>`}
     `)).join("") : card(`<div class="py-6 text-center"><div class="text-5xl">💶</div><p class="mt-3 font-bold">Aucune dépense</p><p class="text-sm text-slate-500">Ajoute les courses, restos, activités… le calcul se fait tout seul.</p></div>`)}
     ${(() => { const n = S.data.expenses.filter((e) => (e.receipts || []).length).length; return `<div class="grid grid-cols-2 gap-2"><button onclick="APP.openExpense()" class="press flex items-center justify-center gap-2 rounded-2xl bg-slate-900 py-4 text-sm font-black text-white shadow-sm">📷 Scanner un ticket</button><button onclick="APP.go('money','receipts')" class="press flex items-center justify-center gap-2 rounded-2xl bg-white py-4 text-sm font-black shadow-sm">🧾 Tickets${n ? ` <span class="rounded-full bg-orange-500 px-1.5 text-[11px] text-white">${n}</span>` : ""}</button></div>`; })()}
     ${exps.length ? card(`<div class="mb-1 font-black">Historique</div>${exps.map((e) => `<button onclick="APP.openExpense('${e.id}')" class="press flex w-full items-center gap-3 border-t border-slate-100 py-3 text-left first:border-0">
       <span class="text-2xl">${EXP_CATS[e.category] || "💳"}</span><span class="min-w-0 flex-1"><span class="block truncate font-bold">${(e.receipts || []).length ? "🧾 " : ""}${esc(e.label)}</span><span class="text-xs text-slate-500">${fi(fam(e.paidBy))} ${esc(fam(e.paidBy).name)} · ${e.date ? new Date(e.date + "T12:00").toLocaleDateString("fr-CH", { day: "numeric", month: "short" }) : ""} · ${(e.split || []).length === fams().length || !(e.split || []).length ? "tous" : (e.split || []).map((id) => fi(fam(id))).join("")}${e.mode === "personnes" ? " · /pers." : ""}${e.mode === "inscrits" ? ` · 🎯 ${esc((S.data.activities.find((a) => a.id === e.activityId) || {}).title || "inscrits")}` : ""}</span></span>
-      <span class="font-black">${fmtMoney(Number(e.amount), e.currency)}</span></button>`).join("")}`) : ""}
+      <span class="text-right font-black">${fmtMoney(Number(e.amount), e.currency)}${chfNote(Number(e.amount), e.currency || "EUR")}</span></button>`).join("")}`) : ""}
   </div>`;
 }
 function openExpense(id, pre) {
@@ -2306,7 +2332,7 @@ function viewPayments() {
   const { total, cur, mode } = villaCost();
   const paid = S.data.payments.reduce((n, p) => n + Number(p.amount || 0), 0);
   return `${back("Paiement villa", "Qui a payé sa part")}
-  ${card(`<div class="flex items-end justify-between"><div><div class="text-xs font-bold uppercase tracking-wider text-slate-400">Payé</div><div class="text-3xl font-black">${fmtMoney(paid, cur)}</div><div class="text-sm text-slate-500">sur ${fmtMoney(total, cur)}</div></div>
+  ${card(`<div class="flex items-end justify-between"><div><div class="text-xs font-bold uppercase tracking-wider text-slate-400">Payé</div><div class="text-3xl font-black">${fmtMoney(paid, cur)}${chfNote(paid, cur, "text-sm")}</div><div class="text-sm text-slate-500">sur ${fmtMoney(total, cur)}</div></div>
     <button onclick="APP.editVillaPrice()" class="rounded-xl bg-slate-100 px-3 py-2 text-xs font-bold">⚙️ Prix</button></div>
     <div class="mt-3 h-3 overflow-hidden rounded-full bg-slate-100"><div class="h-full rounded-full bg-emerald-500" style="width:${Math.min(100, (paid / total) * 100)}%"></div></div>
     <div class="mt-1 text-xs text-slate-400">Partage ${mode === "personnes" ? "au nombre de personnes" : "égal entre familles"}</div>`)}
@@ -2505,8 +2531,8 @@ function costBlock(a) {
   const r = rsvpOf(a.id), cur = priceCur(a.price);
   const mine = r.mine ? r.mine.count : famSize(myFam()) || 1;
   return `<div class="mt-2 grid grid-cols-2 gap-2">
-    <div class="rounded-2xl bg-amber-50 p-3"><div class="text-[11px] font-bold uppercase tracking-wide text-amber-700">💶 Ta famille</div><div class="font-black">≈ ${fmtMoney(n * mine, cur)}</div><div class="text-xs text-amber-700">${mine} pers. × ${fmtMoney(n, cur)}</div></div>
-    <div class="rounded-2xl bg-amber-50 p-3"><div class="text-[11px] font-bold uppercase tracking-wide text-amber-700">👥 Tout le groupe</div><div class="font-black">${r.people ? `≈ ${fmtMoney(n * r.people, cur)}` : "—"}</div><div class="text-xs text-amber-700">${r.people ? `${r.people} inscrits` : "personne d'inscrit"}</div></div>
+    <div class="rounded-2xl bg-amber-50 p-3"><div class="text-[11px] font-bold uppercase tracking-wide text-amber-700">💶 Ta famille</div><div class="font-black">≈ ${fmtMoney(n * mine, cur)}${chfNote(n * mine, cur)}</div><div class="text-xs text-amber-700">${mine} pers. × ${fmtMoney(n, cur)}</div></div>
+    <div class="rounded-2xl bg-amber-50 p-3"><div class="text-[11px] font-bold uppercase tracking-wide text-amber-700">👥 Tout le groupe</div><div class="font-black">${r.people ? `≈ ${fmtMoney(n * r.people, cur)}${chfNote(n * r.people, cur)}` : "—"}</div><div class="text-xs text-amber-700">${r.people ? `${r.people} inscrits` : "personne d'inscrit"}</div></div>
   </div><p class="mt-1 text-[11px] text-slate-400">Estimation au prix adulte, à vérifier (tarifs enfants souvent plus bas).</p>`;
 }
 
