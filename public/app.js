@@ -1201,42 +1201,58 @@ function aiTiles(img) {
 const RX = { state: null };
 function receiptBox() {
   const st = RX.state;
+  const cam = (label, cls) => `<label class="press cursor-pointer rounded-2xl ${cls} py-3 text-center text-sm font-black">${label}<input type="file" accept="image/*" capture="environment" class="hidden" onchange="APP.rxAdd(this)"></label>`;
+  if (!st) return `<div id="rxbox" class="rounded-3xl bg-gradient-to-br from-slate-900 to-slate-700 p-4 text-white"><div class="flex items-center gap-3"><span class="text-3xl">🧾</span><div class="flex-1"><div class="font-black">Scanner le ticket</div><div class="text-xs text-white/70">Montant, magasin et date se remplissent tout seuls. Le ticket est gardé.</div></div></div>
+      <div class="mt-3 grid grid-cols-2 gap-2">${cam("📷 Photo", "bg-orange-500")}<label class="press cursor-pointer rounded-2xl bg-white/15 py-3 text-center text-sm font-black">🖼️ Galerie<input type="file" accept="image/*" multiple class="hidden" onchange="APP.rxAdd(this)"></label></div>
+      <p class="mt-2 text-[11px] text-white/60">Ticket long ? Prends-le en plusieurs photos de haut en bas, puis touche « Analyser ».</p></div>`;
+  const n = st.previews.length;
+  const strip = `<div class="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1 no-scrollbar">${st.previews.map((p, i) => `<div class="relative shrink-0"><img src="${p}" class="h-20 w-14 rounded-lg object-cover object-top ring-2 ring-white/20"><span class="absolute left-1 top-1 grid h-5 w-5 place-items-center rounded-full bg-orange-500 text-[10px] font-black">${i + 1}</span>${!st.busy && st.phase === "collect" && i === n - 1 ? `<button type="button" onclick="APP.rxUndo()" class="absolute -right-1.5 -top-1.5 grid h-6 w-6 place-items-center rounded-full bg-white text-xs font-black text-slate-900 shadow">✕</button>` : ""}</div>`).join("")}
+    ${!st.busy ? `<label class="grid h-20 w-14 shrink-0 cursor-pointer place-items-center rounded-lg border-2 border-dashed border-white/30 text-2xl">＋<input type="file" accept="image/*" capture="environment" class="hidden" onchange="APP.rxAdd(this)"></label>` : ""}</div>`;
+  if (st.phase === "collect" && !st.busy) return `<div id="rxbox" class="rounded-3xl bg-gradient-to-br from-slate-900 to-slate-700 p-4 text-white"><div class="mb-2 flex items-center justify-between"><div class="font-black">🧾 ${n} photo${n > 1 ? "s" : ""} du ticket</div><span class="text-[11px] text-white/60">de haut en bas</span></div>${strip}
+      <div class="mt-3 grid grid-cols-2 gap-2">${cam("📷 Photo suivante", "bg-white/15")}<button type="button" onclick="APP.rxAnalyze()" class="press rounded-2xl bg-orange-500 py-3 text-sm font-black">✅ Analyser</button></div>
+      <p class="mt-2 text-[11px] text-white/60">Fais chevaucher un peu chaque photo avec la précédente. Quand tout le ticket est pris, touche « Analyser ».</p></div>`;
   return `<div id="rxbox" class="rounded-3xl bg-gradient-to-br from-slate-900 to-slate-700 p-4 text-white">
-    ${!st ? `<div class="flex items-center gap-3"><span class="text-3xl">🧾</span><div class="flex-1"><div class="font-black">Scanner le ticket</div><div class="text-xs text-white/70">Montant, magasin et date se remplissent tout seuls. Le ticket est gardé.</div></div></div>
-      <div class="mt-3 grid grid-cols-2 gap-2"><label class="press cursor-pointer rounded-2xl bg-orange-500 py-3 text-center text-sm font-black">📷 Photo<input type="file" accept="image/*" capture="environment" class="hidden" onchange="APP.rxAdd(this)"></label>
-      <label class="press cursor-pointer rounded-2xl bg-white/15 py-3 text-center text-sm font-black">🖼️ Galerie<input type="file" accept="image/*" multiple class="hidden" onchange="APP.rxAdd(this)"></label></div>
-      <p class="mt-2 text-[11px] text-white/60">Ticket très long ? Prends-le en plusieurs photos de haut en bas, puis « Ajouter la suite ».</p>`
-    : `<div class="flex items-center gap-3"><div class="flex -space-x-2">${st.previews.slice(0, 4).map((p) => `<img src="${p}" class="h-14 w-10 rounded-lg object-cover object-top ring-2 ring-slate-800">`).join("")}</div>
-        <div class="min-w-0 flex-1"><div class="font-black">${st.busy ? "⏳ Lecture du ticket…" : st.error ? "⚠️ Lecture incomplète" : "✅ Ticket lu"}</div><div class="truncate text-xs text-white/70">${esc(st.msg || "")}</div></div></div>
-      ${st.busy ? `<div class="mt-3 h-2 overflow-hidden rounded-full bg-white/15"><div class="h-full rounded-full bg-orange-500 transition-all" style="width:${Math.round((st.done / Math.max(1, st.total)) * 100)}%"></div></div>` : ""}
-      ${!st.busy && st.res && st.res.items.length ? `<details class="mt-3 rounded-2xl bg-white/10 p-3 text-sm"><summary class="cursor-pointer font-bold">🧾 ${st.res.items.length} article${st.res.items.length > 1 ? "s" : ""} lus${st.check ? ` · ${st.check}` : ""}</summary><div class="mt-2 max-h-48 space-y-1 overflow-y-auto">${st.res.items.map((x) => `<div class="flex justify-between gap-2 text-xs"><span class="truncate">${x.qty && x.qty !== 1 ? x.qty + " × " : ""}${esc(x.name)}</span><span class="font-bold">${x.price.toFixed(2)}</span></div>`).join("")}</div></details>` : ""}
-      ${st.busy ? "" : `<div class="mt-3 grid grid-cols-2 gap-2"><label class="press cursor-pointer rounded-2xl bg-white/15 py-2.5 text-center text-xs font-black">➕ Ajouter la suite<input type="file" accept="image/*" capture="environment" class="hidden" onchange="APP.rxAdd(this, true)"></label><button type="button" onclick="APP.rxReset()" class="press rounded-2xl bg-white/15 py-2.5 text-xs font-black">↺ Recommencer</button></div>`}`}
+    <div class="mb-2 flex items-center gap-2"><div class="min-w-0 flex-1"><div class="font-black">${st.busy ? (st.phase === "prep" ? "⏳ Préparation…" : "⏳ Lecture du ticket…") : st.error ? "⚠️ Lecture incomplète" : "✅ Ticket lu"}</div><div class="truncate text-xs text-white/70">${esc(st.msg || "")}</div></div></div>
+    ${strip}
+    ${st.busy && st.phase === "read" ? `<div class="mt-3 h-2 overflow-hidden rounded-full bg-white/15"><div class="h-full rounded-full bg-orange-500 transition-all" style="width:${Math.round((st.done / Math.max(1, st.total)) * 100)}%"></div></div>` : ""}
+    ${!st.busy && st.res && st.res.items.length ? `<details class="mt-3 rounded-2xl bg-white/10 p-3 text-sm"><summary class="cursor-pointer font-bold">🧾 ${st.res.items.length} article${st.res.items.length > 1 ? "s" : ""} lus${st.check ? ` · ${st.check}` : ""}</summary><div class="mt-2 max-h-48 space-y-1 overflow-y-auto">${st.res.items.map((x) => `<div class="flex justify-between gap-2 text-xs"><span class="truncate">${x.qty && x.qty !== 1 ? x.qty + " × " : ""}${esc(x.name)}</span><span class="font-bold">${x.price.toFixed(2)}</span></div>`).join("")}</div></details>` : ""}
+    ${st.busy ? "" : `<div class="mt-3 grid grid-cols-2 gap-2">${cam("➕ Ajouter la suite", "bg-white/15 !py-2.5 !text-xs")}<button type="button" onclick="APP.rxReset()" class="press rounded-2xl bg-white/15 py-2.5 text-xs font-black">↺ Recommencer</button></div>`}
   </div>`;
 }
 const rxRender = () => { const b = $("#rxbox"); if (b) b.outerHTML = receiptBox(); };
 function rxReset() { RX.state = null; rxRender(); }
-async function rxAdd(input, append) {
+// Ajoute des photos à la pile (sans analyser) : on enchaîne les photos, puis « Analyser »
+async function rxAdd(input) {
   const files = [...(input.files || [])]; input.value = ""; if (!files.length) return;
-  if (!append || !RX.state) RX.state = { images: [], previews: [], parts: [], tiles: [], res: null, total: 0, done: 0 };
-  const st = RX.state; st.busy = true; st.error = false; st.msg = "Préparation des photos…"; rxRender();
+  if (!RX.state) RX.state = { photos: [], previews: [], res: null, total: 0, done: 0, phase: "collect" };
+  const st = RX.state; const wasRead = st.phase === "done" || st.phase === "error";
+  st.busy = true; st.phase = "prep"; st.msg = "Préparation de la photo…"; rxRender();
   try {
     for (const f of files) {
       const img = await loadImg(f);
-      st.parts.push(...storeParts(img));
+      st.photos.push({ parts: storeParts(img), tiles: aiTiles(img), results: null });
       st.previews.push(jpegUnder(slice(img, 0, Math.min(img.naturalHeight, img.naturalWidth * 1.4), 120), 60000));
-      st.tiles.push(...aiTiles(img));
       URL.revokeObjectURL(img.src);
     }
-  } catch { st.busy = false; st.error = true; st.msg = "Photo illisible, réessaie"; return rxRender(); }
-  // lecture de toutes les tuiles (2 en parallèle)
-  st.total = st.tiles.length; st.done = 0; st.msg = `Lecture ${st.total > 1 ? `de ${st.total} parties` : ""}…`; rxRender();
-  const results = new Array(st.tiles.length);
-  let next = 0;
-  await Promise.all([0, 1].map(async () => { while (next < st.tiles.length) { const i = next++; try { results[i] = await api("POST", { image: st.tiles[i], part: i + 1, parts: st.tiles.length }, "", "/api/receipt"); } catch (e) { results[i] = null; } st.done++; st.msg = `Lecture partie ${st.done}/${st.total}…`; rxRender(); } }));
-  st.res = mergeReceipt(results.filter(Boolean));
+  } catch { toast("Photo illisible, réessaie"); }
+  st.busy = false; vibrate();
+  if (wasRead) return rxAnalyze(); // suite ajoutée après une analyse : on relit seulement la nouvelle partie
+  st.phase = "collect"; rxRender();
+}
+function rxUndo() { const st = RX.state; if (!st) return; st.photos.pop(); st.previews.pop(); if (!st.photos.length) RX.state = null; rxRender(); }
+async function rxAnalyze() {
+  const st = RX.state; if (!st || !st.photos.length) return;
+  const jobs = []; st.photos.forEach((ph, pi) => { if (!ph.results) { ph.results = new Array(ph.tiles.length); ph.tiles.forEach((t, ti) => jobs.push({ ph, ti, t })); } });
+  const all = st.photos.reduce((n, ph) => n + ph.tiles.length, 0);
+  st.busy = true; st.phase = "read"; st.error = false; st.total = jobs.length; st.done = 0; st.msg = `Lecture de ${st.photos.length} photo${st.photos.length > 1 ? "s" : ""}…`; rxRender();
+  let next = 0, idx = 0; const order = new Map(); st.photos.forEach((ph) => ph.tiles.forEach((_, ti) => order.set(ph.tiles[ti], ++idx)));
+  await Promise.all([0, 1, 2].map(async () => { while (next < jobs.length) { const j = jobs[next++]; try { j.ph.results[j.ti] = await api("POST", { image: j.t, part: order.get(j.t), parts: all }, "", "/api/receipt"); } catch { j.ph.results[j.ti] = null; } st.done++; st.msg = `Lecture partie ${st.done}/${st.total}…`; rxRender(); } }));
+  st.res = mergeReceipt(st.photos.flatMap((ph) => ph.results).filter(Boolean));
+  st.parts = st.photos.flatMap((ph) => ph.parts);
   st.busy = false;
   const r = st.res, f = $("form[onsubmit*=submitExpense]");
-  if (!r || (!r.total && !r.items.length)) { st.error = true; st.msg = "Je n'ai pas pu lire le montant : saisis-le à la main. Le ticket sera quand même gardé."; return rxRender(); }
+  if (!r || (!r.total && !r.items.length)) { st.phase = "error"; st.error = true; st.msg = "Montant illisible : saisis-le à la main. Le ticket sera quand même gardé."; return rxRender(); }
+  st.phase = "done";
   const sum = Math.round(r.items.reduce((n, x) => n + x.price, 0) * 100) / 100;
   const amount = r.total ?? sum;
   st.check = r.total && r.items.length ? (Math.abs(sum - r.total) < 0.05 ? "✓ total vérifié" : `⚠️ articles = ${sum.toFixed(2)}`) : "";
@@ -1349,6 +1365,7 @@ function submitExpense(ev) {
   const old = S.data.expenses.find((x) => x.id === f.id.value) || {};
   if (RX.state && RX.state.busy) return toast("⏳ Attends la fin de la lecture du ticket");
   const st = RX.state; RX.state = null;
+  if (st && !st.parts) st.parts = (st.photos || []).flatMap((ph) => ph.parts);
   closeSheet();
   const item = { ...old, id: f.id.value || uid(), amount, currency: f.currency.value, label: f.label.value.trim(), category: f.category.value,
     paidBy: f.paidBy.value, split, mode: f.mode.value, date: f.date.value, createdAt: old.createdAt || Date.now(), by: old.by || S.me };
@@ -2763,7 +2780,7 @@ const installCard = () => isStandalone() || ls.get("vac_install_dismiss") ? "" :
   <div class="mt-3 grid grid-cols-3 gap-2"><button onclick="APP.installTip()" class="press col-span-2 rounded-xl bg-orange-500 py-2.5 text-sm font-bold">Comment faire ?</button><button onclick="localStorage.setItem('vac_install_dismiss','1');APP.go('home')" class="rounded-xl bg-white/10 py-2.5 text-xs font-bold">C'est fait</button></div></div>`;
 
 // ---------- Démarrage ----------
-window.APP = { rxAdd, rxReset, openReceipt, rxZoom, rxSearch: (v) => { S.rxq = v; clearTimeout(S._rxt); S._rxt = setTimeout(() => { renderView(); const i = document.querySelector('input[oninput*=rxSearch]'); if (i) { i.focus(); i.setSelectionRange(v.length, v.length); } }, 300); }, mapStyle: () => MAP && MAP._toggleStyle && MAP._toggleStyle(), roundFor: (rid, pid) => { S.roundFor = pid; openRound(rid); }, rsvpToggle, rsvpAll, copyAdminLink, remindFam, remindAll, refreshStatus: () => { S.status = null; renderView(); }, mapVilla, mapMe, mapKind: (k) => { S.mapKind = k; renderView(); }, planOuting, saveOuting, rsvpNo, copyBooking, searchAny, quickHeart, guideOS: setGuideOS, nativeInstall, testNotif, geoToggle, geoRefresh, newRound, startRound, openRound, orderDrink, helpRound, serveRound, addSelf, onbStep, famType, famPick, installTip, famTab: (t) => { S.famTab = t; renderView(); }, addFamItem, fillPacking, toggleFamItem, buyFamItem, saveBuy, assignFamItem, setFamWho, resetPacking, newBet, saveBet, addBetIdea, answerBet, saveAnswer, revealBet, saveResult, setKind: (k) => { S.kind = k; S.actTab = null; S.actFilter = "all"; renderView(); }, toggleShare, pickVis, pickLvl, shareInvite, expenseFromAct, enableNotifs, disableNotifs, sendMsg, delMsg, restore, adminSheet, adminLogin, delFamily, autoChores, takeChore, startOnboarding, onbNext, onbAdd, onbDel, onbMe, onbBack, onbCancel, onbFinish, onbDone, pickPersonScreen, pickPerson, shopType, shopSubmit, addShopItem, lpStart, lpEnd, tileTap, editShop, saveShopSpec, pickDur, editMeal, saveMeal, autoMeals, choreDay: (d) => { S.choreDay = d; renderView(); }, toggleChore, swapChore, setChore, editTrip, saveTrip, addPayment, savePayment, editVillaPrice, saveVillaPrice, newPoll, savePoll, votePoll, delPoll, newDefi, addDefi, givePoints, savePoints, planMode: (m) => { S.planMode = m; renderView(); }, actTab: (t) => { S.tab = "acts"; S.actTab = t; renderView(); window.scrollTo({ top: 0 }); }, deckVote, deckSkip, unskip, openIdea, showDetails, pickCat, pasteLink, go, login, pick, switchFam, filter: (f) => { S.actFilter = f; renderView(); }, vote, openPropose, fetchPreview, calcRoute, submitAct, proposeIdea,
+window.APP = { rxAdd, rxUndo, rxAnalyze, rxReset, openReceipt, rxZoom, rxSearch: (v) => { S.rxq = v; clearTimeout(S._rxt); S._rxt = setTimeout(() => { renderView(); const i = document.querySelector('input[oninput*=rxSearch]'); if (i) { i.focus(); i.setSelectionRange(v.length, v.length); } }, 300); }, mapStyle: () => MAP && MAP._toggleStyle && MAP._toggleStyle(), roundFor: (rid, pid) => { S.roundFor = pid; openRound(rid); }, rsvpToggle, rsvpAll, copyAdminLink, remindFam, remindAll, refreshStatus: () => { S.status = null; renderView(); }, mapVilla, mapMe, mapKind: (k) => { S.mapKind = k; renderView(); }, planOuting, saveOuting, rsvpNo, copyBooking, searchAny, quickHeart, guideOS: setGuideOS, nativeInstall, testNotif, geoToggle, geoRefresh, newRound, startRound, openRound, orderDrink, helpRound, serveRound, addSelf, onbStep, famType, famPick, installTip, famTab: (t) => { S.famTab = t; renderView(); }, addFamItem, fillPacking, toggleFamItem, buyFamItem, saveBuy, assignFamItem, setFamWho, resetPacking, newBet, saveBet, addBetIdea, answerBet, saveAnswer, revealBet, saveResult, setKind: (k) => { S.kind = k; S.actTab = null; S.actFilter = "all"; renderView(); }, toggleShare, pickVis, pickLvl, shareInvite, expenseFromAct, enableNotifs, disableNotifs, sendMsg, delMsg, restore, adminSheet, adminLogin, delFamily, autoChores, takeChore, startOnboarding, onbNext, onbAdd, onbDel, onbMe, onbBack, onbCancel, onbFinish, onbDone, pickPersonScreen, pickPerson, shopType, shopSubmit, addShopItem, lpStart, lpEnd, tileTap, editShop, saveShopSpec, pickDur, editMeal, saveMeal, autoMeals, choreDay: (d) => { S.choreDay = d; renderView(); }, toggleChore, swapChore, setChore, editTrip, saveTrip, addPayment, savePayment, editVillaPrice, saveVillaPrice, newPoll, savePoll, votePoll, delPoll, newDefi, addDefi, givePoints, savePoints, planMode: (m) => { S.planMode = m; renderView(); }, actTab: (t) => { S.tab = "acts"; S.actTab = t; renderView(); window.scrollTo({ top: 0 }); }, deckVote, deckSkip, unskip, openIdea, showDetails, pickCat, pasteLink, go, login, pick, switchFam, filter: (f) => { S.actFilter = f; renderView(); }, vote, openPropose, fetchPreview, calcRoute, submitAct, proposeIdea,
   openAct, editAct, delAct, rsvp, addCom, delCom, openSchedule, submitSchedule, unschedule, pickForSlot, exportIcs, openExpense, submitExpense,
   toggleShop, clearShop, editVilla, saveVilla, editFam, saveFam, editMember, saveMember, delMember, uploadPhotos, viewPhoto, closeViewer, setCover, delPhoto, viewUrl, fetchListingPhotos, closeSheet, remove, installTip };
 
