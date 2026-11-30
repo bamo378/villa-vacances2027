@@ -107,7 +107,8 @@ async function load(force) {
     if (first) setTimeout(pingSeen, 2000);
     if (first && navigator.serviceWorker) navigator.serviceWorker.addEventListener("message", (ev) => { if (ev.data && ev.data.open === "/#club") openClub(false); });
     if (first && location.hash === "#club") { history.replaceState(null, "", location.pathname); setTimeout(() => openClub(false), 800); }
-    if (first && notifsOn() && window.Notification && Notification.permission === "granted") enableNotifs(true);
+    if (first && pushSupported() && Notification.permission === "granted") enableNotifs(true); // réabonne en silence (aussi si le stockage a été perdu)
+    if (first) setTimeout(notifAsk, 2500);
     if (first || !$("#view")) return render();
     const active = document.activeElement;
     const typing = active && /INPUT|TEXTAREA|SELECT/.test(active.tagName) && !$("#modal").contains(active);
@@ -2818,6 +2819,22 @@ async function enableNotifs(silent) {
     await api("POST", { sub: sub.toJSON(), fam: S.me, person: S.mePerson, admin: isAdminMode() }, "", "/api/push/subscribe");
     ls.set("vac_push", "1"); if (!silent) toast(isAdminMode() ? "🔔 Notifications activées (+ alertes admin)" : "🔔 Notifications activées"); renderView();
   } catch (e) { console.warn(e); toast("Impossible d'activer les notifications"); }
+}
+// Demande d'activer les notifications d'office, dès que possible (le téléphone exige un « oui » de la personne)
+function notifAsk(tries = 0) {
+  try {
+    if (!S.data || !pushSupported() || Notification.permission !== "default") return;
+    if (isIOS() && !isStandalone()) return; // sur iPhone il faut d'abord installer l'appli (carte « Installe l'appli »)
+    if (!S.mePerson || S.pickPerson || S.onb) return setTimeout(() => notifAsk(tries), 4000);
+    if (Date.now() - Number(ls.get("vac_notif_ask") || 0) < 6 * 3600000) return;
+    if ($("#modal").innerHTML) { if (tries < 30) setTimeout(() => notifAsk(tries + 1), 4000); return; }
+    ls.set("vac_notif_ask", String(Date.now()));
+    sheet(`<div class="text-center"><div class="text-6xl">🔔</div><h2 class="mt-2 text-2xl font-black">Active les notifications</h2>
+      <p class="mt-2 text-[15px] text-slate-600">Sans elles, tu rates les votes, les apéros, les activités spontanées et le programme du lendemain.</p>
+      <button onclick="APP.closeSheet();APP.enableNotifs()" class="press mt-5 w-full rounded-2xl bg-emerald-600 py-4 text-lg font-black text-white shadow-lg shadow-emerald-600/30">🔔 Activer</button>
+      <p class="mt-2 text-xs text-slate-500">Ton téléphone va te demander : touche <b>Autoriser</b>.</p>
+      <button onclick="APP.closeSheet()" class="mt-3 w-full py-2 text-sm font-bold text-slate-400">Plus tard</button></div>`);
+  } catch {}
 }
 async function testNotif() {
   const ep = await myEndpoint();
