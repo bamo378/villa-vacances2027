@@ -19,13 +19,13 @@ async function vapidHeader(env, endpoint) {
   return `vapid t=${head}.${body}.${b64u(sig)}, k=${pub}`;
 }
 
-export async function broadcast(env, msg, exceptFam, adminOnly, onlyFam, exceptEndpoint) {
+export async function broadcast(env, msg, exceptFam, adminOnly, onlyFam, exceptEndpoint, onlyEndpoint) {
   msg = { title: String(msg.title || "Mougins 2027").slice(0, 80), body: String(msg.body || "").slice(0, 240), url: msg.url || "/", at: Date.now() };
   const raw = JSON.stringify(msg);
-  if (!adminOnly && !onlyFam) await env.DB.prepare("INSERT OR REPLACE INTO config (k, v) VALUES ('last_notif', ?1)").bind(raw).run();
+  if (!adminOnly && !onlyFam && !onlyEndpoint) await env.DB.prepare("INSERT OR REPLACE INTO config (k, v) VALUES ('last_notif', ?1)").bind(raw).run();
   const { results } = await env.DB.prepare(adminOnly ? "SELECT endpoint, fam FROM push_subs WHERE admin = 1" : "SELECT endpoint, fam FROM push_subs").all();
   let sent = 0;
-  await Promise.all(results.filter((r) => (!exceptFam || r.fam !== exceptFam) && (!onlyFam || r.fam === onlyFam) && r.endpoint !== exceptEndpoint).map(async (r) => {
+  await Promise.all(results.filter((r) => (!exceptFam || r.fam !== exceptFam) && (!onlyFam || r.fam === onlyFam) && r.endpoint !== exceptEndpoint && (!onlyEndpoint || r.endpoint === onlyEndpoint)).map(async (r) => {
     try {
       await env.DB.prepare("UPDATE push_subs SET last = ?1 WHERE endpoint = ?2").bind(raw, r.endpoint).run();
       const res = await fetch(r.endpoint, { method: "POST", headers: { TTL: "43200", Urgency: "normal", Authorization: await vapidHeader(env, r.endpoint), "Content-Length": "0" } });
@@ -59,7 +59,12 @@ export async function handlePush(req, env, json, ctx, isAdmin) {
     return json({ ok: true });
   }
   if (p === "/api/push/notify" && req.method === "POST") {
-    const { title, body, fam, tournee, endpoint } = await req.json();
+    const { title, body, fam, tournee, endpoint, test } = await req.json();
+    if (test) {
+      if (!endpoint) return json({ error: "Pas d'abonnement" }, 400);
+      await broadcast(env, { title: "🔔 Test de notification", body: "Ça marche ! Tu recevras les alertes de l'appli Mougins 2027 🎉" }, null, false, null, null, endpoint);
+      return json({ ok: true });
+    }
     if (tournee) {
       // Mode démo : jusqu'à 2 jours avant les vacances, seule la famille de l'expéditeur est notifiée
       const paris = new Date(new Date().toLocaleString("en-US", { timeZone: "Europe/Paris" }));
