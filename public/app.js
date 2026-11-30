@@ -3236,8 +3236,8 @@ const drinkEmoji = (d) => (DRINKS.find((x) => x[1] === d) || ["🥂"])[0];
 async function myEndpoint() { try { const reg = await navigator.serviceWorker.ready; const sub = await reg.pushManager.getSubscription(); return sub ? sub.endpoint : null; } catch { return null; } }
 
 // ---------- Activités spontanées (pétanque, tennis, courses…) ----------
-const SPONT = [["petanque","🎯","Pétanque"],["tennis","🎾","Tennis"],["courses","🛒","Courses"],["piscine","🏊","Piscine"],["plage","🏖️","Plage"],["balade","🚶","Balade"],["velo","🚲","Vélo"],["footing","🏃","Footing"],["foot","⚽","Foot"],["glace","🍦","Glace"],["cafe","☕","Café"],["apero","🥂","Apéro"],["marche","🧺","Marché"],["jeux","🃏","Jeux"],["autre","✨","Autre"]];
-const spontK = (k) => SPONT.find((x) => x[0] === k) || SPONT[SPONT.length - 1];
+const SPONT = [["apero","🥂","Apéro"],["autre","✨","Autre"],["petanque","🎯","Pétanque"],["tennis","🎾","Tennis"],["courses","🛒","Courses"],["piscine","🏊","Piscine"],["plage","🏖️","Plage"],["balade","🚶","Balade"],["velo","🚲","Vélo"],["footing","🏃","Footing"],["foot","⚽","Foot"],["glace","🍦","Glace"],["cafe","☕","Café"],["marche","🧺","Marché"],["jeux","🃏","Jeux"]];
+const spontK = (k) => SPONT.find((x) => x[0] === k) || SPONT[1];
 const spontJoins = (id) => (S.data.spontjoin || []).filter((j) => j.sid === id && j.in);
 const spontLive = () => (S.data.spont || []).filter((x) => x.status === "open" && Date.now() < x.when + 2 * 3600000 && (x.scope !== "fam" || x.fam === S.me)).sort((a, b) => a.when - b.when);
 function spontWhen(t) {
@@ -3250,8 +3250,8 @@ function spontWhen(t) {
 function spontCard() {
   const live = spontLive();
   const launcher = `<div class="rounded-3xl bg-gradient-to-br from-emerald-400 to-teal-500 p-4 text-white shadow-md shadow-teal-500/20">
-    <button onclick="APP.newSpont()" class="press flex w-full items-center gap-3 text-left"><span class="text-4xl">⚡</span><span class="flex-1"><span class="block text-lg font-black">Envie de bouger ?</span><span class="text-sm text-white/90">Lance un truc maintenant, les autres se joignent</span></span><span class="text-2xl">›</span></button>
-    <div class="no-scrollbar -mx-4 mt-3 flex gap-2 overflow-x-auto px-4">${SPONT.slice(0, 9).map(([k, e, n]) => `<button onclick="APP.newSpont('${k}')" class="press flex shrink-0 items-center gap-1.5 rounded-full bg-white/25 px-3 py-1.5 text-sm font-bold backdrop-blur">${e} ${n}</button>`).join("")}</div></div>`;
+    <button onclick="APP.newSpont()" class="press flex w-full items-center gap-3 text-left"><span class="text-4xl">⚡</span><span class="flex-1"><span class="block text-lg font-black">Activité spontanée</span><span class="text-sm text-white/90">Un apéro, une pétanque, les courses… lance, les autres suivent !</span></span><span class="text-2xl">›</span></button>
+    <div class="no-scrollbar -mx-4 mt-3 flex gap-2 overflow-x-auto px-4">${SPONT.slice(0, 10).map(([k, e, n]) => `<button onclick="APP.newSpont('${k}')" class="press flex shrink-0 items-center gap-1.5 rounded-full bg-white/25 px-3 py-1.5 text-sm font-bold backdrop-blur">${e} ${n}</button>`).join("")}</div></div>`;
   return live.map(spontItem).join("") + launcher;
 }
 function spontItem(x) {
@@ -3271,7 +3271,7 @@ function spontItem(x) {
          ${x.kind === "courses" ? `<button onclick="APP.spontNeed('${x.id}')" class="press rounded-2xl bg-amber-100 px-3 py-2.5 text-sm font-bold text-amber-800">🛒 Ramène-moi…</button>` : ""}`}</div></div>`;
 }
 function newSpont(kind) {
-  const k = kind || "petanque";
+  const k = kind || "apero";
   S.spontF = { kind: k, inMin: 0, scope: "all", max: 0 };
   spontSheet();
 }
