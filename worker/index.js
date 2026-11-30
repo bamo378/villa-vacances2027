@@ -25,7 +25,7 @@ function adminMessage(col, item, old, who) {
   return null;
 }
 
-const COLS = ["families", "activities", "votes", "rsvp", "comments", "expenses", "shopping", "settings", "photos", "meals", "chores", "trips", "payments", "polls", "pollvotes", "points", "challenges", "messages", "bets", "betanswers", "famitems", "rounds", "roundorders", "locs", "reports"];
+const COLS = ["families", "activities", "votes", "rsvp", "comments", "expenses", "shopping", "settings", "photos", "meals", "chores", "trips", "payments", "polls", "pollvotes", "points", "challenges", "messages", "bets", "betanswers", "famitems", "rounds", "roundorders", "locs", "reports", "spont", "spontjoin"];
 const ID_RE = /^[A-Za-z0-9_-]{1,100}$/;
 
 const json = (data, status = 200) =>

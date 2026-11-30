@@ -211,7 +211,7 @@ function introPopup() {
 }
 const simCard = () => (!SIM.on && isAdminMode() ? `<button onclick="APP.simStart()" class="press flex w-full items-center gap-3 rounded-3xl bg-amber-50 p-4 text-left ring-1 ring-amber-200"><span class="text-3xl">🧪</span><span class="flex-1"><span class="block font-black">Mode essai</span><span class="text-sm text-slate-500">Découvre et teste tout sans rien partager avec les autres</span></span><span class="text-2xl text-amber-500">›</span></button>` : "");
 // =====================================================================
-const ALL_COLS = ["families", "activities", "votes", "rsvp", "comments", "expenses", "shopping", "settings", "photos", "meals", "chores", "trips", "payments", "polls", "pollvotes", "points", "challenges", "messages", "bets", "betanswers", "famitems", "rounds", "roundorders", "locs", "reports"];
+const ALL_COLS = ["families", "activities", "votes", "rsvp", "comments", "expenses", "shopping", "settings", "photos", "meals", "chores", "trips", "payments", "polls", "pollvotes", "points", "challenges", "messages", "bets", "betanswers", "famitems", "rounds", "roundorders", "locs", "reports", "spont", "spontjoin"];
 // Trajet estimé depuis la villa quand le calcul d'itinéraire n'a pas abouti (vol d'oiseau × 1,35)
 function estTravel(lat, lon) {
   const v = (S.data && S.data.settings && settings().villa) || { lat: 43.597, lon: 7.011 };
@@ -386,6 +386,7 @@ function viewHome() {
     ${notVoted ? `<button onclick="APP.actTab('vote')" class="press flex w-full items-center gap-3 rounded-3xl bg-amber-100 p-4 text-left shadow-sm"><span class="text-3xl">🗳️</span><span class="flex-1"><span class="block font-black">${notVoted} activité${notVoted > 1 ? "s" : ""} à voter</span><span class="text-sm text-amber-800">Donne ton avis pour ta famille</span></span><span class="text-xl">›</span></button>` : ""}
     ${simCard()}
     ${outingCard()}
+    ${spontCard()}
     ${tourneeCard()}
     ${installCard()}
     ${lastMsgCard()}
@@ -3233,6 +3234,92 @@ const meWho = () => (S.mePerson && S.mePerson !== "skip" ? S.mePerson : S.me);
 const whoName2 = (w) => person(w)?.name || fam(w)?.name || "?";
 const drinkEmoji = (d) => (DRINKS.find((x) => x[1] === d) || ["🥂"])[0];
 async function myEndpoint() { try { const reg = await navigator.serviceWorker.ready; const sub = await reg.pushManager.getSubscription(); return sub ? sub.endpoint : null; } catch { return null; } }
+
+// ---------- Activités spontanées (pétanque, tennis, courses…) ----------
+const SPONT = [["petanque","🎯","Pétanque"],["tennis","🎾","Tennis"],["courses","🛒","Courses"],["piscine","🏊","Piscine"],["plage","🏖️","Plage"],["balade","🚶","Balade"],["velo","🚲","Vélo"],["footing","🏃","Footing"],["foot","⚽","Foot"],["glace","🍦","Glace"],["cafe","☕","Café"],["apero","🥂","Apéro"],["marche","🧺","Marché"],["jeux","🃏","Jeux"],["autre","✨","Autre"]];
+const spontK = (k) => SPONT.find((x) => x[0] === k) || SPONT[SPONT.length - 1];
+const spontJoins = (id) => (S.data.spontjoin || []).filter((j) => j.sid === id && j.in);
+const spontLive = () => (S.data.spont || []).filter((x) => x.status === "open" && Date.now() < x.when + 2 * 3600000 && (x.scope !== "fam" || x.fam === S.me)).sort((a, b) => a.when - b.when);
+function spontWhen(t) {
+  const m = Math.round((t - Date.now()) / 60000), hh = new Date(t).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
+  if (m <= 2 && m >= -120) return m > -5 ? "maintenant" : "en cours";
+  if (m < 60) return `dans ${m} min`;
+  const d = new Date(t).toDateString() === new Date().toDateString() ? "" : new Date(t).toLocaleDateString("fr-FR", { weekday: "long" }) + " ";
+  return `${d}à ${hh}`;
+}
+function spontCard() {
+  const live = spontLive();
+  const launcher = `<div class="rounded-3xl bg-gradient-to-br from-emerald-400 to-teal-500 p-4 text-white shadow-md shadow-teal-500/20">
+    <button onclick="APP.newSpont()" class="press flex w-full items-center gap-3 text-left"><span class="text-4xl">⚡</span><span class="flex-1"><span class="block text-lg font-black">Envie de bouger ?</span><span class="text-sm text-white/90">Lance un truc maintenant, les autres se joignent</span></span><span class="text-2xl">›</span></button>
+    <div class="no-scrollbar -mx-4 mt-3 flex gap-2 overflow-x-auto px-4">${SPONT.slice(0, 9).map(([k, e, n]) => `<button onclick="APP.newSpont('${k}')" class="press flex shrink-0 items-center gap-1.5 rounded-full bg-white/25 px-3 py-1.5 text-sm font-bold backdrop-blur">${e} ${n}</button>`).join("")}</div></div>`;
+  return live.map(spontItem).join("") + launcher;
+}
+function spontItem(x) {
+  const k = spontK(x.kind), js = spontJoins(x.id), mine = js.find((j) => j.who === meWho()), isBy = x.by === meWho();
+  const full = x.max && js.length + 1 >= x.max, needs = (S.data.spontjoin || []).filter((j) => j.sid === x.id && j.need);
+  const names = [whoName2(x.by), ...js.map((j) => whoName2(j.who))];
+  return `<div class="rounded-3xl bg-white p-4 shadow-md ring-2 ring-emerald-300">
+    <div class="flex items-center gap-3"><span class="grid h-14 w-14 shrink-0 place-items-center rounded-2xl bg-emerald-100 text-3xl ${spontWhen(x.when) === "maintenant" ? "animate-bounce" : ""}">${x.emoji || k[1]}</span>
+      <div class="min-w-0 flex-1"><div class="truncate text-lg font-black">${esc(x.title)}</div><div class="text-sm font-bold text-emerald-600">⏰ ${spontWhen(x.when)}${x.place ? ` · 📍 ${esc(x.place)}` : ""}</div>
+      <div class="text-xs text-slate-500">${x.scope === "fam" ? "👨‍👩‍👧 En famille · " : ""}lancé par ${esc(whoName2(x.by))}</div></div></div>
+    ${x.note ? `<div class="mt-2 rounded-xl bg-slate-50 px-3 py-2 text-sm text-slate-600">💬 ${esc(x.note)}</div>` : ""}
+    <div class="mt-3 flex flex-wrap gap-1.5">${names.map((n, i) => `<span class="rounded-full ${i ? "bg-emerald-50 text-emerald-700" : "bg-emerald-500 text-white"} px-2.5 py-1 text-xs font-bold">${esc(n)}</span>`).join("")}${x.max ? `<span class="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-bold text-slate-500">${names.length}/${x.max} places</span>` : ""}</div>
+    ${x.kind === "courses" && needs.length ? `<div class="mt-3 rounded-xl bg-amber-50 p-3 text-sm"><div class="mb-1 font-black text-amber-800">🛒 À ramener</div>${needs.map((j) => `<div class="flex gap-2"><span class="font-bold">${esc(whoName2(j.who))} :</span><span class="flex-1">${esc(j.need)}</span></div>`).join("")}</div>` : ""}
+    <div class="mt-3 flex gap-2">${isBy
+      ? `<button onclick="APP.spontNudge('${x.id}')" class="press flex-1 rounded-2xl bg-emerald-500 py-2.5 text-sm font-black text-white">📣 Relancer</button><button onclick="APP.spontEnd('${x.id}')" class="press rounded-2xl bg-slate-100 px-4 py-2.5 text-sm font-bold text-slate-600">Terminer</button>`
+      : `<button onclick="APP.spontJoin('${x.id}')" ${full && !mine ? "disabled" : ""} class="press flex-1 rounded-2xl ${mine ? "bg-emerald-100 text-emerald-700" : full ? "bg-slate-100 text-slate-400" : "bg-emerald-500 text-white"} py-2.5 text-sm font-black">${mine ? "✓ J'y vais (annuler)" : full ? "Complet 😕" : "🙋 Je viens !"}</button>
+         ${x.kind === "courses" ? `<button onclick="APP.spontNeed('${x.id}')" class="press rounded-2xl bg-amber-100 px-3 py-2.5 text-sm font-bold text-amber-800">🛒 Ramène-moi…</button>` : ""}`}</div></div>`;
+}
+function newSpont(kind) {
+  const k = kind || "petanque";
+  S.spontF = { kind: k, inMin: 0, scope: "all", max: 0 };
+  spontSheet();
+}
+function spontSheet() {
+  const f = S.spontF, k = spontK(f.kind), chip = (on) => on ? "bg-emerald-500 text-white shadow" : "bg-slate-100 text-slate-700";
+  sheet(`<div class="text-center text-6xl">${k[1]}</div><h2 class="mt-1 text-center text-2xl font-black">On se fait un truc ?</h2>
+    <p class="text-center text-sm text-slate-500">Les autres reçoivent une notif et peuvent te rejoindre.</p>
+    <div class="mt-4 grid grid-cols-5 gap-1.5">${SPONT.map(([id, e, n]) => `<button onclick="APP.spontSet('kind','${id}')" class="press rounded-2xl py-2 text-center ${chip(f.kind === id)}"><div class="text-2xl">${e}</div><div class="text-[10px] font-bold leading-tight">${n}</div></button>`).join("")}</div>
+    <form onsubmit="APP.spontSend(event)" class="mt-4 space-y-3">
+      <input id="spTitle" name="title" value="${esc(f.title || (f.kind === "autre" ? "" : k[2]))}" placeholder="Quoi ? (ex : partie de cartes)" required class="w-full rounded-2xl bg-slate-100 px-4 py-3 font-bold outline-none">
+      <div><div class="mb-1.5 text-sm font-bold text-slate-600">⏰ Quand ?</div><div class="flex flex-wrap gap-1.5">${[[0, "Maintenant"], [15, "Dans 15 min"], [30, "Dans 30 min"], [60, "Dans 1 h"], [-1, "À une heure…"]].map(([m, l]) => `<button type="button" onclick="APP.spontSet('inMin',${m})" class="press rounded-full px-3 py-2 text-sm font-bold ${chip(f.inMin === m)}">${l}</button>`).join("")}</div>
+        ${f.inMin === -1 ? `<input type="time" name="at" value="${f.at || ""}" required class="mt-2 w-full rounded-2xl bg-slate-100 px-4 py-3 font-bold">` : ""}</div>
+      <input name="place" value="${esc(f.place || "")}" placeholder="📍 Où ? (facultatif : terrain, Carrefour…)" class="w-full rounded-2xl bg-slate-100 px-4 py-3 outline-none">
+      <input name="note" value="${esc(f.note || "")}" placeholder="💬 Un mot ? (facultatif : prenez des raquettes…)" class="w-full rounded-2xl bg-slate-100 px-4 py-3 outline-none">
+      ${f.kind === "courses" ? `<p class="rounded-2xl bg-amber-50 px-3 py-2 text-xs text-amber-800">🛒 Les autres pourront te demander de ramener quelque chose.</p>` : ""}
+      <div><div class="mb-1.5 text-sm font-bold text-slate-600">👥 Places</div><div class="flex flex-wrap gap-1.5">${[[0, "Pas de limite"], [2, "2"], [4, "4"], [6, "6"], [8, "8"]].map(([m, l]) => `<button type="button" onclick="APP.spontSet('max',${m})" class="press rounded-full px-3 py-2 text-sm font-bold ${chip(f.max === m)}">${l}</button>`).join("")}</div></div>
+      <div class="grid grid-cols-2 gap-2">${[["all", "🌍 Tout le monde"], ["fam", "👨‍👩‍👧 Ma famille"]].map(([v, l]) => `<button type="button" onclick="APP.spontSet('scope','${v}')" class="press rounded-2xl py-2.5 text-sm font-bold ${chip(f.scope === v)}">${l}</button>`).join("")}</div>
+      <button class="press w-full rounded-2xl bg-gradient-to-r from-emerald-500 to-teal-500 py-4 text-lg font-black text-white shadow-lg shadow-emerald-500/30">📣 C'est parti !</button></form>`);
+}
+function spontKeep() { const m = $("#modal form"); if (!m) return; const f = S.spontF; f.title = m.title.value; f.place = m.place.value; f.note = m.note.value; if (m.at) f.at = m.at.value; }
+function spontSet(key, v) {
+  spontKeep(); const f = S.spontF;
+  if (key === "kind") { const old = spontK(f.kind)[2]; if (!f.title || f.title === old) f.title = v === "autre" ? "" : spontK(v)[2]; }
+  f[key] = v; spontSheet();
+}
+async function spontSend(e) {
+  e.preventDefault(); spontKeep(); const f = S.spontF, k = spontK(f.kind);
+  let when = Date.now() + Math.max(0, f.inMin) * 60000;
+  if (f.inMin === -1) { const [h, m] = (f.at || "").split(":").map(Number); const d = new Date(); d.setHours(h || 0, m || 0, 0, 0); if (d.getTime() < Date.now() - 30 * 60000) d.setDate(d.getDate() + 1); when = d.getTime(); }
+  const x = { id: uid(), kind: f.kind, emoji: k[1], title: f.title.trim() || k[2], when, place: f.place.trim(), note: f.note.trim(), max: f.max || 0, scope: f.scope, by: meWho(), fam: S.me, status: "open", createdAt: Date.now() };
+  closeSheet(); await save("spont", x, true); toast(`${k[1]} C'est lancé !`);
+  notifyTournee(`${k[1]} ${x.title} ${spontWhen(when)} !`, `${whoName2(x.by)} lance : qui vient ?${x.place ? " 📍 " + x.place : ""}`, x.scope === "fam");
+}
+async function spontJoin(id) {
+  const x = (S.data.spont || []).find((y) => y.id === id); if (!x) return;
+  const jid = id + "_" + meWho(), j = (S.data.spontjoin || []).find((y) => y.id === jid) || { id: jid, sid: id, who: meWho(), fam: S.me };
+  const on = !j.in; await save("spontjoin", { ...j, in: on, at: Date.now() }, true);
+  toast(on ? "🙋 Tu es inscrit, à tout de suite !" : "Ok, désinscrit");
+}
+async function spontNeed(id) {
+  const x = (S.data.spont || []).find((y) => y.id === id), jid = id + "_" + meWho();
+  const j = (S.data.spontjoin || []).find((y) => y.id === jid) || { id: jid, sid: id, who: meWho(), fam: S.me };
+  const t = prompt(`🛒 Que doit ramener ${whoName2(x.by)} ?`, j.need || ""); if (t === null) return;
+  await save("spontjoin", { ...j, need: t.trim(), at: Date.now() }, true); toast(t.trim() ? "🛒 Demande ajoutée" : "Demande retirée");
+}
+function spontNudge(id) { const x = (S.data.spont || []).find((y) => y.id === id); if (!x) return; notifyTournee(`📣 ${x.emoji} ${x.title} ${spontWhen(x.when)}`, `Il reste de la place, rejoins ${whoName2(x.by)} !`, x.scope === "fam"); toast("📣 Relance envoyée"); }
+async function spontEnd(id) { const x = (S.data.spont || []).find((y) => y.id === id); if (!x) return; await save("spont", { ...x, status: "done" }, true); toast("👍 Terminé"); }
+
 async function notifyTournee(title, body, famOnly) { if (SIM.on) return simNotify(title, body); api("POST", { title, body, fam: S.me, tournee: true, famOnly: !!famOnly, endpoint: await myEndpoint() }, "", "/api/push/notify").catch(() => {}); }
 
 function tourneeCard() {
@@ -3409,7 +3496,7 @@ const installCard = () => isStandalone() || ls.get("vac_install_dismiss") ? "" :
   <div class="mt-3 grid grid-cols-3 gap-2"><button onclick="APP.installTip()" class="press col-span-2 rounded-xl bg-orange-500 py-2.5 text-sm font-bold">Comment faire ?</button><button onclick="localStorage.setItem('vac_install_dismiss','1');APP.go('home')" class="rounded-xl bg-white/10 py-2.5 text-xs font-bold">C'est fait</button></div></div>`;
 
 // ---------- Démarrage ----------
-window.APP = { famLogo, famLogoDel, listVote, voteMode: (v) => { S.voteList = v; try { localStorage.setItem('vac_votelist', v ? '1' : ''); } catch {} renderView(); }, setLive, simReset, expPickAct, expActInfo, whenOk, slotAll, slotFam, pickWhen, doShare, slotSheet, slotGo, simStart, simStop, simAs, simBackToMe, simPanel, clubDown: clubPressStart, clubUp: clubPressEnd, clubStart, clubOrder, clubHelp, clubClose, clubToggle, openBeach, reportJelly, beachToPlan, parkTip, bSort: (k) => { S.bSort = k; renderView(); }, bFilter: (k) => { toggleIn((S.bF ||= new Set()), k); renderView(); }, bMap: () => { S.bView = S.bView === "map" ? "list" : "map"; renderView(); }, bView: (v) => { S.bView = v; renderView(); window.scrollTo({ top: 0 }); }, bDeck, bUnskip: () => { S.bSkip = []; renderView(); }, rxAdd, rxUndo, rxAnalyze, rxReset, openReceipt, rxZoom, rxSearch: (v) => { S.rxq = v; clearTimeout(S._rxt); S._rxt = setTimeout(() => { renderView(); const i = document.querySelector('input[oninput*=rxSearch]'); if (i) { i.focus(); i.setSelectionRange(v.length, v.length); } }, 300); }, mapStyle: () => CUR_MAP && CUR_MAP.style(), roundFor: (rid, pid) => { S.roundFor = pid; openRound(rid); }, rsvpToggle, rsvpAll, copyAdminLink, remindFam, remindAll, refreshStatus: () => { S.status = null; renderView(); }, mapVilla, mapMe, mapKind: (k) => { const f = mapF(); f.has(k) ? f.delete(k) : f.add(k); renderView(); }, planOuting, saveOuting, rsvpNo, copyBooking, searchAny, quickHeart, guideOS: setGuideOS, nativeInstall, testNotif, geoToggle, geoRefresh, newRound, startRound, openRound, orderDrink, helpRound, serveRound, addSelf, onbStep, famType, famPick, installTip, famTab: (t) => { S.famTab = t; renderView(); }, addFamItem, fillPacking, toggleFamItem, buyFamItem, saveBuy, assignFamItem, setFamWho, resetPacking, newBet, saveBet, addBetIdea, answerBet, saveAnswer, revealBet, saveResult, setKind: (k) => { S.kind = k; S.actTab = null; S.actF = new Set(); renderView(); }, toggleShare, pickVis, pickLvl, shareInvite, expenseFromAct, enableNotifs, disableNotifs, sendMsg, delMsg, restore, adminSheet, adminLogin, delFamily, autoChores, takeChore, startOnboarding, onbNext, onbAdd, onbDel, onbMe, onbBack, onbCancel, onbFinish, onbDone, pickPersonScreen, pickPerson, shopType, shopSubmit, addShopItem, lpStart, lpEnd, tileTap, editShop, saveShopSpec, pickDur, editMeal, saveMeal, autoMeals, choreDay: (d) => { S.choreDay = d; renderView(); }, toggleChore, swapChore, setChore, editTrip, saveTrip, addPayment, savePayment, editVillaPrice, saveVillaPrice, newPoll, savePoll, votePoll, delPoll, newDefi, addDefi, givePoints, savePoints, planMode: (m) => { S.planMode = m; renderView(); }, actTab: (t) => { S.tab = "acts"; S.actTab = t; renderView(); window.scrollTo({ top: 0 }); }, deckVote, deckSkip, unskip, openIdea, showDetails, pickCat, pasteLink, go, login, pick, switchFam, filter: (f) => { toggleIn(actF(), f); renderView(); }, vote, openPropose, fetchPreview, calcRoute, submitAct, proposeIdea,
+window.APP = { newSpont, spontSet, spontSend, spontJoin, spontNeed, spontNudge, spontEnd, famLogo, famLogoDel, listVote, voteMode: (v) => { S.voteList = v; try { localStorage.setItem('vac_votelist', v ? '1' : ''); } catch {} renderView(); }, setLive, simReset, expPickAct, expActInfo, whenOk, slotAll, slotFam, pickWhen, doShare, slotSheet, slotGo, simStart, simStop, simAs, simBackToMe, simPanel, clubDown: clubPressStart, clubUp: clubPressEnd, clubStart, clubOrder, clubHelp, clubClose, clubToggle, openBeach, reportJelly, beachToPlan, parkTip, bSort: (k) => { S.bSort = k; renderView(); }, bFilter: (k) => { toggleIn((S.bF ||= new Set()), k); renderView(); }, bMap: () => { S.bView = S.bView === "map" ? "list" : "map"; renderView(); }, bView: (v) => { S.bView = v; renderView(); window.scrollTo({ top: 0 }); }, bDeck, bUnskip: () => { S.bSkip = []; renderView(); }, rxAdd, rxUndo, rxAnalyze, rxReset, openReceipt, rxZoom, rxSearch: (v) => { S.rxq = v; clearTimeout(S._rxt); S._rxt = setTimeout(() => { renderView(); const i = document.querySelector('input[oninput*=rxSearch]'); if (i) { i.focus(); i.setSelectionRange(v.length, v.length); } }, 300); }, mapStyle: () => CUR_MAP && CUR_MAP.style(), roundFor: (rid, pid) => { S.roundFor = pid; openRound(rid); }, rsvpToggle, rsvpAll, copyAdminLink, remindFam, remindAll, refreshStatus: () => { S.status = null; renderView(); }, mapVilla, mapMe, mapKind: (k) => { const f = mapF(); f.has(k) ? f.delete(k) : f.add(k); renderView(); }, planOuting, saveOuting, rsvpNo, copyBooking, searchAny, quickHeart, guideOS: setGuideOS, nativeInstall, testNotif, geoToggle, geoRefresh, newRound, startRound, openRound, orderDrink, helpRound, serveRound, addSelf, onbStep, famType, famPick, installTip, famTab: (t) => { S.famTab = t; renderView(); }, addFamItem, fillPacking, toggleFamItem, buyFamItem, saveBuy, assignFamItem, setFamWho, resetPacking, newBet, saveBet, addBetIdea, answerBet, saveAnswer, revealBet, saveResult, setKind: (k) => { S.kind = k; S.actTab = null; S.actF = new Set(); renderView(); }, toggleShare, pickVis, pickLvl, shareInvite, expenseFromAct, enableNotifs, disableNotifs, sendMsg, delMsg, restore, adminSheet, adminLogin, delFamily, autoChores, takeChore, startOnboarding, onbNext, onbAdd, onbDel, onbMe, onbBack, onbCancel, onbFinish, onbDone, pickPersonScreen, pickPerson, shopType, shopSubmit, addShopItem, lpStart, lpEnd, tileTap, editShop, saveShopSpec, pickDur, editMeal, saveMeal, autoMeals, choreDay: (d) => { S.choreDay = d; renderView(); }, toggleChore, swapChore, setChore, editTrip, saveTrip, addPayment, savePayment, editVillaPrice, saveVillaPrice, newPoll, savePoll, votePoll, delPoll, newDefi, addDefi, givePoints, savePoints, planMode: (m) => { S.planMode = m; renderView(); }, actTab: (t) => { S.tab = "acts"; S.actTab = t; renderView(); window.scrollTo({ top: 0 }); }, deckVote, deckSkip, unskip, openIdea, showDetails, pickCat, pasteLink, go, login, pick, switchFam, filter: (f) => { toggleIn(actF(), f); renderView(); }, vote, openPropose, fetchPreview, calcRoute, submitAct, proposeIdea,
   openAct, editAct, delAct, rsvp, addCom, delCom, openSchedule, unschedule, pickForSlot, exportIcs, openExpense, submitExpense,
   toggleShop, clearShop, editVilla, saveVilla, editFam, saveFam, editMember, saveMember, delMember, uploadPhotos, viewPhoto, closeViewer, setCover, delPhoto, viewUrl, fetchListingPhotos, closeSheet, remove, installTip };
 
