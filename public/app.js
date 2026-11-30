@@ -272,7 +272,15 @@ const isResto = (a) => kindOf(a) === "resto";
 const sortedActs = () => [...pubActs()].sort((a, b) => score(b) - score(a) || (b.createdAt || 0) - (a.createdAt || 0));
 
 // ---------- Rendu principal ----------
+// Le manifeste porte le code + la famille : l'icône installée s'ouvre déjà connectée (iPhone garde un stockage séparé de Safari)
+function syncManifest() {
+  const l = document.querySelector('link[rel="manifest"]'); if (!l || !S.code) return;
+  const me = (SIM.on && SIM.real && SIM.real.me) || S.me, pe = (SIM.on && SIM.real && SIM.real.me) ? SIM.real.person : S.mePerson;
+  const q = new URLSearchParams({ c: S.code }); if (me) q.set("f", me); if (pe && pe !== "skip") q.set("p", pe);
+  const h = "/m.webmanifest?" + q; if (l.getAttribute("href") !== h) l.setAttribute("href", h);
+}
 function render() {
+  try { syncManifest(); } catch {}
   const app = $("#app");
   if (!S.code) return renderLogin(app);
   if (!S.data) { app.innerHTML = `<div class="grid min-h-screen place-items-center text-slate-400"><div class="text-center"><div class="text-5xl animate-bounce">🏖️</div><div class="mt-3 font-semibold">Chargement…</div></div></div>`; load(true); return; }
@@ -3443,38 +3451,48 @@ const homeScreen = () => `<div class="flex-1 bg-gradient-to-b from-indigo-400 vi
   ${["📞", "💬", "📷", "🗺️", "⏰", "🎵", "⚙️"].map((e) => `<div class="text-center"><div class="grid aspect-square place-items-center rounded-[22%] bg-white/80 text-lg">${e}</div></div>`).join("")}
   <div class="text-center"><div class="tap aspect-square">${ICON}</div><div class="mt-0.5 truncate text-[7px] font-bold text-white">Mougins 2027</div></div></div></div>`;
 const notifStep = (os) => ({ img: phone(os === "ios" ? dialog("« Mougins 2027 » souhaite vous envoyer des notifications", "Alertes, sons et pastilles", "Refuser", "Autoriser") : dialog("Autoriser Mougins 2027 à vous envoyer des notifications ?", "", "Ne pas autoriser", "Autoriser")),
-  txt: `Dans l'appli, touche <b>🔔 Activer les notifications</b>, puis <b>Autoriser</b>. C'est fini ! 🎉` });
+  txt: `Dans l'appli, touche <b>🔔 Activer les notifications</b>, puis <b>Autoriser</b>. C'est fini ! 🎉
+    <div class="mt-1 text-xs text-slate-500">${os === "ios" ? "Refusé par erreur ? Réglages de l'iPhone → <b>Notifications</b> → <b>Mougins 2027</b> → active <b>Autoriser les notifications</b>. (Il faut iOS 16.4 ou plus récent.)" : "Refusé par erreur ? Appui long sur l'icône <b>Mougins 2027</b> → <b>ⓘ Infos</b> → <b>Notifications</b> → active-les."}</div>` });
+const codeHint = () => `<div class="mt-1 text-xs text-slate-500">Tu es connecté automatiquement. Si l'appli demande le code, c'est <b>%%CODE%%</b>.</div>`;
 const GUIDES = {
   ios: { label: "🍎 iPhone", steps: [
     { img: phone(`${siteBody()}<div class="border-t border-slate-200 bg-slate-50 px-2 pt-1.5 pb-3"><div class="rounded-lg bg-slate-200/80 py-1.5 text-center text-[10px]">🔒 ${URLTXT}</div><div class="mt-2 flex justify-between px-1 text-[15px] text-sky-600"><span>‹</span><span class="opacity-40">›</span>${T("⬆️")}<span>📖</span><span>⧉</span></div></div>`),
-      txt: `Ouvre le lien dans <b>Safari</b> 🧭 (si tu es dans WhatsApp, touche l'icône boussole pour passer dans Safari). Touche <b>Partager ⬆️</b> en bas.<div class="mt-1 text-xs text-slate-500">iOS 26 : touche d'abord <b>⋯</b> à côté de l'adresse, puis <b>Partager</b>.</div>` },
+      txt: `Ouvre le lien dans <b>Safari</b> 🧭, puis touche <b>Partager ⬆️</b>.
+      <div class="mt-1.5 space-y-1 rounded-xl bg-slate-50 p-2 text-xs text-slate-600">
+        <div>📱 <b>iOS 26</b> (barre d'adresse en bas) : touche <b>⋯</b> à droite de l'adresse, puis <b>Partager ⬆️</b>.</div>
+        <div>📱 <b>iOS plus ancien</b> : le bouton <b>⬆️</b> est au milieu de la barre du bas (touche le bas de l'écran si la barre a disparu).</div>
+        <div>💬 Le lien s'est ouvert <b>dans WhatsApp, Messenger, Instagram ou Gmail</b> ? Touche <b>⋯</b> ou <b>🧭</b> → <b>Ouvrir dans Safari</b>.</div>
+        <div>🌐 Tu utilises <b>Chrome sur iPhone</b> ? Ça marche aussi : bouton <b>⬆️</b> à droite de l'adresse.</div></div>` },
     { img: phone(`<div class="relative flex-1 bg-slate-500/60">${siteBody(true)}<div class="absolute inset-x-0 bottom-0 rounded-t-2xl bg-slate-100 p-2"><div class="mx-auto mb-2 h-1 w-8 rounded-full bg-slate-300"></div><div class="mb-2 flex items-center gap-2 rounded-xl bg-white p-2"><span class="h-6 w-6">${ICON}</span><b>Mougins 2027</b></div>
       <div class="divide-y divide-slate-100 rounded-xl bg-white text-[11px]"><div class="flex justify-between p-2"><span>Copier</span><span>📋</span></div><div class="flex justify-between p-2"><span>Ajouter aux favoris</span><span>☆</span></div><div class="flex justify-between p-2 font-bold">${T("Sur l'écran d'accueil")}<span>⊞</span></div><div class="flex justify-between p-2 text-slate-400"><span>Imprimer</span><span>🖨️</span></div></div></div></div>`),
-      txt: `Fais <b>défiler vers le bas</b> et touche <b>« Sur l'écran d'accueil »</b> ⊞.<div class="mt-1 text-xs text-slate-500">Pas visible ? Touche <b>Modifier les actions</b> tout en bas pour l'ajouter.</div>` },
+      txt: `Dans le menu qui s'ouvre, <b>fais défiler vers le bas</b> (pas les icônes du haut !) et touche <b>« Sur l'écran d'accueil »</b> ⊞.<div class="mt-1 text-xs text-slate-500">Pas dans la liste ? Touche <b>Plus</b> ou <b>Modifier les actions</b> tout en bas, puis ajoute-le.</div>` },
     { img: phone(`<div class="flex-1 bg-slate-100"><div class="flex items-center justify-between border-b border-slate-200 bg-white px-2 py-2 text-[10px]"><span class="text-sky-600">Annuler</span><b>Écran d'accueil</b><span class="font-bold text-sky-600">${T("Ajouter")}</span></div>
       <div class="m-2 flex items-center gap-2 rounded-xl bg-white p-2"><span class="h-10 w-10 shrink-0">${ICON}</span><div><b>Mougins 2027</b><div class="text-[9px] text-slate-400">${URLTXT}</div></div></div><div class="m-2 flex items-center justify-between rounded-xl bg-white p-2"><span>Ouvrir en tant qu'app web</span><span class="h-4 w-7 rounded-full bg-emerald-500"></span></div></div>`),
-      txt: `Laisse <b>« Ouvrir en tant qu'app web »</b> activé (vert) et touche <b>Ajouter</b> en haut à droite.` },
-    { img: phone(homeScreen()), txt: `L'icône <b>Mougins 2027</b> apparaît sur ton écran d'accueil. <b>Ouvre l'appli depuis cette icône</b>, plus depuis Safari.` },
+      txt: `Laisse <b>« Ouvrir en tant qu'app web »</b> activé (vert) et touche <b>Ajouter</b> en haut à droite.<div class="mt-1 text-xs text-slate-500">Pas d'interrupteur sur ton iPhone ? Normal sur les anciens iOS : touche simplement <b>Ajouter</b>.</div>` },
+    { img: phone(homeScreen()), txt: `L'icône <b>Mougins 2027</b> apparaît sur ton écran d'accueil. <b>Ouvre l'appli depuis cette icône</b>, plus depuis Safari.${codeHint()}` },
     notifStep("ios")] },
   samsung: { label: "📱 Samsung", steps: [
     { img: phone(`${siteBody()}<div class="border-t border-slate-200 bg-white px-2 pt-1.5 pb-3"><div class="rounded-full bg-slate-100 py-1.5 text-center text-[10px]">🔒 ${URLTXT}</div><div class="mt-2 flex justify-between px-1 text-[14px]"><span>‹</span><span>›</span><span>🏠</span><span>⧉</span>${T("☰")}</div></div>`),
-      txt: `Ouvre le lien dans <b>Samsung Internet</b> 🌐 (le navigateur violet). Touche le menu <b>☰</b> en bas à droite.<div class="mt-1 text-xs text-slate-500">Tu utilises Chrome ? Va dans l'onglet <b>🤖 Chrome</b> ci-dessus.</div>` },
+      txt: `Ouvre le lien dans <b>Samsung Internet</b> 🌐 (le navigateur violet). Touche le menu <b>☰</b> en bas à droite.
+      <div class="mt-1.5 space-y-1 rounded-xl bg-slate-50 p-2 text-xs text-slate-600"><div>⚡ Tu vois une icône <b>⬇️ Installer</b> dans la barre d'adresse ? Touche-la et saute directement à l'étape 4.</div>
+        <div>🌐 Tu ouvres plutôt les liens avec <b>Chrome</b> ? Va dans l'onglet <b>🤖 Android</b> ci-dessus.</div></div>` },
     { img: phone(`<div class="relative flex-1 bg-slate-500/60">${siteBody(true)}<div class="absolute inset-x-0 bottom-0 rounded-t-2xl bg-white p-3"><div class="grid grid-cols-4 gap-2 text-center text-[8px]">
       ${[["☆", "Ajouter aux favoris"], ["📑", "Favoris"], ["⬇️", "Télécharg."], ["🕘", "Historique"]].map(([e, t]) => `<div><div class="text-base">${e}</div>${t}</div>`).join("")}
-      <div class="tap"><div class="text-base">➕</div><b>Ajouter page à</b></div>${[["🔒", "Mode secret"], ["⚙️", "Paramètres"], ["🌙", "Mode sombre"]].map(([e, t]) => `<div><div class="text-base">${e}</div>${t}</div>`).join("")}</div></div></div>`),
-      txt: `Touche <b>« ➕ Ajouter page à »</b>.` },
-    { img: phone(`<div class="relative flex-1 bg-slate-500/60">${siteBody(true)}<div class="absolute inset-x-0 bottom-0 rounded-t-2xl bg-white p-3"><div class="mb-2 font-black">Ajouter page à</div><div class="space-y-1 text-[11px]"><div class="p-2">☆ Favoris</div><div class="p-2">⚡ Accès rapide</div><div class="p-2 font-bold">${T("📱 Écran d'accueil")}</div></div></div></div>`),
+      <div class="tap"><div class="text-base">➕</div><b>Ajouter la page à</b></div>${[["🔒", "Mode secret"], ["⚙️", "Paramètres"], ["🌙", "Mode sombre"]].map(([e, t]) => `<div><div class="text-base">${e}</div>${t}</div>`).join("")}</div></div></div>`),
+      txt: `Touche <b>« ➕ Ajouter la page à »</b>.<div class="mt-1 text-xs text-slate-500">Pas visible ? Fais glisser le menu vers la gauche ou vers le haut pour voir les autres icônes.</div>` },
+    { img: phone(`<div class="relative flex-1 bg-slate-500/60">${siteBody(true)}<div class="absolute inset-x-0 bottom-0 rounded-t-2xl bg-white p-3"><div class="mb-2 font-black">Ajouter la page à</div><div class="space-y-1 text-[11px]"><div class="p-2">☆ Favoris</div><div class="p-2">⚡ Accès rapide</div><div class="p-2 font-bold">${T("📱 Écran d'accueil")}</div></div></div></div>`),
       txt: `Choisis <b>« Écran d'accueil »</b>.` },
     { img: phone(dialog("Ajouter à l'écran d'accueil", "Mougins 2027", "Annuler", "Ajouter")), txt: `Touche <b>Ajouter</b> (parfois une 2e fois pour confirmer).` },
-    { img: phone(homeScreen()), txt: `L'icône <b>Mougins 2027</b> est sur ton écran d'accueil. <b>Ouvre l'appli depuis cette icône.</b>` },
+    { img: phone(homeScreen()), txt: `L'icône <b>Mougins 2027</b> est sur ton écran d'accueil (sinon regarde dans la liste de tes applis). <b>Ouvre l'appli depuis cette icône.</b>${codeHint()}` },
     notifStep("android")] },
-  chrome: { label: "🤖 Chrome", steps: [
+  chrome: { label: "🤖 Android", steps: [
     { img: phone(`<div class="flex items-center gap-1.5 border-b border-slate-200 bg-white px-2 py-1.5"><span>🏠</span><span class="min-w-0 flex-1 truncate rounded-full bg-slate-100 px-2 py-1 text-[10px]">🔒 ${URLTXT}</span><span>⧉</span>${T("⋮")}</div>${siteBody()}`),
-      txt: `Ouvre le lien dans <b>Chrome</b>. Touche le menu <b>⋮</b> en haut à droite.` },
+      txt: `Ouvre le lien dans <b>Chrome</b>. Touche le menu <b>⋮</b> (3 points) en haut à droite.<div class="mt-1.5 rounded-xl bg-slate-50 p-2 text-xs text-slate-600">Pour tous les Android : Pixel, Xiaomi, Oppo, Huawei, Motorola… et aussi Samsung avec Chrome.</div>` },
     { img: phone(`<div class="relative flex-1">${siteBody(true)}<div class="absolute right-1 top-1 w-40 rounded-xl bg-white py-1 text-[11px] shadow-2xl">${["Nouvel onglet", "Historique", "Téléchargements", "Favoris"].map((t) => `<div class="px-3 py-1.5">${t}</div>`).join("")}<div class="px-3 py-1.5 font-bold">${T("Ajouter à l'écran d'accueil")}</div><div class="px-3 py-1.5">Paramètres</div></div></div>`),
-      txt: `Touche <b>« Ajouter à l'écran d'accueil »</b> ou <b>« Installer l'application »</b>.` },
-    { img: phone(dialog("Installer l'application ?", "Mougins 2027", "Annuler", "Installer")), txt: `Touche <b>Installer</b>.` },
-    { img: phone(homeScreen()), txt: `L'icône <b>Mougins 2027</b> est sur ton écran d'accueil. <b>Ouvre l'appli depuis cette icône.</b>` },
+      txt: `Touche <b>« Installer l'application »</b> ou <b>« Ajouter à l'écran d'accueil »</b> (le nom change selon la version).` },
+    { img: phone(dialog("Installer l'application ?", "Mougins 2027", "Annuler", "Installer")), txt: `Touche <b>Installer</b>.<div class="mt-1 text-xs text-slate-500">On te propose <b>« Installer »</b> ou <b>« Créer un raccourci »</b> ? Choisis <b>Installer</b>.</div>` },
+    { img: phone(homeScreen()), txt: `L'icône <b>Mougins 2027</b> est sur ton écran d'accueil (sinon regarde dans la liste de tes applis). <b>Ouvre l'appli depuis cette icône.</b>
+      <div class="mt-1 text-xs text-slate-500">Xiaomi / Huawei : rien n'apparaît ? Paramètres → Applis → <b>Chrome</b> → Autorisations → active <b>Raccourcis sur l'écran d'accueil</b>, puis recommence.</div>${codeHint()}` },
     notifStep("android")] },
 };
 const guideOS = () => S.guideOS || (isIOS() ? "ios" : isSamsung() ? "samsung" : isAndroid() ? "chrome" : "ios");
@@ -3482,8 +3500,9 @@ function installSteps() {
   const os = guideOS(), g = GUIDES[os];
   return `<div class="mb-4 grid grid-cols-3 gap-1 rounded-2xl bg-slate-100 p-1">${Object.entries(GUIDES).map(([k, v]) => `<button onclick="APP.guideOS('${k}')" class="press rounded-xl py-2 text-sm font-bold ${k === os ? "bg-white shadow" : "text-slate-500"}">${v.label}</button>`).join("")}</div>
     ${deferredInstall && os !== "ios" ? `<button onclick="APP.nativeInstall()" class="press mb-4 w-full rounded-2xl bg-emerald-600 py-4 text-lg font-black text-white">📲 Installer en 1 touche</button><p class="-mt-2 mb-4 text-center text-xs text-slate-500">Si le bouton ne marche pas, suis les étapes ci-dessous.</p>` : ""}
-    <div class="space-y-6">${g.steps.map((s, i) => `<div><div class="mb-2 flex gap-3"><span class="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-orange-500 text-sm font-black text-white">${i + 1}</span><div class="pt-1 text-[15px]">${s.txt}</div></div>${s.img}</div>`).join("")}</div>
-    <div class="mt-6 rounded-2xl bg-emerald-50 p-3 text-sm text-emerald-900">✅ <b>Pour vérifier :</b> ouvre l'appli depuis l'icône → onglet <b>Plus</b> → <b>📨 M'envoyer une notification test</b>. Tu dois la recevoir en quelques secondes.</div>`;
+    <div class="space-y-6">${g.steps.map((s, i) => `<div><div class="mb-2 flex gap-3"><span class="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-orange-500 text-sm font-black text-white">${i + 1}</span><div class="pt-1 text-[15px]">${s.txt.replace("%%CODE%%", esc(S.code || ""))}</div></div>${s.img}</div>`).join("")}</div>
+    <div class="mt-6 rounded-2xl bg-sky-50 p-3 text-sm text-sky-900">💻 <b>iPad</b> : pareil que l'iPhone, le bouton <b>Partager ⬆️</b> est en haut à droite. <b>Ordinateur</b> (Chrome/Edge) : icône <b>⊕ Installer</b> à droite de la barre d'adresse.</div>
+    <div class="mt-3 rounded-2xl bg-emerald-50 p-3 text-sm text-emerald-900">✅ <b>Pour vérifier :</b> ouvre l'appli depuis l'icône → onglet <b>Plus</b> → <b>📨 M'envoyer une notification test</b>. Tu dois la recevoir en quelques secondes.</div>`;
 }
 function setGuideOS(k) { S.guideOS = k; const el = document.getElementById("installGuide"); if (el) el.innerHTML = installSteps(); else renderView(); }
 const installWhy = () => `<div class="rounded-2xl bg-amber-50 p-3 text-sm text-amber-900"><b>Pourquoi c'est indispensable ?</b>
@@ -3502,7 +3521,7 @@ window.APP = { newSpont, spontSet, spontSend, spontJoin, spontNeed, spontNudge, 
 
 // Lien d'invitation : ?c=code
 (() => { try { const q = new URLSearchParams(location.search); const c = q.get("c"); if (c) { const code = c.replace(/\s+/g, "").toLowerCase(); if (code !== S.code) { S.code = code; ls.set("vac_code", code); } if (q.get("admin")) { S.tab = "more"; S.sub = "admin"; }
-const f = q.get("f"), pp = q.get("p"); if (f) { S.me = f; ls.set("vac_family", f); S.mePerson = pp || ""; if (pp) ls.set("vac_person", pp); else ls.del("vac_person"); } history.replaceState(null, "", location.pathname); } } catch {} })();
+const f = q.get("f"), pp = q.get("p"); if (f && !(q.get("boot") && S.me)) { S.me = f; ls.set("vac_family", f); S.mePerson = pp || ""; if (pp) ls.set("vac_person", pp); else ls.del("vac_person"); } history.replaceState(null, "", location.pathname); } } catch {} })();
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").then(() => { if (S.code) storeCodeForSW(); }).catch(() => {});
 render();
 setInterval(() => { if (document.visibilityState === "visible") load(); }, 15000);

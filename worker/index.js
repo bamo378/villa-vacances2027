@@ -172,6 +172,14 @@ async function handlePhoto(req, env, ctx) {
 export default {
   async fetch(req, env, ctx) {
     const url = new URL(req.url), { pathname } = url;
+    if (pathname === "/m.webmanifest") {
+      // Manifeste personnalisé : l'icône installée s'ouvre avec le code et la famille
+      const q = new URLSearchParams();
+      for (const k of ["c", "f", "p"]) { const v = (url.searchParams.get(k) || "").replace(/[^\w-]/g, "").slice(0, 60); if (v) q.set(k, v); }
+      q.set("boot", "1");
+      const m = await (await env.ASSETS.fetch(new Request(new URL("/manifest.webmanifest", url)))).json();
+      return new Response(JSON.stringify({ ...m, id: "/", start_url: "/?" + q }), { headers: { "content-type": "application/manifest+json", "cache-control": "no-store" } });
+    }
     if (pathname.startsWith("/api/")) {
       try {
         if (!(await authed(req, env))) return json({ error: "Code de groupe incorrect" }, 401);
