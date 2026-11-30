@@ -327,6 +327,8 @@ function syncManifest() {
 }
 function render() {
   try { syncManifest(); } catch {}
+  // Compte la connexion dès qu'on sait qui utilise l'appli (aussi juste après la création d'une famille)
+  try { if (S.data && S.mePerson && S.mePerson !== "skip" && !SIM.as && S.pingedFor !== meWho() && person(meWho())) { S.pingedFor = meWho(); setTimeout(pingSeen, 800); } } catch {}
   const app = $("#app");
   if (!S.code) return renderLogin(app);
   if (!S.data) { app.innerHTML = `<div class="grid min-h-screen place-items-center text-slate-400"><div class="text-center"><div class="text-5xl animate-bounce">🏖️</div><div class="mt-3 font-semibold">Chargement…</div></div></div>`; load(true); return; }
@@ -2579,7 +2581,7 @@ const inviteLink = (fid, pid) => `${location.origin}/?c=${encodeURIComponent(S.c
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && Date.now() - (S.lastPing || 0) > 10 * 60000) pingSeen(); });
 function pingSeen() {
   const who = meWho(); if (!who || who === S.me || !person(who)) return;
-  S.lastPing = Date.now();
+  S.lastPing = Date.now(); S.pingedFor = who;
   const os = isIOS() ? "iPhone" : /SamsungBrowser/i.test(navigator.userAgent) ? "Samsung" : /android/i.test(navigator.userAgent) ? "Android" : "Ordinateur";
   api("POST", { person: who, fam: S.me, standalone: isStandalone(), os, notif: window.Notification ? Notification.permission : "na" }, "", "/api/seen").catch(() => {});
 }
