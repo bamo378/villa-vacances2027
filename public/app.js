@@ -2147,6 +2147,7 @@ function viewAdmin() {
   const ppl = fams().reduce((n, f) => n + famSize(f), 0);
   const link = (sub, icon, label, sub2) => `<button onclick="APP.go('more','${sub}')" class="press flex items-center gap-3 rounded-2xl bg-white p-3 text-left shadow-sm"><span class="text-2xl">${icon}</span><span class="min-w-0 flex-1"><span class="block text-sm font-black">${label}</span><span class="block truncate text-xs text-slate-500">${sub2}</span></span></button>`;
   return `${back("🔐 Administration", "Tout ce qui se passe dans l'appli")}
+  <div id="clubAdmin" class="mb-3"></div>
   <div class="grid grid-cols-2 gap-2">
     ${[["👨‍👩‍👧‍👦", "Familles", fams().length, `${ppl} personnes`], ["🎯", "Activités", pub.filter((a) => !isResto(a)).length, "dans la liste commune"], ["🍽️", "Restos", pub.filter(isResto).length, "dans la liste commune"], ["💶", "Dépenses", fmtMoney(spent), `${S.data.expenses.length} saisies`]].map(([i, l, n, sub]) => `<div class="rounded-2xl bg-white p-3 shadow-sm"><div class="text-xs font-bold text-slate-500">${i} ${l}</div><div class="text-2xl font-black">${n}</div><div class="text-[11px] text-slate-400">${sub}</div></div>`).join("")}
   </div>
@@ -2157,7 +2158,7 @@ function viewAdmin() {
     ${link("msgs", "💬", "Messages", `${S.data.messages.length} message${S.data.messages.length > 1 ? "s" : ""}`)}${link("trash", "🗑️", "Corbeille", "Restaurer un élément")}
   </div>
   <button onclick="APP.copyAdminLink()" class="press mt-2 w-full rounded-2xl bg-white py-3 text-sm font-bold text-slate-700 shadow-sm">🔗 Copier le lien direct vers cette page</button>
-  <div id="clubAdmin" class="mt-3"></div>
+
   ${viewSuivi(true)}
   <button onclick="localStorage.removeItem('vac_admin');APP.go('more')" class="press mt-6 w-full rounded-2xl bg-slate-200 py-3 text-sm font-bold">Quitter le mode admin</button>`;
 }
@@ -2841,7 +2842,7 @@ function popSound() {
 async function openClub(fromPress) {
   if (!clubMe()) return;
   let d; try { d = await clubFetch(); } catch { return; }
-  if (!d.member && !(d.rounds || []).length) return; // aucun indice pour les non-membres
+  if (!d.member && !(d.rounds || []).length && !isAdminMode()) return; // aucun indice pour les non-membres
   if (fromPress) { popSound(); vibrate(); }
   renderClub();
 }
@@ -2849,7 +2850,7 @@ const clubName = (id) => person(id)?.name || "?";
 function renderClub() {
   const d = CLUB.data; if (!d) return;
   const me = clubMe(), r = (d.rounds || [])[0];
-  const card = d.card ? `<div class="relative overflow-hidden rounded-3xl bg-gradient-to-br from-amber-300 via-amber-500 to-amber-700 p-4 text-amber-950 shadow-xl">
+  const card = !d.member && !(d.rounds || []).length ? `<div class="rounded-2xl bg-white/10 p-3 text-center text-sm">Tu n'es pas encore membre. Touche ton prénom ci-dessous pour t'ajouter, puis ceux des autres.</div>` : d.card ? `<div class="relative overflow-hidden rounded-3xl bg-gradient-to-br from-amber-300 via-amber-500 to-amber-700 p-4 text-amber-950 shadow-xl">
       <div class="absolute -right-6 -top-6 text-8xl opacity-20">🦉</div>
       <div class="text-[10px] font-black uppercase tracking-[0.3em]">Carte de membre</div>
       <div class="mt-1 text-2xl font-black">${esc(clubName(me))}</div>
@@ -2885,7 +2886,9 @@ function renderClub() {
   } else body = "";
   sheet(`<div class="-m-5 rounded-t-[28px] bg-gradient-to-b from-stone-900 via-stone-900 to-black p-5 pb-8 text-white">
     <div class="mb-4 text-center"><div class="text-5xl">🦉</div><div class="mt-1 text-2xl font-black tracking-[0.25em]">LE CLUB</div><div class="text-[11px] uppercase tracking-[0.3em] text-amber-300/70">Ce qui se dit au Club reste au Club</div></div>
-    ${card}${body}</div>`);
+    ${card}${body}
+    ${isAdminMode() ? `<div class="mt-5 border-t border-white/10 pt-4"><div class="mb-2 text-xs font-black uppercase tracking-widest text-amber-300">👑 Admin : membres du Club</div><div id="clubAdmin"><p class="text-xs text-white/50">Chargement…</p></div></div>` : ""}</div>`);
+  if (isAdminMode()) clubAdminBlock(true);
 }
 async function clubStart(e) {
   e.preventDefault(); const f = e.target, g = (n) => (f.querySelector(`[name=${n}]:checked`) || f[n] || {}).value || "";
@@ -2896,18 +2899,18 @@ async function clubOrder(id, drink) { vibrate(); if (await clubPost({ action: "o
 async function clubHelp(id) { vibrate(); if (await clubPost({ action: "help", id })) { await clubFetch(); renderClub(); } }
 async function clubClose(id) { if (await clubPost({ action: "close", id })) { popSound(); toast("🍻 Santé !"); await clubFetch(); renderClub(); } }
 // Admin : choisir les membres du Club
-async function clubAdminBlock() {
+async function clubAdminBlock(inSheet) {
   const el = document.getElementById("clubAdmin"); if (!el) return;
-  let m = {}; try { m = (await api("GET", null, "", "/api/club/admin")).members || {}; } catch { el.innerHTML = ""; return; }
-  el.innerHTML = `<div class="rounded-3xl bg-stone-900 p-4 text-white"><div class="flex items-center justify-between"><div class="font-black">🦉 Le Club</div><span class="text-xs text-white/50">${Object.keys(m).length} membre${Object.keys(m).length > 1 ? "s" : ""}</span></div>
+  let m = {}; try { m = (await api("GET", null, "", "/api/club/admin")).members || {}; } catch { el.innerHTML = `<p class="rounded-2xl bg-rose-50 p-3 text-sm text-rose-700">🔐 Mode admin expiré : entre à nouveau le code admin.</p>`; return; }
+  el.innerHTML = `<div class="${inSheet ? "" : "rounded-3xl bg-stone-900 p-4"} text-white"><div class="flex items-center justify-between"><div class="font-black">🦉 Le Club · touche un prénom pour l'ajouter ou le retirer</div><span class="shrink-0 text-xs text-white/50">${Object.keys(m).length} membre${Object.keys(m).length > 1 ? "s" : ""}</span></div>
     <p class="mt-1 text-xs text-white/60">Secret : appui long 3 s sur 🏡 dans l'accueil. Les non-membres ne voient rien.</p>
     <div class="mt-3 flex flex-wrap gap-1.5">${fams().flatMap((f) => (f.members || []).filter((x) => x.type !== "enfant").map((x) => `<button onclick="APP.clubToggle('${x.id}')" class="press rounded-full px-3 py-2 text-sm font-bold ${m[x.id] ? "bg-amber-400 text-amber-950" : "bg-white/10 text-white/70"}">${m[x.id] ? `N°${String(m[x.id].n).padStart(3, "0")} ` : ""}${esc(x.name)} <span class="opacity-60">${f.emoji || ""}</span></button>`)).join("")}</div></div>`;
   CLUB.admin = m;
 }
 async function clubToggle(id) {
   const m = { ...(CLUB.admin || {}) }; if (m[id]) delete m[id]; else m[id] = 1;
-  try { await api("POST", { members: Object.keys(m) }, "", "/api/club/admin"); } catch { return toast("Échec"); }
-  clubAdminBlock();
+  try { await api("POST", { members: Object.keys(m) }, "", "/api/club/admin"); } catch { return toast("Échec, vérifie le mode admin"); }
+  if (document.querySelector("#modal #clubAdmin")) { await clubFetch(); renderClub(); } else clubAdminBlock();
 }
 // =====================================================================
 
