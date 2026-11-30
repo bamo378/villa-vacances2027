@@ -3498,11 +3498,20 @@ const GUIDES = {
     { img: phone(homeScreen()), txt: `L'icône <b>Mougins 2027</b> est sur ton écran d'accueil (sinon regarde dans la liste de tes applis). <b>Ouvre l'appli depuis cette icône.</b>
       <div class="mt-1 text-xs text-slate-500">Xiaomi / Huawei : rien n'apparaît ? Paramètres → Applis → <b>Chrome</b> → Autorisations → active <b>Raccourcis sur l'écran d'accueil</b>, puis recommence.</div>${codeHint()}` },
     notifStep("android")] },
+  firefox: { label: "🦊 Firefox", steps: [
+    { img: phone(`${siteBody()}<div class="flex items-center gap-1.5 border-t border-slate-200 bg-white px-2 py-1.5"><span class="min-w-0 flex-1 truncate rounded-full bg-slate-100 px-2 py-1 text-[10px]">🔒 ${URLTXT}</span><span>⧉</span>${T("⋮")}</div>`),
+      txt: `Ouvre le lien dans <b>Firefox</b> 🦊. Touche le menu <b>⋮</b> (3 points) à côté de l'adresse, en haut ou en bas selon ta barre.
+      <div class="mt-1.5 rounded-xl bg-slate-50 p-2 text-xs text-slate-600">🍎 <b>Firefox sur iPhone</b> : touche <b>☰</b> → <b>Partager</b> → <b>« Sur l'écran d'accueil »</b>, puis suis les étapes 3 à 5 de l'onglet <b>🍎 iPhone</b>.</div>` },
+    { img: phone(`<div class="relative flex-1">${siteBody(true)}<div class="absolute bottom-1 right-1 w-44 rounded-xl bg-white py-1 text-[11px] shadow-2xl">${["Nouvel onglet", "Marque-pages", "Historique", "Rechercher dans la page"].map((t) => `<div class="px-3 py-1.5">${t}</div>`).join("")}<div class="px-3 py-1.5 font-bold">${T("Ajouter à l'écran d'accueil")}</div><div class="px-3 py-1.5">Paramètres</div></div></div>`),
+      txt: `Touche <b>« Ajouter à l'écran d'accueil »</b> ou <b>« Installer »</b>.<div class="mt-1 text-xs text-slate-500">Pas dans la liste ? Regarde sous <b>« Plus d'outils »</b> ou <b>« Page »</b> dans le même menu.</div>` },
+    { img: phone(dialog("Ajouter à l'écran d'accueil", "Mougins 2027", "Annuler", "Ajouter")), txt: `Touche <b>Ajouter</b>.<div class="mt-1 text-xs text-slate-500">Android redemande ? Touche <b>Ajouter</b> (ou <b>Ajouter automatiquement</b>) une 2e fois.</div>` },
+    { img: phone(homeScreen()), txt: `L'icône <b>Mougins 2027</b> est sur ton écran d'accueil. <b>Ouvre l'appli depuis cette icône.</b>${codeHint()}` },
+    notifStep("android")] },
 };
-const guideOS = () => S.guideOS || (isIOS() ? "ios" : isSamsung() ? "samsung" : isAndroid() ? "chrome" : "ios");
+const guideOS = () => S.guideOS || (isIOS() ? "ios" : /Firefox|FxiOS/.test(navigator.userAgent) ? "firefox" : isSamsung() ? "samsung" : isAndroid() ? "chrome" : "ios");
 function installSteps() {
   const os = guideOS(), g = GUIDES[os];
-  return `<div class="mb-4 grid grid-cols-3 gap-1 rounded-2xl bg-slate-100 p-1">${Object.entries(GUIDES).map(([k, v]) => `<button onclick="APP.guideOS('${k}')" class="press rounded-xl py-2 text-sm font-bold ${k === os ? "bg-white shadow" : "text-slate-500"}">${v.label}</button>`).join("")}</div>
+  return `<div class="mb-4 grid grid-cols-4 gap-1 rounded-2xl bg-slate-100 p-1">${Object.entries(GUIDES).map(([k, v]) => `<button onclick="APP.guideOS('${k}')" class="press rounded-xl py-2 text-[13px] font-bold ${k === os ? "bg-white shadow" : "text-slate-500"}">${v.label}</button>`).join("")}</div>
     ${deferredInstall && os !== "ios" ? `<button onclick="APP.nativeInstall()" class="press mb-4 w-full rounded-2xl bg-emerald-600 py-4 text-lg font-black text-white">📲 Installer en 1 touche</button><p class="-mt-2 mb-4 text-center text-xs text-slate-500">Si le bouton ne marche pas, suis les étapes ci-dessous.</p>` : ""}
     <div class="space-y-6">${g.steps.map((s, i) => `<div><div class="mb-2 flex gap-3"><span class="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-orange-500 text-sm font-black text-white">${i + 1}</span><div class="pt-1 text-[15px]">${s.txt.replace("%%CODE%%", esc(S.code || ""))}</div></div>${s.img}</div>`).join("")}</div>
     <div class="mt-6 rounded-2xl bg-sky-50 p-3 text-sm text-sky-900">💻 <b>iPad</b> : pareil que l'iPhone, le bouton <b>Partager ⬆️</b> est en haut à droite. <b>Ordinateur</b> (Chrome/Edge) : icône <b>⊕ Installer</b> à droite de la barre d'adresse.</div>
