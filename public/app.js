@@ -15,7 +15,7 @@ const CATS = { Plage: "🏖️", Aquatique: "💦", Excursion: "⛵", Culture: "
   Provençal: "🫒", Poisson: "🐟", Pizza: "🍕", Italien: "🍝", "Resto plage": "🏝️", Brasserie: "🍺", Burger: "🍔", Asiatique: "🍜", Gastronomique: "⭐", Resto: "🍽️" };
 const PRICE_LEVELS = ["€", "€€", "€€€", "€€€€"];
 const EXP_CATS = { Courses: "🛒", Restaurant: "🍽️", Activité: "🎟️", Essence: "⛽", Villa: "🏡", Autre: "💳" };
-const EMOJIS = ["🐬","🦩","🐢","🦊","🐝","🦁","🐙","🌵","🍉","🌻","🚀","⚓"];
+const EMOJIS = ["🐬","🦩","🐢","🦊","🐝","🦁","🐙","🌵","🍉","🌻","🚀","⚓","🐻","🐼","🐨","🦄","🐸","🦒","🐳","🦜","🐞","🦋","🍕","🍦","🍋","🍓","🌈","⭐","🔥","⚽","🥋","🎸","🏄","🚲","⛵","🏰","👑","🎲","🌴","🏖️","☀️","🌊"];
 const COLORS = ["#f97316","#0ea5e9","#10b981","#a855f7","#ef4444","#eab308","#14b8a6","#ec4899"];
 const DEFAULT_VILLA = { lat: 43.601945, lon: 7.027502, address: "La Californian, Mougins (près du Golf Cannes-Mougins)" };
 const START = new Date("2027-08-07T17:30:00+02:00");
@@ -172,7 +172,7 @@ function simPanel() {
   sheet(`<h2 class="text-xl font-black">🧪 Mode essai</h2>
     <p class="mt-1 text-sm text-slate-500">Propose, vote, lance une tournée… comme en vrai. Les changements restent sur ce téléphone, et chaque notification qui partirait en vrai s'affiche à l'écran et arrive <b>seulement sur ton téléphone</b> (avec 🧪).</p>
     ${isAdminMode() || SIM.as ? `<div class="mt-4 text-sm font-black">👀 Voir l'appli comme… <span class="text-xs font-semibold text-slate-400">(admin)</span></div>
-    <div class="mt-2 flex flex-wrap gap-1.5">${people().filter((p) => p.type !== "enfant").map((p) => `<button onclick="APP.simAs('${p.id}')" class="press rounded-full px-3 py-2 text-sm font-bold ${(SIM.as || SIM.real?.person) === p.id ? "bg-amber-400 text-amber-950" : "bg-slate-100"}">${fam(p.fam).emoji || "🙂"} ${esc(p.name)}</button>`).join("")}</div>
+    <div class="mt-2 flex flex-wrap gap-1.5">${people().filter((p) => p.type !== "enfant").map((p) => `<button onclick="APP.simAs('${p.id}')" class="press rounded-full px-3 py-2 text-sm font-bold ${(SIM.as || SIM.real?.person) === p.id ? "bg-amber-400 text-amber-950" : "bg-slate-100"}">${fi(fam(p.fam))} ${esc(p.name)}</button>`).join("")}</div>
     ${SIM.as ? `<button onclick="APP.simBackToMe();APP.closeSheet()" class="press mt-2 w-full rounded-2xl bg-slate-100 py-3 text-sm font-bold">👤 Revenir à moi</button>` : ""}` : ""}
     <div class="mt-5 text-sm font-black">🔔 Notifications simulées (${log.length})</div>
     <div class="mt-2 space-y-1.5">${log.map((x) => `<div class="rounded-xl bg-slate-50 p-2.5 text-sm"><div class="font-bold">${esc(x.title)}</div><div class="text-slate-600">${esc(x.body)}</div><div class="text-[11px] text-slate-400">envoyée par ${esc(x.from)} · ${geoAgo(x.at)}</div></div>`).join("") || `<p class="text-sm text-slate-400">Aucune pour l'instant. Propose une activité pour essayer !</p>`}</div>
@@ -237,6 +237,8 @@ function settings() {
   const s = (S.data?.settings || []).find((x) => x.id === "main") || {};
   return { ...s, id: "main", villa: { ...DEFAULT_VILLA, ...(s.villa || {}) }, cover: s.cover || null };
 }
+// Icône d'une famille : son logo (image) s'il y en a un, sinon son emoji
+const fi = (f, big) => (f && f.logo ? `<img src="${photoUrl(f.logo, "thumb")}" alt="" class="inline-block ${big ? "h-full w-full" : "h-[1.25em] w-[1.25em]"} rounded-full object-cover align-[-0.25em]">` : (f && f.emoji) || "🙂");
 const fams = () => [...(S.data?.families || [])].sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
 const fam = (id) => fams().find((f) => f.id === id) || { id, name: "?", emoji: "❔", color: "#94a3b8", adults: 0, kids: 0 };
 const ageAt = (birth, at = "2027-08-07") => { if (!birth) return null; const b = new Date(birth + "T12:00"), d = new Date(at + "T12:00"); let a = d.getFullYear() - b.getFullYear(); if (d.getMonth() < b.getMonth() || (d.getMonth() === b.getMonth() && d.getDate() < b.getDate())) a--; return a; };
@@ -249,7 +251,7 @@ function birthdaysInHoliday() {
   return out;
 }
 const myFam = () => fam(S.me);
-const famChip = (id, small) => { const f = fam(id); return `<span class="inline-flex items-center gap-1 rounded-full px-2 py-0.5 ${small ? "text-[11px]" : "text-xs"} font-bold" style="background:${f.color}22;color:${f.color}">${f.emoji} ${esc(f.name)}</span>`; };
+const famChip = (id, small) => { const f = fam(id); return `<span class="inline-flex items-center gap-1 rounded-full px-2 py-0.5 ${small ? "text-[11px]" : "text-xs"} font-bold" style="background:${f.color}22;color:${f.color}">${fi(f)} ${esc(f.name)}</span>`; };
 
 function votesOf(aid) {
   const v = S.data.votes.filter((x) => x.activityId === aid);
@@ -350,7 +352,7 @@ function renderPickFamily(app) {
     <div class="text-center text-6xl">👋</div>
     <h1 class="mt-3 text-center text-3xl font-black">${fs.length ? "Quelle est ta famille ?" : "Bienvenue !"}</h1>
     <p class="mt-2 text-center text-slate-500">${fs.length ? "Choisis ta famille, ou crée-la si elle n'est pas encore là." : "Commence par créer ta famille et ses membres."}</p>
-    ${fs.length ? `<div class="mt-8 grid grid-cols-2 gap-3">${fs.map((f) => `<button onclick="APP.pick('${f.id}')" class="press rounded-3xl bg-white p-5 text-center shadow-md" style="border-bottom:4px solid ${f.color}"><div class="text-4xl">${f.emoji}</div><div class="mt-2 font-bold leading-tight">${esc(f.name)}</div><div class="text-xs text-slate-400">${plural(famSize(f), "personne")}</div></button>`).join("")}</div>` : ""}
+    ${fs.length ? `<div class="mt-8 grid grid-cols-2 gap-3">${fs.map((f) => `<button onclick="APP.pick('${f.id}')" class="press rounded-3xl bg-white p-5 text-center shadow-md" style="border-bottom:4px solid ${f.color}"><div class="text-4xl">${fi(f)}</div><div class="mt-2 font-bold leading-tight">${esc(f.name)}</div><div class="text-xs text-slate-400">${plural(famSize(f), "personne")}</div></button>`).join("")}</div>` : ""}
     <button onclick="APP.startOnboarding()" class="press mt-6 w-full rounded-2xl bg-orange-500 py-4 text-lg font-bold text-white shadow-lg shadow-orange-500/30">＋ Créer ma famille</button>
   </div></div>`;
 }
@@ -370,7 +372,7 @@ function viewHome() {
   ${(() => { const c = coverUrl(); return c ? `<div class="-mx-4 mb-4 overflow-hidden rounded-b-[36px] bg-cover bg-center text-white shadow-lg" style="background-image:url('${esc(c)}')"><div class="bg-gradient-to-b from-black/50 via-black/10 to-black/70 px-5 pb-6 pt-6">` : `<div class="-mx-4 mb-4 rounded-b-[36px] bg-gradient-to-br from-orange-500 via-rose-500 to-sky-600 text-white shadow-lg"><div class="px-5 pb-6 pt-6">`; })()}
     <div class="flex items-center justify-between">
       <div class="flex items-center gap-2 text-xs font-bold uppercase tracking-[0.2em] text-white/80"><span onpointerdown="APP.clubDown(event)" onpointerup="APP.clubUp(event)" onpointerleave="APP.clubUp(event)" onpointercancel="APP.clubUp(event)" oncontextmenu="return false" class="inline-block select-none text-base" style="-webkit-touch-callout:none;-webkit-user-select:none;touch-action:none">🏡</span>La Californian · Mougins</div>
-      <button onclick="APP.pickPersonScreen()" class="press rounded-full bg-white/20 px-3 py-1 text-sm font-bold backdrop-blur">${myFam().emoji} ${esc(person(S.mePerson)?.name || myFam().name)}</button>
+      <button onclick="APP.pickPersonScreen()" class="press rounded-full bg-white/20 px-3 py-1 text-sm font-bold backdrop-blur">${fi(myFam())} ${esc(person(S.mePerson)?.name || myFam().name)}</button>
     </div>
     <div class="mt-5">${countdown}</div>
     <div class="mt-4 flex gap-2 overflow-x-auto no-scrollbar text-sm">
@@ -391,7 +393,7 @@ function viewHome() {
     ${betsTodo() ? `<button onclick="APP.go('more','bets')" class="press flex w-full items-center gap-3 rounded-3xl bg-violet-100 p-4 text-left shadow-sm"><span class="text-3xl">🔮</span><span class="flex-1"><span class="block font-black">${betsTodo()} pronostic${betsTodo() > 1 ? "s" : ""} à faire</span><span class="text-sm text-violet-800">On vérifie à la fin des vacances !</span></span><span class="text-xl">›</span></button>` : ""}
     ${notifCard()}
     ${fams().length < 4 && new Date() < START ? inviteCard() : ""}
-    ${birthdaysInHoliday().map((b) => `<div class="flex items-center gap-3 rounded-3xl bg-pink-100 p-4 shadow-sm"><span class="text-3xl">🎂</span><div><div class="font-black">${esc(b.m.name)} fête ses ${b.age} ans</div><div class="text-sm text-pink-800">${dayLabel(b.day, true)} · ${b.f.emoji} ${esc(b.f.name)}</div></div></div>`).join("")}
+    ${birthdaysInHoliday().map((b) => `<div class="flex items-center gap-3 rounded-3xl bg-pink-100 p-4 shadow-sm"><span class="text-3xl">🎂</span><div><div class="font-black">${esc(b.m.name)} fête ses ${b.age} ans</div><div class="text-sm text-pink-800">${dayLabel(b.day, true)} · ${fi(b.f)} ${esc(b.f.name)}</div></div></div>`).join("")}
     ${(() => { const ch = myChoresToday(); return ch.length ? card(`<div class="mb-1 flex items-center justify-between"><div class="font-black">🧹 Vos tâches aujourd'hui</div><button onclick="APP.go('more','chores')" class="text-sm font-bold text-orange-600">Tout</button></div>${ch.map((c) => `<button onclick="APP.toggleChore('${c.day}','${c.id}')" class="press flex w-full items-center gap-3 py-2 text-left"><span class="grid h-8 w-8 place-items-center rounded-lg border-2 ${c.done ? "border-emerald-500 bg-emerald-500 text-white" : "border-slate-300"}">${c.done ? "✓" : c.icon}</span><span class="${c.done ? "text-slate-400 line-through" : "font-semibold"}">${c.label}</span></button>`).join("")}`) : ""; })()}
     ${(() => { const p = [...S.data.polls].sort((a, b) => b.createdAt - a.createdAt).find((x) => !S.data.pollvotes.some((v) => v.pollId === x.id && v.fam === S.me)); return p ? pollCard(p, true) : ""; })()}
     ${(() => { if (new Date() > START) return ""; const rest = shareOf(S.me) - paidBy(S.me); return rest > 0.5 && S.data.payments.length ? `<button onclick="APP.go('more','pay')" class="press flex w-full items-center gap-3 rounded-3xl bg-white p-4 text-left shadow-sm"><span class="text-3xl">💳</span><span class="flex-1"><span class="block font-black">Villa : reste ${fmtMoney(rest, villaCost().cur)}</span><span class="text-sm text-slate-500">Ta part de la location</span></span><span class="text-slate-300">›</span></button>` : ""; })()}
@@ -506,7 +508,7 @@ function viewPhoto(id, album) {
   const p = list[i];
   const prev = list[(i - 1 + list.length) % list.length], next = list[(i + 1) % list.length];
   $("#modal").innerHTML = `<div id="viewer" class="fixed inset-0 z-50 flex flex-col bg-black text-white">
-    <div class="flex items-center justify-between px-4 pb-2 pt-4 safe-t"><span class="text-sm font-semibold text-white/70">${i + 1} / ${list.length} · ${fam(p.by).emoji} ${esc(fam(p.by).name)}</span>
+    <div class="flex items-center justify-between px-4 pb-2 pt-4 safe-t"><span class="text-sm font-semibold text-white/70">${i + 1} / ${list.length} · ${fi(fam(p.by))} ${esc(fam(p.by).name)}</span>
       <button onclick="APP.closeViewer()" class="grid h-10 w-10 place-items-center rounded-full bg-white/15 text-lg">✕</button></div>
     <div class="relative flex flex-1 items-center justify-center overflow-hidden">
       <img src="${photoUrl(p.id)}" class="max-h-full max-w-full object-contain">
@@ -642,7 +644,7 @@ function viewDeck(list) {
       <div id="stampYes" class="absolute left-5 top-6 rotate-[-12deg] rounded-xl border-4 border-emerald-400 px-3 py-1 text-3xl font-black text-emerald-400 opacity-0">J'ADORE</div>
       <div id="stampNo" class="absolute right-5 top-6 rotate-[12deg] rounded-xl border-4 border-rose-400 px-3 py-1 text-3xl font-black text-rose-400 opacity-0">BOF</div>
       <button onclick="APP.openAct('${a.id}')" class="absolute inset-x-0 bottom-0 block bg-gradient-to-t from-black/85 via-black/50 to-transparent p-5 pt-20 text-left text-white">
-        <div class="text-xs font-bold uppercase tracking-wider text-white/70">${CATS[a.category] || "✨"} ${esc(a.category || "Autre")} · ${fam(a.by).emoji} ${esc(fam(a.by).name)}</div>
+        <div class="text-xs font-bold uppercase tracking-wider text-white/70">${CATS[a.category] || "✨"} ${esc(a.category || "Autre")} · ${fi(fam(a.by))} ${esc(fam(a.by).name)}</div>
         <div class="mt-1 text-2xl font-black leading-tight">${esc(a.title)}</div>
         <div class="mt-2">${quickInfo(a, true)}</div>
         ${a.description ? `<div class="mt-2 line-clamp-2 text-sm text-white/80">${esc(a.description)}</div>` : ""}
@@ -712,7 +714,7 @@ function viewRanking(toVote) {
   return `${filterChips()}
   <div class="space-y-2">${list.map((a, i) => {
     const v = votesOf(a.id);
-    const lovers = v.list.filter((x) => x.value > 0).map((x) => fam(x.familyId).emoji || "🙂");
+    const lovers = v.list.filter((x) => x.value > 0).map((x) => fi(fam(x.familyId)));
     return `<div onclick="APP.openAct('${a.id}')" class="press flex w-full cursor-pointer items-center gap-3 rounded-2xl bg-white p-2.5 text-left shadow-sm">
       ${thumb(a)}<span class="absolute left-1 top-1 grid h-5 min-w-5 place-items-center rounded-full ${i < 3 ? "bg-amber-400 text-slate-900" : "bg-black/60 text-white"} px-1 text-[11px] font-black">${i + 1}</span></div>
       <div class="min-w-0 flex-1">
@@ -1114,7 +1116,7 @@ function restoOuting(a) {
       <button onclick="APP.rsvpNo('${a.id}')" class="press rounded-2xl py-3 font-black ${no.some((x) => x.familyId === S.me) ? "bg-slate-700 text-white" : "bg-white text-slate-500 shadow-sm"}">🙅 Pas nous</button></div>
     ${r.mine ? whoPicker(a.id, "Qui vient chez vous ?") : ""}
     <div class="mt-3 rounded-2xl bg-white p-3"><div class="flex items-baseline justify-between"><span class="font-black">👥 ${r.people} personne${r.people > 1 ? "s" : ""}</span><span class="text-xs text-slate-500">${r.fams} famille${r.fams > 1 ? "s" : ""}${kids ? ` · dont ${kids} enfant${kids > 1 ? "s" : ""}` : ""}</span></div>
-      <div class="mt-1 space-y-0.5 text-xs text-slate-500">${r.list.map((x) => `<div>${fam(x.familyId).emoji || "🙂"} <b>${esc(fam(x.familyId).name)}</b> : ${esc(rsvpNames(x))}</div>`).join("") || "Personne pour l'instant"}</div>
+      <div class="mt-1 space-y-0.5 text-xs text-slate-500">${r.list.map((x) => `<div>${fi(fam(x.familyId))} <b>${esc(fam(x.familyId).name)}</b> : ${esc(rsvpNames(x))}</div>`).join("") || "Personne pour l'instant"}</div>
       ${no.length ? `<div class="mt-1 text-xs text-slate-400">🙅 ${no.map((x) => esc(fam(x.familyId).name)).join(", ")}</div>` : ""}
       ${waiting.length ? `<div class="mt-1 text-xs text-amber-700">⏳ En attente : ${waiting.map((f) => esc(f.name)).join(", ")}</div>` : ""}</div>
     ${r.people ? `<div class="mt-3 grid ${tel ? "grid-cols-2" : "grid-cols-1"} gap-2">${tel ? `<a href="tel:${tel}" class="press rounded-2xl bg-slate-900 py-3 text-center text-sm font-bold text-white">📞 Réserver</a>` : ""}<button onclick="APP.copyBooking('${a.id}')" class="press rounded-2xl bg-white py-3 text-sm font-bold text-slate-800 shadow-sm">💬 Message de résa</button></div>
@@ -1207,7 +1209,7 @@ function rsvpBlock(a) {
     ${mates.length ? `<button onclick="APP.slotSheet('${a.date}','${a.part}')" class="press mb-3 block w-full rounded-2xl bg-amber-50 p-3 text-left ring-1 ring-amber-200"><div class="text-sm font-black text-amber-900">🔀 ${mates.length + 1} choix sur ce créneau</div>
       ${mates.map((m) => `<div class="mt-1 text-xs text-amber-900">• ${esc(m.title)} · ${goers(m.id).length} inscrit${goers(m.id).length > 1 ? "s" : ""}</div>`).join("")}<div class="mt-1 text-xs font-bold text-amber-700">Touche pour voir qui va où →</div></button>` : ""}
     <div class="text-sm font-bold text-slate-700">✋ ${r.people ? `${r.people} participant${r.people > 1 ? "s" : ""}` : "Personne inscrit pour l'instant"}</div>
-    ${r.list.map((x) => `<div class="text-xs text-slate-500">${fam(x.familyId).emoji || "🙂"} ${esc(fam(x.familyId).name)} : ${esc(rsvpNames(x))}</div>`).join("")}
+    ${r.list.map((x) => `<div class="text-xs text-slate-500">${fi(fam(x.familyId))} ${esc(fam(x.familyId).name)} : ${esc(rsvpNames(x))}</div>`).join("")}
     ${whoPicker(a.id, "Qui participe chez vous ?")}</div>`;
 }
 async function rsvp(aid, count) {
@@ -1285,7 +1287,7 @@ function planList(acts, today) {
           <button onclick="APP.pickForSlot('${d}','${p.id}')" class="press rounded-xl bg-white px-3 py-1.5 text-xs font-bold shadow-sm">＋ Ajouter</button></div>
           ${list.length > 1 ? `<button onclick="APP.slotSheet('${d}','${p.id}')" class="press mt-2 flex w-full items-center justify-between rounded-2xl bg-amber-400 px-3 py-2.5 text-left text-sm font-black text-amber-950"><span>🔀 ${list.length} choix : où allez-vous ?</span><span>Choisir ›</span></button>
             <div class="mt-2 grid gap-2">${list.map((a) => { const g = goers(a.id); return `<button onclick="APP.openAct('${a.id}')" class="press rounded-2xl bg-white p-3 text-left shadow-sm"><div class="flex items-center gap-2"><span class="text-xl">${CATS[a.category] || "✨"}</span><span class="min-w-0 flex-1 truncate font-bold">${esc(a.title)}</span><span class="rounded-full bg-slate-100 px-2 py-0.5 text-xs font-black">${g.length}</span></div>
-              <div class="mt-1.5 flex flex-wrap gap-1">${g.map((x) => `<span class="rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-bold text-emerald-800">${fam(x.fam).emoji || "🙂"} ${esc(x.name)}</span>`).join("") || `<span class="text-[11px] text-slate-400">Personne pour l'instant</span>`}</div></button>`; }).join("")}</div>` : ""}
+              <div class="mt-1.5 flex flex-wrap gap-1">${g.map((x) => `<span class="rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-bold text-emerald-800">${fi(fam(x.fam))} ${esc(x.name)}</span>`).join("") || `<span class="text-[11px] text-slate-400">Personne pour l'instant</span>`}</div></button>`; }).join("")}</div>` : ""}
           ${(list.length > 1 ? [] : list).map((a) => { const r = rsvpOf(a.id); return `<button onclick="APP.openAct('${a.id}')" class="press mt-2 flex w-full items-center gap-3 rounded-2xl bg-white p-3 text-left shadow-sm">
             <span class="text-2xl">${CATS[a.category] || "✨"}</span><span class="min-w-0 flex-1"><span class="block truncate font-bold">${esc(a.title)}</span>
             <span class="text-xs text-slate-500">${a.time ? esc(a.time) + " · " : ""}${a.driveMin ? `🚗 ${a.driveMin} min · ` : ""}✋ ${r.people} pers.</span></span>
@@ -1300,7 +1302,7 @@ function slotSheet(day, part) {
   const ms = myMembers(), where = (pid) => list.find((a) => goers(a.id).some((g) => g.id === pid));
   sheet(`<h2 class="text-xl font-black">🔀 Qui va où ?</h2><p class="text-sm text-slate-500 first-letter:uppercase">${dayLabel(day, true)} · ${partOf(part).icon} ${partOf(part).label}</p>
     <div class="mt-4 space-y-2">${list.map((a) => { const g = goers(a.id); return `<div class="rounded-2xl bg-slate-50 p-3"><div class="flex items-center gap-2"><span class="text-xl">${CATS[a.category] || "✨"}</span><button onclick="APP.closeSheet();APP.openAct('${a.id}')" class="min-w-0 flex-1 truncate text-left font-black">${esc(a.title)}</button><span class="text-xs font-bold text-slate-500">${a.driveMin ? `🚗 ${a.driveMin} min · ` : ""}${g.length} pers.</span></div>
-      <div class="mt-1.5 flex flex-wrap gap-1">${g.map((x) => `<span class="rounded-full bg-white px-2 py-0.5 text-[11px] font-bold shadow-sm">${fam(x.fam).emoji || "🙂"} ${esc(x.name)}</span>`).join("") || `<span class="text-[11px] text-slate-400">Personne pour l'instant</span>`}</div></div>`; }).join("")}</div>
+      <div class="mt-1.5 flex flex-wrap gap-1">${g.map((x) => `<span class="rounded-full bg-white px-2 py-0.5 text-[11px] font-bold shadow-sm">${fi(fam(x.fam))} ${esc(x.name)}</span>`).join("") || `<span class="text-[11px] text-slate-400">Personne pour l'instant</span>`}</div></div>`; }).join("")}</div>
     ${ms.length ? `<div class="mt-5 text-sm font-black">👨‍👩‍👧 Pour ta famille : touche où va chacun</div>
     <div class="mt-2 space-y-2">${ms.map((m) => { const w = where(m.id); return `<div class="rounded-2xl bg-white p-2.5 ring-1 ring-slate-100"><div class="mb-1.5 text-sm font-bold">${m.type === "enfant" ? "🧒" : "🧑"} ${esc(m.name)}</div>
       <div class="flex flex-wrap gap-1.5">${list.map((a) => `<button onclick="APP.slotGo('${day}','${part}','${m.id}','${a.id}')" class="press rounded-full px-3 py-1.5 text-xs font-bold ${w && w.id === a.id ? "bg-emerald-500 text-white" : "bg-slate-100"}">${w && w.id === a.id ? "✓ " : ""}${esc(a.title.length > 22 ? a.title.slice(0, 21) + "…" : a.title)}</button>`).join("")}<button onclick="APP.slotGo('${day}','${part}','${m.id}','')" class="press rounded-full px-3 py-1.5 text-xs font-bold ${!w ? "bg-slate-700 text-white" : "bg-slate-100"}">Aucun</button></div></div>`; }).join("")}</div>
@@ -1553,7 +1555,7 @@ function viewMoney() {
     `)).join("") : card(`<div class="py-6 text-center"><div class="text-5xl">💶</div><p class="mt-3 font-bold">Aucune dépense</p><p class="text-sm text-slate-500">Ajoute les courses, restos, activités… le calcul se fait tout seul.</p></div>`)}
     ${(() => { const n = S.data.expenses.filter((e) => (e.receipts || []).length).length; return `<div class="grid grid-cols-2 gap-2"><button onclick="APP.openExpense()" class="press flex items-center justify-center gap-2 rounded-2xl bg-slate-900 py-4 text-sm font-black text-white shadow-sm">📷 Scanner un ticket</button><button onclick="APP.go('money','receipts')" class="press flex items-center justify-center gap-2 rounded-2xl bg-white py-4 text-sm font-black shadow-sm">🧾 Tickets${n ? ` <span class="rounded-full bg-orange-500 px-1.5 text-[11px] text-white">${n}</span>` : ""}</button></div>`; })()}
     ${exps.length ? card(`<div class="mb-1 font-black">Historique</div>${exps.map((e) => `<button onclick="APP.openExpense('${e.id}')" class="press flex w-full items-center gap-3 border-t border-slate-100 py-3 text-left first:border-0">
-      <span class="text-2xl">${EXP_CATS[e.category] || "💳"}</span><span class="min-w-0 flex-1"><span class="block truncate font-bold">${(e.receipts || []).length ? "🧾 " : ""}${esc(e.label)}</span><span class="text-xs text-slate-500">${fam(e.paidBy).emoji} ${esc(fam(e.paidBy).name)} · ${e.date ? new Date(e.date + "T12:00").toLocaleDateString("fr-CH", { day: "numeric", month: "short" }) : ""} · ${(e.split || []).length === fams().length || !(e.split || []).length ? "tous" : (e.split || []).map((id) => fam(id).emoji).join("")}${e.mode === "personnes" ? " · /pers." : ""}${e.mode === "inscrits" ? ` · 🎯 ${esc((S.data.activities.find((a) => a.id === e.activityId) || {}).title || "inscrits")}` : ""}</span></span>
+      <span class="text-2xl">${EXP_CATS[e.category] || "💳"}</span><span class="min-w-0 flex-1"><span class="block truncate font-bold">${(e.receipts || []).length ? "🧾 " : ""}${esc(e.label)}</span><span class="text-xs text-slate-500">${fi(fam(e.paidBy))} ${esc(fam(e.paidBy).name)} · ${e.date ? new Date(e.date + "T12:00").toLocaleDateString("fr-CH", { day: "numeric", month: "short" }) : ""} · ${(e.split || []).length === fams().length || !(e.split || []).length ? "tous" : (e.split || []).map((id) => fi(fam(id))).join("")}${e.mode === "personnes" ? " · /pers." : ""}${e.mode === "inscrits" ? ` · 🎯 ${esc((S.data.activities.find((a) => a.id === e.activityId) || {}).title || "inscrits")}` : ""}</span></span>
       <span class="font-black">${fmtMoney(Number(e.amount), e.currency)}</span></button>`).join("")}`) : ""}
   </div>`;
 }
@@ -1573,7 +1575,7 @@ function openExpense(id, pre) {
     <label class="block"><span class="text-sm font-bold text-slate-600">Payé par</span>
       <select name="paidBy" class="mt-1 w-full rounded-2xl bg-slate-100 px-4 py-3 font-semibold">${fams().map((f) => `<option value="${f.id}" ${f.id === e.paidBy ? "selected" : ""}>${f.emoji} ${esc(f.name)}</option>`).join("")}</select></label>
     <div><div class="mb-2 flex items-center justify-between"><span class="text-sm font-bold text-slate-600">Partagé entre</span><button type="button" onclick="document.querySelectorAll('[name=split]').forEach(c=>c.checked=true)" class="text-xs font-bold text-orange-600">Tout le monde</button></div>
-      <div class="grid grid-cols-2 gap-2">${fams().map((f) => `<label class="cursor-pointer"><input type="checkbox" name="split" value="${f.id}" ${(e.split || []).includes(f.id) ? "checked" : ""} class="peer hidden"><span class="block rounded-2xl border-2 border-transparent bg-slate-100 px-3 py-3 text-sm font-bold peer-checked:border-orange-400 peer-checked:bg-orange-50">${f.emoji} ${esc(f.name)}</span></label>`).join("")}</div></div>
+      <div class="grid grid-cols-2 gap-2">${fams().map((f) => `<label class="cursor-pointer"><input type="checkbox" name="split" value="${f.id}" ${(e.split || []).includes(f.id) ? "checked" : ""} class="peer hidden"><span class="block rounded-2xl border-2 border-transparent bg-slate-100 px-3 py-3 text-sm font-bold peer-checked:border-orange-400 peer-checked:bg-orange-50">${fi(f)} ${esc(f.name)}</span></label>`).join("")}</div></div>
     <div class="grid grid-cols-3 gap-2">${[["familles", "Par famille"], ["personnes", "Par personne"], ["inscrits", "Les inscrits"]].map(([m, l]) => `<label class="cursor-pointer"><input type="radio" name="mode" value="${m}" ${m === e.mode ? "checked" : ""} onchange="APP.expActInfo()" class="peer hidden"><span class="block rounded-2xl bg-slate-100 px-1 py-3 text-center text-xs font-bold peer-checked:bg-slate-900 peer-checked:text-white">${l}</span></label>`).join("")}</div>
     <div id="expActInfo" class="text-xs text-slate-500">${expActInfoTxt(e.activityId, e.mode)}</div>
     <label class="block"><span class="text-sm font-bold text-slate-600">Date</span><input type="date" name="date" value="${e.date || ""}" class="mt-1 w-full rounded-2xl bg-slate-100 px-4 py-3"></label>
@@ -1586,7 +1588,7 @@ function expActInfoTxt(aid, mode) {
   if (!aid) return mode === "inscrits" ? "⚠️ Choisis l'activité concernée pour répartir selon les inscrits." : "";
   const r = rsvpOf(aid);
   if (!r.list.length) return "⚠️ Personne n'est encore inscrit à cette activité : la dépense sera répartie dès que les gens s'inscrivent.";
-  return `👥 Répartie entre les inscrits : ${r.list.map((x) => `${fam(x.familyId).emoji || ""} ${esc(fam(x.familyId).name)} (${x.count})`).join(", ")}. Si d'autres s'inscrivent plus tard, la répartition se met à jour.`;
+  return `👥 Répartie entre les inscrits : ${r.list.map((x) => `${fi(fam(x.familyId))} ${esc(fam(x.familyId).name)} (${x.count})`).join(", ")}. Si d'autres s'inscrivent plus tard, la répartition se met à jour.`;
 }
 function expPickAct(aid) {
   const f = document.querySelector("form[onsubmit*=submitExpense]"); if (!f) return;
@@ -1663,7 +1665,7 @@ function viewMore() {
     ${notifsOn() ? `<button onclick="APP.testNotif()" class="press w-full rounded-2xl bg-white py-3 text-sm font-bold text-sky-700 shadow-sm">📨 M'envoyer une notification test</button>` : ""}
     ${item("trash", "🗑️", "Corbeille", "Restaurer un élément supprimé")}
     <button onclick="APP.adminSheet()" class="press flex w-full items-center gap-4 rounded-3xl bg-white p-4 text-left shadow-sm"><span class="text-3xl">🔐</span><span class="flex-1"><span class="block font-black">${isAdminMode() ? "Page administrateur" : "Mode admin"}</span><span class="text-sm text-slate-500">${isAdminMode() ? "Suivi, relances, alertes" : "Réservé à l'organisateur"}</span></span><span class="text-xl text-slate-300">›</span></button>
-    <div class="pt-2">${btn(`${myFam().emoji} Changer de famille`, "APP.switchFam()", "w-full bg-slate-200 text-slate-800")}</div>
+    <div class="pt-2">${btn(`${fi(myFam())} Changer de famille`, "APP.switchFam()", "w-full bg-slate-200 text-slate-800")}</div>
     <button onclick="APP.installTip()" class="w-full py-3 text-sm font-bold text-orange-600">📱 Installer l'appli sur l'écran d'accueil</button>
   </div>`;
 }
@@ -1741,7 +1743,7 @@ function tileTap(id) { if (lpFired) { lpFired = false; return; } toggleShop(id);
 function editShop(id) {
   const x = S.data.shopping.find((s) => s.id === id); if (!x) return;
   const c = findCat(x.text);
-  sheet(`<div class="text-center"><div class="text-5xl">${x.emoji || c.emoji}</div><h2 class="mt-1 text-xl font-black">${esc(x.text)}</h2><p class="text-xs text-slate-400">Ajouté par ${fam(x.by).emoji} ${esc(fam(x.by).name)}</p></div>
+  sheet(`<div class="text-center"><div class="text-5xl">${x.emoji || c.emoji}</div><h2 class="mt-1 text-xl font-black">${esc(x.text)}</h2><p class="text-xs text-slate-400">Ajouté par ${fi(fam(x.by))} ${esc(fam(x.by).name)}</p></div>
   <form onsubmit="APP.saveShopSpec(event,'${id}')" class="mt-4 space-y-3">
     ${field("spec", "Quantité / précision", x.spec, "Ex : 2, 1 kg, bio, grosse…")}
     <div class="flex flex-wrap gap-2">${["2", "3", "4", "6", "1 kg", "2 L", "grand", "bio"].map((v) => `<button type="button" onclick="this.form.spec.value='${v}'" class="rounded-full bg-slate-100 px-3 py-1.5 text-sm font-bold">${v}</button>`).join("")}</div>
@@ -1812,7 +1814,7 @@ function viewFams() {
   const kids = fs.reduce((a, f) => a + famCounts(f).kids, 0);
   return `${back("Les familles", `${plural(fs.length, "famille")} · ${total} personnes dont ${kids} enfants`)}
   <div class="space-y-3">${fs.map((f) => { const c = famCounts(f), m = f.members || []; return `<button onclick="APP.editFam('${f.id}')" class="press block w-full rounded-3xl bg-white p-4 text-left shadow-sm" style="border-left:6px solid ${f.color}">
-    <div class="flex items-center gap-4"><span class="text-3xl">${f.emoji}</span><span class="flex-1"><span class="block font-black">${esc(f.name)} ${f.id === S.me ? `<span class="text-xs text-orange-600">(vous)</span>` : ""}</span><span class="text-sm text-slate-500">${plural(c.adults, "adulte")} · ${plural(c.kids, "enfant")}</span></span><span class="text-slate-300">✏️</span></div>
+    <div class="flex items-center gap-4"><span class="text-3xl">${fi(f)}</span><span class="flex-1"><span class="block font-black">${esc(f.name)} ${f.id === S.me ? `<span class="text-xs text-orange-600">(vous)</span>` : ""}</span><span class="text-sm text-slate-500">${plural(c.adults, "adulte")} · ${plural(c.kids, "enfant")}</span></span><span class="text-slate-300">✏️</span></div>
     ${m.length ? `<div class="mt-3 flex flex-wrap gap-1.5">${m.map((x) => { const a = ageAt(x.birth); return `<span class="rounded-full ${x.type === "enfant" ? "bg-pink-50 text-pink-700" : "bg-slate-100 text-slate-700"} px-2.5 py-1 text-xs font-bold">${x.type === "enfant" ? "🧒" : "🧑"} ${esc(x.name)}${a != null ? ` · ${a} ans` : ""}${x.id === S.mePerson ? " ⭐" : ""}</span>`; }).join("")}</div>` : `<div class="mt-2 text-xs font-semibold text-orange-600">＋ Ajoute les membres de la famille</div>`}
   </button>`; }).join("")}
     <button onclick="APP.startOnboarding()" class="press w-full rounded-3xl border-2 border-dashed border-slate-300 py-4 font-bold text-slate-500">＋ Créer une autre famille</button>
@@ -1820,9 +1822,9 @@ function viewFams() {
 }
 function editFam(id) {
   const f = fam(id), m = f.members || [];
-  sheet(`<h2 class="text-xl font-black">${f.emoji} ${esc(f.name)}</h2>
+  sheet(`<h2 class="text-xl font-black">${fi(f)} ${esc(f.name)}</h2>
   <form onsubmit="APP.saveFam(event,'${id}')" class="mt-4 space-y-4">${field("name", "Nom de la famille", f.name, "Ex : Famille Morand", true)}
-    <div><div class="mb-2 text-sm font-bold text-slate-600">Emoji</div><div class="grid grid-cols-6 gap-2">${EMOJIS.map((e) => `<label class="cursor-pointer"><input type="radio" name="emoji" value="${e}" ${e === f.emoji ? "checked" : ""} class="peer hidden"><span class="block rounded-2xl bg-slate-100 py-2 text-center text-2xl peer-checked:bg-orange-200">${e}</span></label>`).join("")}</div></div>
+    ${logoPicker(f, id)}
     <button class="press w-full rounded-2xl bg-slate-900 py-3 font-bold text-white">Enregistrer</button></form>
   <div class="mt-6"><div class="mb-2 font-black">👨‍👩‍👧‍👦 Membres (${m.length})</div>
     <div class="space-y-2">${m.map((x) => { const a = ageAt(x.birth); return `<div class="flex items-center gap-3 rounded-2xl bg-slate-50 p-3"><span class="text-2xl">${x.type === "enfant" ? "🧒" : "🧑"}</span>
@@ -1848,7 +1850,7 @@ function readMember(f, id) {
 }
 function editMember(fid, mid) {
   const f = fam(fid), x = (f.members || []).find((m) => m.id === mid) || { type: "adulte" };
-  sheet(`<h2 class="text-xl font-black">${mid ? "Modifier" : "Nouveau membre"}</h2><p class="mb-4 text-sm text-slate-500">${f.emoji} ${esc(f.name)}</p>${memberForm(x, `APP.saveMember(event,'${fid}','${mid || ""}')`)}`);
+  sheet(`<h2 class="text-xl font-black">${mid ? "Modifier" : "Nouveau membre"}</h2><p class="mb-4 text-sm text-slate-500">${fi(f)} ${esc(f.name)}</p>${memberForm(x, `APP.saveMember(event,'${fid}','${mid || ""}')`)}`);
   if (!mid) setTimeout(() => document.querySelector("[name=mname]")?.focus(), 250);
 }
 async function saveMember(e, fid, mid) {
@@ -1862,8 +1864,31 @@ async function delMember(fid, mid) {
   await freshSettings(); const f = fam(fid);
   await save("families", { ...f, members: (f.members || []).filter((m) => m.id !== mid) }, true); editFam(fid);
 }
+// Logo de la famille : une image (photo, dessin…) ou un emoji au choix
+function logoPicker(f, id) {
+  return `<div><div class="mb-2 text-sm font-bold text-slate-600">Logo de la famille</div>
+    <div class="flex items-center gap-3 rounded-2xl bg-slate-50 p-3"><div class="grid h-16 w-16 shrink-0 place-items-center overflow-hidden rounded-full bg-white text-4xl shadow-sm">${fi(f, true)}</div>
+      <div class="grid flex-1 gap-1.5"><label class="press cursor-pointer rounded-xl bg-slate-900 py-2.5 text-center text-sm font-bold text-white">📷 ${f.logo ? "Changer l'image" : "Mettre une image"}<input type="file" accept="image/*" class="hidden" onchange="APP.famLogo('${id}', this)"></label>
+      ${f.logo ? `<button type="button" onclick="APP.famLogoDel('${id}')" class="rounded-xl bg-white py-2 text-xs font-bold text-rose-600 shadow-sm">Retirer l'image (garder l'emoji)</button>` : `<span class="text-center text-[11px] text-slate-500">ou choisis un emoji ci-dessous</span>`}</div></div>
+    <div class="mt-2 grid grid-cols-7 gap-1.5">${EMOJIS.map((e) => `<label class="cursor-pointer"><input type="radio" name="emoji" value="${e}" ${e === f.emoji ? "checked" : ""} class="peer hidden"><span class="block rounded-xl bg-slate-100 py-1.5 text-center text-xl peer-checked:bg-orange-200 peer-checked:ring-2 peer-checked:ring-orange-400">${e}</span></label>`).join("")}</div>
+    <input name="emojiCustom" maxlength="4" placeholder="Autre emoji : tape-le ici 😎" class="mt-2 w-full rounded-xl bg-slate-100 px-3 py-2 text-sm outline-none"></div>`;
+}
+async function famLogo(id, input) {
+  const file = input.files && input.files[0]; input.value = ""; if (!file) return;
+  toast("⏳ Préparation du logo…");
+  try {
+    const img = await loadImg(file), side = Math.min(img.naturalWidth, img.naturalHeight);
+    const sq = (n) => { const c = document.createElement("canvas"); c.width = c.height = n; c.getContext("2d").drawImage(img, (img.naturalWidth - side) / 2, (img.naturalHeight - side) / 2, side, side, 0, 0, n, n); return c; };
+    const meta = { id: uid(), album: "logo", fam: id, by: S.me, createdAt: Date.now() };
+    await api("POST", { meta, full: jpegUnder(sq(512), 400000), thumb: jpegUnder(sq(160), 60000) }, "", "/api/photo");
+    (S.data.photos = S.data.photos || []).push(meta);
+    await save("families", { ...fam(id), logo: meta.id }, true);
+    toast("✅ Logo enregistré"); editFam(id);
+  } catch { toast("⚠️ Image impossible à utiliser, essaie une autre"); }
+}
+async function famLogoDel(id) { const f = { ...fam(id) }; delete f.logo; await save("families", f, true); editFam(id); }
 async function saveFam(e, id) {
-  e.preventDefault(); const f = e.target; const name = f.name.value.trim(), emoji = f.emoji.value;
+  e.preventDefault(); const f = e.target; const name = f.name.value.trim(), emoji = (f.emojiCustom && f.emojiCustom.value.trim()) || (f.querySelector("[name=emoji]:checked") || {}).value || fam(id).emoji;
   await freshSettings(); await save("families", { ...fam(id), name, emoji }); editFam(id);
 }
 
@@ -1883,12 +1908,13 @@ function renderOnboarding(app) {
     <h1 class="mt-6 text-3xl font-black">Votre famille 🏡</h1><p class="mt-1 text-slate-500">Comment s'appelle votre famille dans l'appli ?</p>
     <form onsubmit="APP.onbNext(event)" class="mt-6 space-y-5">
       <input name="name" required value="${esc(f.name)}" placeholder="Ex : Famille Dupont" autocomplete="off" class="w-full rounded-2xl bg-white px-5 py-4 text-lg font-bold shadow-sm outline-none focus:ring-4 focus:ring-orange-200">
-      <div><div class="mb-2 text-sm font-bold text-slate-600">Votre emoji</div><div class="grid grid-cols-6 gap-2">${EMOJIS.map((e) => `<label class="cursor-pointer"><input type="radio" name="emoji" value="${e}" ${e === f.emoji ? "checked" : ""} class="peer hidden"><span class="block rounded-2xl bg-white py-2.5 text-center text-2xl shadow-sm peer-checked:bg-orange-200 peer-checked:ring-2 peer-checked:ring-orange-400">${e}</span></label>`).join("")}</div></div>
+      <div><div class="mb-2 text-sm font-bold text-slate-600">Votre emoji</div><div class="grid grid-cols-7 gap-1.5">${EMOJIS.map((e) => `<label class="cursor-pointer"><input type="radio" name="emoji" value="${e}" ${e === f.emoji ? "checked" : ""} class="peer hidden"><span class="block rounded-xl bg-white py-1.5 text-center text-xl shadow-sm peer-checked:bg-orange-200 peer-checked:ring-2 peer-checked:ring-orange-400">${e}</span></label>`).join("")}</div>
+        <p class="mt-1.5 text-xs text-slate-500">📷 Vous pourrez aussi mettre une image comme logo ensuite (Plus → Les familles).</p></div>
       <div><div class="mb-2 text-sm font-bold text-slate-600">Votre couleur</div><div class="flex flex-wrap gap-3">${COLORS.map((c) => `<label class="cursor-pointer"><input type="radio" name="color" value="${c}" ${c === f.color ? "checked" : ""} class="peer hidden"><span class="block h-10 w-10 rounded-full ring-offset-2 peer-checked:ring-4" style="background:${c};--tw-ring-color:${c}"></span></label>`).join("")}</div></div>
       <button class="press w-full rounded-2xl bg-slate-900 py-4 text-lg font-bold text-white">Continuer →</button>
     </form>`;
   if (o.step === 2) body = `
-    <h1 class="mt-6 text-3xl font-black">${f.emoji} Qui vient ?</h1><p class="mt-1 text-slate-500">Ajoutez chaque membre de ${esc(f.name)}. Vous pourrez corriger plus tard.</p>
+    <h1 class="mt-6 text-3xl font-black">${fi(f)} Qui vient ?</h1><p class="mt-1 text-slate-500">Ajoutez chaque membre de ${esc(f.name)}. Vous pourrez corriger plus tard.</p>
     <div class="mt-5 space-y-2">${f.members.map((x) => { const a = ageAt(x.birth); return `<div class="flex items-center gap-3 rounded-2xl bg-white p-3 shadow-sm"><span class="text-2xl">${x.type === "enfant" ? "🧒" : "🧑"}</span>
       <div class="min-w-0 flex-1"><div class="font-bold">${esc(x.name)}</div><div class="text-xs text-slate-500">${x.type === "enfant" ? "Enfant" : "Adulte"}${a != null ? ` · ${a} ans` : ""}</div></div>
       <button onclick="APP.onbMe('${x.id}')" class="rounded-full px-2.5 py-1 text-xs font-bold ${o.me === x.id ? "bg-orange-500 text-white" : "bg-slate-100 text-slate-500"}">${o.me === x.id ? "⭐ C'est moi" : "C'est moi ?"}</button>
@@ -1901,7 +1927,7 @@ function renderOnboarding(app) {
     <div class="mt-5">${installWhy()}</div><div class="mt-5 rounded-3xl bg-white p-4 shadow-sm"><div id="installGuide">${installSteps()}</div></div>
     <button onclick="APP.onbStep(4)" class="press mt-6 w-full rounded-2xl bg-slate-900 py-4 text-lg font-bold text-white">${isStandalone() ? "C'est déjà fait ✓" : "OK, je le fais ✓"}</button>`;
   if (o.step === 4) { const c = famCounts(f); body = `
-    <div class="mt-10 text-center"><div class="text-7xl">${f.emoji}</div><h1 class="mt-4 text-3xl font-black">Bienvenue ${esc(f.name)} !</h1>
+    <div class="mt-10 text-center"><div class="text-7xl">${fi(f)}</div><h1 class="mt-4 text-3xl font-black">Bienvenue ${esc(f.name)} !</h1>
     <p class="mt-2 text-slate-500">${plural(c.adults, "adulte")} · ${plural(c.kids, "enfant")} enregistrés.</p>
     <div class="mt-6 space-y-2 text-left text-[15px]">${["🎯 Proposez et votez pour les activités", "📅 Construisez le planning de la semaine", "💶 Partagez les dépenses sans prise de tête", "🛒 Faites la liste de courses ensemble"].map((t) => `<div class="rounded-2xl bg-white p-3 shadow-sm">${t}</div>`).join("")}</div>
     <p class="mt-4 text-sm text-slate-500">Les autres membres peuvent se connecter avec leur propre téléphone : invite-les 👇 (tu peux compléter ta famille à tout moment dans Plus → Les familles).</p>
@@ -1929,7 +1955,7 @@ function onbDone() { S.onb = null; S.tab = "home"; render(); }
 function pickPersonScreen() { S.pickPerson = true; render(); }
 function renderPickPerson(app) {
   const f = myFam(), ms = f.members || [];
-  app.innerHTML = `<div class="min-h-screen bg-gradient-to-b from-orange-100 to-slate-100"><div class="mx-auto max-w-sm px-6 pb-16 pt-14 safe-t"><div class="text-center text-5xl">${f.emoji}</div>
+  app.innerHTML = `<div class="min-h-screen bg-gradient-to-b from-orange-100 to-slate-100"><div class="mx-auto max-w-sm px-6 pb-16 pt-14 safe-t"><div class="text-center text-5xl">${fi(f)}</div>
     <h1 class="mt-3 text-center text-3xl font-black">Et toi, qui es-tu ?</h1><p class="mt-2 text-center text-slate-500">${esc(f.name)} · pour que tout le monde sache qui fait quoi (votes, tâches, messages).</p>
     ${ms.length ? `<div class="mt-8 space-y-2">${ms.map((m) => `<button onclick="APP.pickPerson('${m.id}')" class="press flex w-full items-center gap-3 rounded-2xl bg-white p-4 text-left shadow-sm"><span class="text-2xl">${m.type === "enfant" ? "🧒" : "🧑"}</span><span class="flex-1 font-bold">${esc(m.name)}</span>${m.id === S.mePerson ? "⭐" : "›"}</button>`).join("")}</div>` : ""}
     <div class="mt-6 rounded-3xl bg-white p-4 shadow-sm"><div class="mb-3 font-black">${ms.length ? "Je ne suis pas dans la liste" : "Ajoute-toi dans la famille"}</div>${memberForm({ type: "adulte" }, "APP.addSelf(event)")}</div>
@@ -2142,7 +2168,7 @@ const MEAL_SLOTS = [{ id: "midi", label: "Midi", icon: "🥗" }, { id: "soir", l
 const mealDays = () => DAYS.slice(0, -1);
 const mealSlotOk = (i, s) => !(i === 0 && s === "midi");
 const mealOf = (d, s) => S.data.meals.find((m) => m.id === `${d}__${s}`);
-function cookLabel(c) { if (!c) return null; if (c === "resto") return "🍽️ Restaurant"; if (c === "chacun") return "🧺 Chacun pour soi"; if (c === "tous") return "👨‍🍳 Tous ensemble"; const f = fam(c); return `${f.emoji} ${esc(f.name)}`; }
+function cookLabel(c) { if (!c) return null; if (c === "resto") return "🍽️ Restaurant"; if (c === "chacun") return "🧺 Chacun pour soi"; if (c === "tous") return "👨‍🍳 Tous ensemble"; const f = fam(c); return `${fi(f)} ${esc(f.name)}`; }
 function viewMeals() {
   const empty = mealDays().reduce((n, d, i) => n + MEAL_SLOTS.filter((s) => mealSlotOk(i, s.id) && !mealOf(d, s.id)?.cook).length, 0);
   return `${back("Repas", "Qui cuisine, et quoi ?")}
@@ -2154,7 +2180,7 @@ function viewMeals() {
 }
 function editMeal(d, slot) {
   const m = mealOf(d, slot) || {};
-  const opts = [...fams().map((f) => [f.id, `${f.emoji} ${f.name}`]), ["tous", "👨‍🍳 Tous"], ["resto", "🍽️ Resto"], ["chacun", "🧺 Chacun"]];
+  const opts = [...fams().map((f) => [f.id, `${fi(f)} ${f.name}`]), ["tous", "👨‍🍳 Tous"], ["resto", "🍽️ Resto"], ["chacun", "🧺 Chacun"]];
   sheet(`<h2 class="text-xl font-black capitalize">${dayLabel(d, true)} · ${MEAL_SLOTS.find((s) => s.id === slot).label}</h2>
   <form onsubmit="APP.saveMeal(event,'${d}','${slot}')" class="mt-4 space-y-4">
     <div><div class="mb-2 text-sm font-bold text-slate-600">Qui cuisine ?</div><div class="flex flex-wrap gap-2">${opts.map(([id, l]) => `<label class="cursor-pointer"><input type="radio" name="cook" value="${id}" ${m.cook === id ? "checked" : ""} class="peer hidden"><span class="block rounded-full bg-slate-100 px-3 py-2 text-sm font-bold peer-checked:bg-slate-900 peer-checked:text-white">${esc(l)}</span></label>`).join("")}</div></div>
@@ -2194,7 +2220,7 @@ const choreDays = () => DAYS.slice(1, -1);
 const people = () => fams().flatMap((f) => (f.members || []).map((m) => ({ ...m, fam: f.id })));
 const person = (pid) => people().find((p) => p.id === pid);
 const choreEligible = () => people().filter((p) => { const a = ageAt(p.birth); return a == null ? true : a >= 8; });
-const personChip = (pid) => { const p = person(pid); if (!p) return `<span class="text-xs font-semibold text-slate-400">Personne pour l'instant</span>`; const f = fam(p.fam); return `<span class="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[12px] font-bold" style="background:${f.color}22;color:${f.color}">${f.emoji} ${esc(p.name)}</span>`; };
+const personChip = (pid) => { const p = person(pid); if (!p) return `<span class="text-xs font-semibold text-slate-400">Personne pour l'instant</span>`; const f = fam(p.fam); return `<span class="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[12px] font-bold" style="background:${f.color}22;color:${f.color}">${fi(f)} ${esc(p.name)}</span>`; };
 function choreWho(d, c) {
   const o = S.data.chores.find((x) => x.id === `${d}__${c}`);
   return o && o.person && person(o.person) ? o.person : null;
@@ -2221,7 +2247,7 @@ function viewChores() {
     <button onclick="APP.toggleChore('${day}','${c.id}')" class="press grid h-10 w-10 shrink-0 place-items-center rounded-xl border-2 ${done ? "border-emerald-500 bg-emerald-500 text-white" : "border-slate-300 text-xl"}">${done ? "✓" : c.icon}</button>
     <div class="min-w-0 flex-1"><div class="font-bold ${done ? "text-slate-400 line-through" : ""}">${c.label}</div><div class="mt-0.5">${personChip(pid)}${isMine(pid) ? ` <span class="text-xs font-bold text-orange-600">${S.mePerson && S.mePerson !== "skip" ? "toi" : "ta famille"}</span>` : ""}</div></div>
     ${pid ? `<button onclick="APP.swapChore('${day}','${c.id}')" class="press rounded-xl bg-slate-100 px-3 py-2 text-xs font-bold">⇄</button>` : `<button onclick="APP.takeChore('${day}','${c.id}')" class="press rounded-xl bg-orange-500 px-3 py-2 text-xs font-bold text-white">${S.mePerson && S.mePerson !== "skip" ? "Je prends" : "Attribuer"}</button>`}</div>`; }).join(""))}
-  ${(() => { const counts = {}; choreDays().forEach((d) => CHORES.forEach((c) => { const p = choreWho(d, c.id); if (p) counts[p] = (counts[p] || 0) + 1; })); return card(`<div class="mb-2 font-black">📊 Sur la semaine</div><div class="flex flex-wrap gap-1.5">${people().map((p) => `<span class="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-bold">${fam(p.fam).emoji} ${esc(p.name)} · ${counts[p.id] || 0}</span>`).join("")}</div>`, "mt-3"); })()}
+  ${(() => { const counts = {}; choreDays().forEach((d) => CHORES.forEach((c) => { const p = choreWho(d, c.id); if (p) counts[p] = (counts[p] || 0) + 1; })); return card(`<div class="mb-2 font-black">📊 Sur la semaine</div><div class="flex flex-wrap gap-1.5">${people().map((p) => `<span class="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-bold">${fi(fam(p.fam))} ${esc(p.name)} · ${counts[p.id] || 0}</span>`).join("")}</div>`, "mt-3"); })()}
   ${free ? `<button onclick="APP.autoChores()" class="mt-3 w-full py-2 text-sm font-bold text-slate-500">🎲 Répartir automatiquement les tâches libres</button>` : ""}
   <p class="mt-1 px-2 text-xs text-slate-400">Chacun prend ses tâches · ⇄ pour échanger. Le décompte de la semaine aide à rester équitable.</p>`;
 }
@@ -2229,7 +2255,7 @@ function toggleChore(d, c) { vibrate(); const id = `${d}__${c}`; const o = S.dat
 function swapChore(d, c) {
   const cur = choreWho(d, c);
   sheet(`<h2 class="text-xl font-black">Qui s'en occupe ?</h2><p class="text-sm text-slate-500">${CHORES.find((x) => x.id === c).label} · ${dayLabel(d, true)}</p>
-    ${fams().map((f) => (f.members || []).length ? `<div class="mt-4 mb-2 text-xs font-black uppercase tracking-wider text-slate-400">${f.emoji} ${esc(f.name)}</div><div class="grid grid-cols-2 gap-2">${f.members.map((m) => `<button onclick="APP.setChore('${d}','${c}','${m.id}')" class="press rounded-2xl bg-slate-100 p-3 text-left font-bold ${cur === m.id ? "ring-2 ring-orange-400" : ""}">${m.type === "enfant" ? "🧒" : "🧑"} ${esc(m.name)}</button>`).join("")}</div>` : "").join("")}`);
+    ${fams().map((f) => (f.members || []).length ? `<div class="mt-4 mb-2 text-xs font-black uppercase tracking-wider text-slate-400">${fi(f)} ${esc(f.name)}</div><div class="grid grid-cols-2 gap-2">${f.members.map((m) => `<button onclick="APP.setChore('${d}','${c}','${m.id}')" class="press rounded-2xl bg-slate-100 p-3 text-left font-bold ${cur === m.id ? "ring-2 ring-orange-400" : ""}">${m.type === "enfant" ? "🧒" : "🧑"} ${esc(m.name)}</button>`).join("")}</div>` : "").join("")}`);
 }
 function setChore(d, c, pid) { const id = `${d}__${c}`; const o = S.data.chores.find((x) => x.id === id) || { id }; closeSheet(); save("chores", { ...o, person: pid }); }
 function myChoresToday() { const t = localDate(); if (!choreDays().includes(t)) return []; return CHORES.filter((c) => isMine(choreWho(t, c.id))).map((c) => ({ ...c, done: choreDone(t, c.id), day: t, who: choreWho(t, c.id) })); }
@@ -2240,7 +2266,7 @@ function viewTrips() {
   return `${back("Trajets", "Qui part quand, et d'où")}
   <a href="${dirUrl(v.lat, v.lon)}" target="_blank" class="press mb-4 block rounded-2xl bg-slate-900 py-3 text-center text-sm font-bold text-white">🧭 Itinéraire vers la villa</a>
   <div class="space-y-3">${fams().map((f) => { const t = S.data.trips.find((x) => x.id === f.id) || {}; return `<button onclick="APP.editTrip('${f.id}')" class="press block w-full rounded-3xl bg-white p-4 text-left shadow-sm" style="border-left:6px solid ${f.color}">
-    <div class="flex items-center justify-between"><div class="font-black">${f.emoji} ${esc(f.name)}</div><span class="text-slate-300">✏️</span></div>
+    <div class="flex items-center justify-between"><div class="font-black">${fi(f)} ${esc(f.name)}</div><span class="text-slate-300">✏️</span></div>
     ${t.departAt ? `<div class="mt-2 grid grid-cols-2 gap-2 text-sm">
       <div class="rounded-xl bg-slate-50 p-2"><div class="text-[11px] font-bold text-slate-400">DÉPART</div><div class="font-bold">${new Date(t.departAt).toLocaleString("fr-CH", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}</div><div class="truncate text-xs text-slate-500">${esc(t.from || "")}</div></div>
       <div class="rounded-xl bg-slate-50 p-2"><div class="text-[11px] font-bold text-slate-400">ARRIVÉE PRÉVUE</div><div class="font-bold">${esc(t.eta || "—")}</div><div class="text-xs text-slate-500">${t.seats ? `🪑 ${t.seats} place${t.seats > 1 ? "s" : ""} libre${t.seats > 1 ? "s" : ""}` : "Voiture pleine"}</div></div></div>
@@ -2248,7 +2274,7 @@ function viewTrips() {
 }
 function editTrip(fid) {
   const t = S.data.trips.find((x) => x.id === fid) || {};
-  sheet(`<h2 class="text-xl font-black">${fam(fid).emoji} Trajet ${esc(fam(fid).name)}</h2>
+  sheet(`<h2 class="text-xl font-black">${fi(fam(fid))} Trajet ${esc(fam(fid).name)}</h2>
   <form onsubmit="APP.saveTrip(event,'${fid}')" class="mt-4 space-y-3">
     <label class="block"><span class="text-sm font-bold text-slate-600">Départ</span><input type="datetime-local" name="departAt" value="${esc(t.departAt || "2027-08-07T07:00")}" class="mt-1 w-full rounded-2xl bg-slate-100 px-4 py-3"></label>
     ${field("from", "Depuis", t.from, "Ex : Lausanne")}
@@ -2309,8 +2335,8 @@ function pollCard(p, compact) {
     <div class="flex items-start justify-between gap-2"><div class="font-black leading-tight">📊 ${esc(p.question)}</div>${compact ? "" : `<button onclick="if(confirm('Supprimer ce sondage ?'))APP.delPoll('${p.id}')" class="text-slate-300">✕</button>`}</div>
     <div class="mt-3 space-y-2">${p.options.map((o, i) => { const vs = votes.filter((v) => v.choice === i); const pct = Math.round((vs.length / tot) * 100); return `<button onclick="APP.votePoll('${p.id}',${i})" class="press relative block w-full overflow-hidden rounded-2xl border-2 ${mine?.choice === i ? "border-orange-400" : "border-transparent"} bg-slate-100 px-3 py-2.5 text-left">
       <span class="absolute inset-y-0 left-0 bg-orange-200/70" style="width:${votes.length ? pct : 0}%"></span>
-      <span class="relative flex items-center justify-between gap-2 text-sm font-bold"><span>${esc(o)}</span><span class="shrink-0 text-xs">${vs.map((v) => fam(v.fam).emoji).join("")} ${votes.length ? pct + "%" : ""}</span></span></button>`; }).join("")}</div>
-    <div class="mt-2 text-xs text-slate-400">${votes.length}/${fams().length} familles ont répondu · par ${fam(p.by).emoji}</div></div>`;
+      <span class="relative flex items-center justify-between gap-2 text-sm font-bold"><span>${esc(o)}</span><span class="shrink-0 text-xs">${vs.map((v) => fi(fam(v.fam))).join("")} ${votes.length ? pct + "%" : ""}</span></span></button>`; }).join("")}</div>
+    <div class="mt-2 text-xs text-slate-400">${votes.length}/${fams().length} familles ont répondu · par ${fi(fam(p.by))}</div></div>`;
 }
 function viewPolls() {
   const list = [...S.data.polls].sort((a, b) => b.createdAt - a.createdAt);
@@ -2339,7 +2365,7 @@ function viewDefis() {
   ${card(ranking.map((r, i) => `<div class="flex items-center gap-3 border-t border-slate-100 py-2.5 first:border-0"><span class="w-8 text-center text-2xl">${r.pts > 0 && medals[i] ? medals[i] : `<span class="text-sm font-black text-slate-400">${i + 1}</span>`}</span><span class="flex-1">${famChip(r.f.id)}</span><span class="text-lg font-black">${r.pts} pts</span></div>`).join(""))}
   <div class="mb-2 mt-5 flex items-center justify-between"><div class="font-black">🏆 Les défis</div><button onclick="APP.newDefi()" class="rounded-full bg-orange-500 px-3 py-1.5 text-xs font-bold text-white">＋ Défi</button></div>
   <div class="space-y-2">${S.data.challenges.map((c) => { const ps = S.data.points.filter((p) => p.challengeId === c.id); return `<div class="rounded-2xl bg-white p-3 shadow-sm"><div class="flex items-center justify-between gap-2"><div class="font-bold">${esc(c.title)}</div><button onclick="APP.givePoints('${c.id}')" class="press shrink-0 rounded-xl bg-amber-100 px-3 py-2 text-xs font-black text-amber-800">＋ Points</button></div>
-    ${ps.length ? `<div class="mt-1 flex flex-wrap gap-1">${ps.map((p) => `<span class="rounded-full bg-slate-100 px-2 py-0.5 text-xs font-bold">${fam(p.fam).emoji} +${p.pts}</span>`).join("")}</div>` : `<div class="text-xs text-slate-400">Pas encore de points</div>`}</div>`; }).join("") || `<p class="text-sm text-slate-500">Aucun défi pour l'instant. Pioche une idée :</p>`}</div>
+    ${ps.length ? `<div class="mt-1 flex flex-wrap gap-1">${ps.map((p) => `<span class="rounded-full bg-slate-100 px-2 py-0.5 text-xs font-bold">${fi(fam(p.fam))} +${p.pts}</span>`).join("")}</div>` : `<div class="text-xs text-slate-400">Pas encore de points</div>`}</div>`; }).join("") || `<p class="text-sm text-slate-500">Aucun défi pour l'instant. Pioche une idée :</p>`}</div>
   <div class="mt-3 flex flex-wrap gap-2">${DEFI_IDEAS.filter((d) => !used.has(d)).map((d) => `<button onclick="APP.addDefi('${esc(d).replace(/'/g, "\\'")}')" class="press rounded-full bg-white px-3 py-2 text-xs font-bold shadow-sm">${esc(d)}</button>`).join("")}</div>`;
 }
 function newDefi() { sheet(`<h2 class="text-xl font-black">Nouveau défi</h2><form onsubmit="event.preventDefault();APP.addDefi(this.t.value.trim());APP.closeSheet()" class="mt-4 space-y-3">${field("t", "Nom du défi", "", "Ex : 🏊 Course de natation", true)}<button class="press w-full rounded-2xl bg-slate-900 py-4 font-bold text-white">Créer</button></form>`); }
@@ -2348,7 +2374,7 @@ function givePoints(cid) {
   const c = S.data.challenges.find((x) => x.id === cid);
   sheet(`<h2 class="text-xl font-black">${esc(c.title)}</h2><p class="text-sm text-slate-500">Qui gagne des points ?</p>
   <form onsubmit="APP.savePoints(event,'${cid}')" class="mt-4 space-y-4">
-    <div class="grid grid-cols-2 gap-2">${fams().map((f) => `<label class="cursor-pointer"><input type="radio" name="fam" value="${f.id}" class="peer hidden" required><span class="block rounded-2xl bg-slate-100 p-3 text-sm font-bold peer-checked:bg-slate-900 peer-checked:text-white">${f.emoji} ${esc(f.name)}</span></label>`).join("")}</div>
+    <div class="grid grid-cols-2 gap-2">${fams().map((f) => `<label class="cursor-pointer"><input type="radio" name="fam" value="${f.id}" class="peer hidden" required><span class="block rounded-2xl bg-slate-100 p-3 text-sm font-bold peer-checked:bg-slate-900 peer-checked:text-white">${fi(f)} ${esc(f.name)}</span></label>`).join("")}</div>
     <div class="grid grid-cols-3 gap-2">${[[5, "🥇 5"], [3, "🥈 3"], [1, "🥉 1"]].map(([v, l], i) => `<label class="cursor-pointer"><input type="radio" name="pts" value="${v}" ${i === 0 ? "checked" : ""} class="peer hidden"><span class="block rounded-2xl bg-slate-100 py-3 text-center font-black peer-checked:bg-amber-400">${l} pts</span></label>`).join("")}</div>
     <button class="press w-full rounded-2xl bg-slate-900 py-4 font-bold text-white">Donner les points</button></form>`);
 }
@@ -2389,7 +2415,7 @@ function viewSuivi(embedded) {
   return `${embedded ? `<div class="mb-2 mt-5 px-1 text-xs font-black uppercase tracking-wider text-slate-400">📋 Suivi des familles · ${fs.length} familles · ${adults.length} adultes</div>` : back("Suivi des familles", `${fs.length} famille${fs.length > 1 ? "s" : ""} · ${adults.length} adultes`)}
   <div class="mb-3 grid grid-cols-3 gap-2 text-center">${[["👋", "Connectés", ok("seen")], ["📱", "Appli installée", ok("installed")], ["🔔", "Notifications", ok("notif")]].map(([i, l, n]) => `<div class="rounded-2xl bg-white p-3 shadow-sm"><div class="text-xl">${i}</div><div class="text-xl font-black ${n === adults.length ? "text-emerald-600" : "text-orange-600"}">${n}/${adults.length}</div><div class="text-[11px] font-bold text-slate-500">${l}</div></div>`).join("")}</div>
   ${late.length ? `<button onclick="APP.remindAll()" class="press mb-3 w-full rounded-2xl bg-orange-500 py-4 font-black text-white shadow-lg shadow-orange-500/30">📩 Relancer les ${late.length} famille${late.length > 1 ? "s" : ""} en retard</button>` : `<div class="mb-3 rounded-2xl bg-emerald-50 p-3 text-center font-bold text-emerald-700">🎉 Tout le monde est à jour !</div>`}
-  <div class="space-y-3">${fs.map((f) => { const todo = famTodo(f); return card(`<div class="flex items-center justify-between"><div class="font-black">${f.emoji || "🙂"} ${esc(f.name)}</div>${todo.length ? `<button onclick="APP.remindFam('${f.id}')" class="press rounded-xl bg-orange-50 px-3 py-2 text-xs font-black text-orange-700">📩 Relancer</button>` : `<span class="text-sm font-bold text-emerald-600">✅ OK</span>`}</div>
+  <div class="space-y-3">${fs.map((f) => { const todo = famTodo(f); return card(`<div class="flex items-center justify-between"><div class="font-black">${fi(f)} ${esc(f.name)}</div>${todo.length ? `<button onclick="APP.remindFam('${f.id}')" class="press rounded-xl bg-orange-50 px-3 py-2 text-xs font-black text-orange-700">📩 Relancer</button>` : `<span class="text-sm font-bold text-emerald-600">✅ OK</span>`}</div>
     ${(f.members || []).map((m) => { const st = personStatus(m); return `<div class="mt-2 flex flex-wrap items-center gap-1.5 border-t border-slate-100 pt-2"><span class="mr-1 font-bold">${m.type === "enfant" ? "🧒" : "🧑"} ${esc(m.name)}</span>${m.type === "enfant" ? pill(!!m.birth, "date de naissance") : `${pill(!!st.seen, "connecté")}${pill(st.installed, "installée")}${pill(st.notif, "notifs")}`}${st.at ? `<span class="ml-auto text-[11px] text-slate-400">${st.os || ""} · ${geoAgo(st.at)}</span>` : ""}</div>`; }).join("") || `<p class="mt-2 text-sm text-rose-600">Aucun membre ajouté</p>`}
     ${todo.length ? `<div class="mt-2 rounded-xl bg-amber-50 p-2 text-xs text-amber-900">À faire : ${todo.map(esc).join(" · ")}</div>` : ""}`); }).join("")}</div>
   <button onclick="APP.refreshStatus()" class="mt-3 w-full py-2 text-sm font-bold text-slate-500">🔄 Actualiser</button>
@@ -2545,7 +2571,7 @@ function viewMessages() {
   let lastDay = "";
   return `${back("Messages", "Les infos rapides du groupe")}
   <div class="space-y-2 pb-36">${list.map((m) => { const mine = m.fam === S.me; const p = person(m.person); const day = new Date(m.at).toLocaleDateString("fr-CH", { weekday: "long", day: "numeric", month: "long" }); const sep = day !== lastDay ? `<div class="py-2 text-center text-[11px] font-bold capitalize text-slate-400">${day}</div>` : ""; lastDay = day; return `${sep}<div class="flex ${mine ? "justify-end" : ""}"><div class="max-w-[80%] rounded-2xl px-3 py-2 shadow-sm ${mine ? "rounded-br-md bg-orange-500 text-white" : "rounded-bl-md bg-white"}">
-    ${mine ? "" : `<div class="text-[11px] font-bold" style="color:${fam(m.fam).color}">${fam(m.fam).emoji} ${esc(p ? p.name : fam(m.fam).name)}</div>`}
+    ${mine ? "" : `<div class="text-[11px] font-bold" style="color:${fam(m.fam).color}">${fi(fam(m.fam))} ${esc(p ? p.name : fam(m.fam).name)}</div>`}
     <div class="whitespace-pre-line text-[15px]">${m.important ? "📢 " : ""}${esc(m.text)}</div>
     <div class="mt-0.5 flex items-center justify-end gap-2 text-[10px] ${mine ? "text-white/70" : "text-slate-400"}">${new Date(m.at).toLocaleTimeString("fr-CH", { hour: "2-digit", minute: "2-digit" })}${mine ? `<button onclick="APP.delMsg('${m.id}')">✕</button>` : ""}</div></div></div>`; }).join("") || card(`<p class="py-4 text-center text-slate-500">Pas encore de message. Lance la discussion 👋</p>`)}<div id="msgEnd"></div></div>
   <form onsubmit="APP.sendMsg(event)" class="fixed inset-x-0 bottom-[68px] z-30 border-t border-slate-200 bg-white/95 px-3 py-2 backdrop-blur safe-b">
@@ -2565,7 +2591,7 @@ function lastMsgCard() {
   const m = [...S.data.messages].sort((a, b) => b.at - a.at)[0];
   if (!m || Date.now() - m.at > 3 * 86400000) return "";
   const p = person(m.person);
-  return `<button onclick="APP.go('more','msgs')" class="press flex w-full items-center gap-3 rounded-3xl bg-white p-4 text-left shadow-sm"><span class="text-3xl">💬</span><span class="min-w-0 flex-1"><span class="block text-xs font-bold" style="color:${fam(m.fam).color}">${fam(m.fam).emoji} ${esc(p ? p.name : fam(m.fam).name)}</span><span class="block truncate font-semibold">${m.important ? "📢 " : ""}${esc(m.text)}</span></span><span class="text-slate-300">›</span></button>`;
+  return `<button onclick="APP.go('more','msgs')" class="press flex w-full items-center gap-3 rounded-3xl bg-white p-4 text-left shadow-sm"><span class="text-3xl">💬</span><span class="min-w-0 flex-1"><span class="block text-xs font-bold" style="color:${fam(m.fam).color}">${fi(fam(m.fam))} ${esc(p ? p.name : fam(m.fam).name)}</span><span class="block truncate font-semibold">${m.important ? "📢 " : ""}${esc(m.text)}</span></span><span class="text-slate-300">›</span></button>`;
 }
 
 // ---------- 8. Corbeille & admin ----------
@@ -2579,7 +2605,7 @@ function trashTitle(t) { const x = t.item || {}; return x.title || x.label || x.
 function viewTrash() {
   if (!S.trash) { viewTrashLoad(); return `${back("Corbeille", "")}<p class="py-8 text-center text-slate-400">Chargement…</p>`; }
   return `${back("Corbeille", "Restaure ce qui a été supprimé par erreur")}
-  <div class="space-y-2">${S.trash.map((t) => `<div class="flex items-center gap-3 rounded-2xl bg-white p-3 shadow-sm"><div class="min-w-0 flex-1"><div class="text-[11px] font-bold text-slate-400">${COL_LABEL[t.col] || t.col} · ${new Date(t.deleted).toLocaleString("fr-CH", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}${t.by ? ` · ${fam(t.by).emoji}` : ""}</div><div class="truncate font-bold">${esc(trashTitle(t))}</div></div>
+  <div class="space-y-2">${S.trash.map((t) => `<div class="flex items-center gap-3 rounded-2xl bg-white p-3 shadow-sm"><div class="min-w-0 flex-1"><div class="text-[11px] font-bold text-slate-400">${COL_LABEL[t.col] || t.col} · ${new Date(t.deleted).toLocaleString("fr-CH", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}${t.by ? ` · ${fi(fam(t.by))}` : ""}</div><div class="truncate font-bold">${esc(trashTitle(t))}</div></div>
     <button onclick="APP.restore('${t.col}','${t.id}')" class="press shrink-0 rounded-xl bg-emerald-500 px-3 py-2 text-xs font-bold text-white">↩︎ Restaurer</button></div>`).join("") || card(`<p class="py-4 text-center text-slate-500">La corbeille est vide ✨</p>`)}</div>`;
 }
 async function restore(col, id) {
@@ -2660,7 +2686,7 @@ const BET_IDEAS = [
 ];
 const BET_TYPES = { person: "👤 Une personne", number: "🔢 Un nombre", family: "👨‍👩‍👧 Une famille" };
 const betWho = () => (S.mePerson && S.mePerson !== "skip" ? S.mePerson : S.me);
-const whoLabel = (w) => { const p = person(w); if (p) return `${fam(p.fam).emoji} ${esc(p.name)}`; const f = fams().find((x) => x.id === w); return f ? `${f.emoji} ${esc(f.name)}` : "?"; };
+const whoLabel = (w) => { const p = person(w); if (p) return `${fi(fam(p.fam))} ${esc(p.name)}`; const f = fams().find((x) => x.id === w); return f ? `${fi(f)} ${esc(f.name)}` : "?"; };
 const betAnswers = (bid) => S.data.betanswers.filter((a) => a.betId === bid);
 const myBet = (bid) => S.data.betanswers.find((a) => a.betId === bid && a.who === betWho());
 function betWinners(b) {
@@ -2712,8 +2738,8 @@ function saveBet(e) { e.preventDefault(); const f = e.target; closeSheet(); addB
 function addBet(question, type) { if (!question) return; save("bets", { id: uid(), question, type, by: S.me, createdAt: Date.now(), result: null }, true); toast("🔮 Pronostic créé"); notify("🔮 Nouveau pronostic", question); }
 function addBetIdea(i) { const x = BET_IDEAS[i]; addBet(x.q, x.type); }
 function choicesFor(type) {
-  if (type === "family") return fams().map((f) => [f.id, `${f.emoji} ${f.name}`]);
-  return fams().flatMap((f) => (f.members || []).map((m) => [m.id, `${f.emoji} ${m.name}`]));
+  if (type === "family") return fams().map((f) => [f.id, `${fi(f)} ${f.name}`]);
+  return fams().flatMap((f) => (f.members || []).map((m) => [m.id, `${fi(f)} ${m.name}`]));
 }
 function answerBet(bid) {
   const b = S.data.bets.find((x) => x.id === bid); const mine = myBet(bid);
@@ -2766,7 +2792,7 @@ function viewFamSpace() {
   const f = myFam();
   const seg = (id, l, n) => `<button onclick="APP.famTab('${id}')" class="press flex-1 rounded-xl py-2.5 text-sm font-bold ${tab === id ? "bg-white shadow-sm" : "text-slate-500"}">${l}${n ? ` <span class="text-xs text-slate-400">${n}</span>` : ""}</button>`;
   const v = famItems("valise"), a = famItems("achats");
-  return `${back(`${f.emoji} Espace ${esc(f.name)}`, "")}
+  return `${back(`${fi(f)} Espace ${esc(f.name)}`, "")}
   <div class="-mt-3 mb-4 flex items-start gap-2 rounded-2xl bg-amber-50 p-3 text-sm text-amber-900"><span class="text-lg">🔒</span><span><b>Page personnelle de ${esc(f.name)}.</b> Les autres familles ne la voient pas dans l'appli. Tous les membres de votre famille peuvent la compléter.</span></div>
   <div class="mb-4 flex gap-1 rounded-2xl bg-slate-200/70 p-1">${seg("valise", "🧳 Valises", `${v.filter((x) => x.done).length}/${v.length}`)}${seg("achats", "🛍️ Achats", a.filter((x) => !x.done).length ? `${a.filter((x) => !x.done).length}` : "")}</div>
   ${tab === "valise" ? famPacking(v) : famShopping(a)}`;
@@ -2860,7 +2886,7 @@ function resetPacking() { if (!confirm("Tout décocher pour refaire les valises 
 function famSpaceCard() {
   const v = famItems("valise"), a = famItems("achats").filter((x) => !x.done);
   const f = myFam();
-  return `<button onclick="APP.go('more','famspace')" class="press flex w-full items-center gap-4 rounded-3xl bg-white p-4 text-left shadow-sm" style="border-left:6px solid ${f.color}"><span class="text-3xl">${f.emoji}</span><span class="flex-1"><span class="block font-black">Espace ${esc(f.name)} 🔒</span><span class="text-sm text-slate-500">🧳 ${v.length ? `${v.filter((x) => x.done).length}/${v.length} prêts` : "Valises à préparer"}${a.length ? ` · 🛍️ ${a.length} à acheter` : ""}</span></span><span class="text-xl text-slate-300">›</span></button>`;
+  return `<button onclick="APP.go('more','famspace')" class="press flex w-full items-center gap-4 rounded-3xl bg-white p-4 text-left shadow-sm" style="border-left:6px solid ${f.color}"><span class="text-3xl">${fi(f)}</span><span class="flex-1"><span class="block font-black">Espace ${esc(f.name)} 🔒</span><span class="text-sm text-slate-500">🧳 ${v.length ? `${v.filter((x) => x.done).length}/${v.length} prêts` : "Valises à préparer"}${a.length ? ` · 🛍️ ${a.length} à acheter` : ""}</span></span><span class="text-xl text-slate-300">›</span></button>`;
 }
 // =====================================================================
 
@@ -2906,7 +2932,7 @@ function viewGeo() {
     <p class="mt-3 rounded-2xl bg-sky-50 p-3 text-xs text-sky-900">ℹ️ Chacun choisit d'activer ou non. La position se met à jour <b>quand l'appli est ouverte</b> (pas en arrière-plan) et disparaît après 12 h. Tu peux la masquer à tout moment.</p>`)}
   <div class="relative mt-3 h-[45vh] overflow-hidden rounded-3xl bg-slate-200 shadow-sm"><div id="geomap" class="absolute inset-0"></div><div class="absolute bottom-3 right-3 z-[500]">${styleBtn()}</div></div>
   ${list.length ? card(list.map((l) => { const p = person(l.who), f = fam(l.fam) || {}, km = v.lat ? geoKm(v.lat, v.lon, l.lat, l.lon) : null;
-    return `<div class="flex items-center gap-3 border-t border-slate-100 py-2.5 first:border-0"><span class="text-2xl">${f.emoji || "🙂"}</span><div class="flex-1"><div class="font-bold">${esc(p.name)}</div><div class="text-xs text-slate-500">${km != null ? (km < 0.2 ? "🏡 À la villa" : `${km < 10 ? km.toFixed(1) : Math.round(km)} km de la villa`) : ""} · ${geoAgo(l.at)}</div></div><a href="https://maps.apple.com/?daddr=${l.lat},${l.lon}" target="_blank" class="press rounded-xl bg-slate-100 px-3 py-2 text-xs font-bold">🧭 Y aller</a></div>`; }).join(""), "mt-3")
+    return `<div class="flex items-center gap-3 border-t border-slate-100 py-2.5 first:border-0"><span class="text-2xl">${fi(f)}</span><div class="flex-1"><div class="font-bold">${esc(p.name)}</div><div class="text-xs text-slate-500">${km != null ? (km < 0.2 ? "🏡 À la villa" : `${km < 10 ? km.toFixed(1) : Math.round(km)} km de la villa`) : ""} · ${geoAgo(l.at)}</div></div><a href="https://maps.apple.com/?daddr=${l.lat},${l.lon}" target="_blank" class="press rounded-xl bg-slate-100 px-3 py-2 text-xs font-bold">🧭 Y aller</a></div>`; }).join(""), "mt-3")
   : `<p class="mt-3 text-center text-sm text-slate-400">Personne ne partage sa position pour l'instant.</p>`}`;
 }
 async function initGeoMap() {
@@ -2916,7 +2942,7 @@ async function initGeoMap() {
   const pin = (html, cls) => `<div style="transform:translate(-50%,-100%)" class="whitespace-nowrap rounded-full ${cls} px-2 py-1 text-xs font-bold shadow-lg">${html}</div>`;
   map.add(v.lat, v.lon, pin("🏡 Villa", "bg-slate-900 text-white"), null, 1000);
   const pts = [[v.lat, v.lon]];
-  geoList().forEach((l) => { const p = person(l.who), f = fam(l.fam) || {}; map.add(l.lat, l.lon, pin(`${f.emoji || "🙂"} ${esc(p.name)}`, l.who === meWho() ? "bg-orange-500 text-white" : "bg-white")); pts.push([l.lat, l.lon]); });
+  geoList().forEach((l) => { const p = person(l.who), f = fam(l.fam) || {}; map.add(l.lat, l.lon, pin(`${fi(f)} ${esc(p.name)}`, l.who === meWho() ? "bg-orange-500 text-white" : "bg-white")); pts.push([l.lat, l.lon]); });
   map.fit(pts, 40);
 }
 
@@ -2970,7 +2996,7 @@ function viewBeaches() {
   ${calm ? `<button onclick="APP.openBeach('${calm.id}')" class="press mb-3 flex w-full items-center gap-3 rounded-2xl bg-gradient-to-r from-sky-500 to-cyan-400 p-3 text-left text-white shadow-sm"><span class="text-3xl">🏆</span><span class="min-w-0 flex-1"><span class="block text-[11px] font-bold uppercase text-white/80">La plus calme en ce moment</span><span class="block truncate font-black">${esc(calm.name)}</span></span><span class="text-sm font-bold">${S.beachCond[calm.id].wave != null ? `🌊 ${S.beachCond[calm.id].wave.toFixed(1)} m` : ""} 💨 ${Math.round(S.beachCond[calm.id].wind || 0)}</span></button>` : ""}
   <div class="mb-3 flex gap-1 rounded-2xl bg-slate-200/70 p-1">${seg("best", "🏆 Meilleures")}${seg("near", "🚗 Plus proches")}${seg("calm", "🌊 Plus calmes")}</div>
   ${chipRow(BFILTERS, (S.bF ||= new Set()), "bFilter")}
-  ${S.bMap ? `<div class="relative -mx-4 overflow-hidden bg-slate-200" style="height:calc(100dvh - 330px);min-height:360px"><div id="bmap" class="absolute inset-0"></div><div class="absolute bottom-3 right-3 z-[500]">${styleBtn()}</div></div>` : `<div class="space-y-2">${list.map((b, i) => { const c = (S.beachCond || {})[b.id], v = votesOf(b.id); const lovers = v.list.filter((x) => x.value > 0).map((x) => fam(x.familyId).emoji || "🙂");
+  ${S.bMap ? `<div class="relative -mx-4 overflow-hidden bg-slate-200" style="height:calc(100dvh - 330px);min-height:360px"><div id="bmap" class="absolute inset-0"></div><div class="absolute bottom-3 right-3 z-[500]">${styleBtn()}</div></div>` : `<div class="space-y-2">${list.map((b, i) => { const c = (S.beachCond || {})[b.id], v = votesOf(b.id); const lovers = v.list.filter((x) => x.value > 0).map((x) => fi(fam(x.familyId)));
     return `<div onclick="APP.openBeach('${b.id}')" class="press flex cursor-pointer items-center gap-3 rounded-2xl bg-white p-2.5 shadow-sm">
       <div class="relative h-16 w-16 shrink-0 overflow-hidden rounded-xl bg-gradient-to-br from-sky-400 to-cyan-300" data-bimg="${b.id}">${imgCache["plage:" + b.id] ? `<img src="${esc(imgCache["plage:" + b.id])}" referrerpolicy="no-referrer" loading="lazy" class="h-full w-full object-cover" onerror="this.remove()">` : `<div class="grid h-full place-items-center text-3xl">🏖️</div>`}${sort === "best" ? `<span class="absolute left-1 top-1 grid h-5 min-w-5 place-items-center rounded-full ${i < 3 ? "bg-amber-400 text-slate-900" : "bg-black/60 text-white"} px-1 text-[11px] font-black">${i + 1}</span>` : ""}</div>
       <div class="min-w-0 flex-1"><div class="truncate font-bold">${esc(b.name)}</div><div class="truncate text-xs text-slate-500">${esc(b.town)} · ${FOULE[b.foule]}</div>
@@ -3187,7 +3213,7 @@ async function clubAdminBlock(inSheet) {
   let m = {}; try { m = (await api("GET", null, "", "/api/club/admin")).members || {}; } catch { el.innerHTML = `<p class="rounded-2xl bg-rose-50 p-3 text-sm text-rose-700">🔐 Mode admin expiré : entre à nouveau le code admin.</p>`; return; }
   el.innerHTML = `<div class="${inSheet ? "" : "rounded-3xl bg-stone-900 p-4"} text-white"><div class="flex items-center justify-between"><div class="font-black">🦉 Le Club · touche un prénom pour l'ajouter ou le retirer</div><span class="shrink-0 text-xs text-white/50">${Object.keys(m).length} membre${Object.keys(m).length > 1 ? "s" : ""}</span></div>
     <p class="mt-1 text-xs text-white/60">Secret : appui long 3 s sur 🏡 dans l'accueil. Les non-membres ne voient rien.</p>
-    <div class="mt-3 flex flex-wrap gap-1.5">${fams().flatMap((f) => (f.members || []).filter((x) => x.type !== "enfant").map((x) => `<button onclick="APP.clubToggle('${x.id}')" class="press rounded-full px-3 py-2 text-sm font-bold ${m[x.id] ? "bg-amber-400 text-amber-950" : "bg-white/10 text-white/70"}">${m[x.id] ? `N°${String(m[x.id].n).padStart(3, "0")} ` : ""}${esc(x.name)} <span class="opacity-60">${f.emoji || ""}</span></button>`)).join("")}</div></div>`;
+    <div class="mt-3 flex flex-wrap gap-1.5">${fams().flatMap((f) => (f.members || []).filter((x) => x.type !== "enfant").map((x) => `<button onclick="APP.clubToggle('${x.id}')" class="press rounded-full px-3 py-2 text-sm font-bold ${m[x.id] ? "bg-amber-400 text-amber-950" : "bg-white/10 text-white/70"}">${m[x.id] ? `N°${String(m[x.id].n).padStart(3, "0")} ` : ""}${esc(x.name)} <span class="opacity-60">${fi(f)}</span></button>`)).join("")}</div></div>`;
   CLUB.admin = m;
 }
 async function clubToggle(id) {
@@ -3228,7 +3254,7 @@ function newRound() {
       ${field("note", "Où et quand ?", "", "Ex : Apéro sur la terrasse, 19h")}
       <div><div class="mb-2 text-sm font-bold text-slate-600">🙋 Inviter quelqu'un à m'aider (facultatif)</div>
         <div class="flex flex-wrap gap-2"><label class="cursor-pointer"><input type="radio" name="helper" value="" checked class="peer hidden"><span class="block rounded-full bg-slate-100 px-3 py-2 text-sm font-bold peer-checked:bg-slate-900 peer-checked:text-white">Personne</span></label>
-        ${ps.map((p) => `<label class="cursor-pointer"><input type="radio" name="helper" value="${p.id}" class="peer hidden"><span class="block rounded-full bg-slate-100 px-3 py-2 text-sm font-bold peer-checked:bg-orange-500 peer-checked:text-white">${fam(p.fam).emoji || "🙂"} ${esc(p.name)}</span></label>`).join("")}</div></div>
+        ${ps.map((p) => `<label class="cursor-pointer"><input type="radio" name="helper" value="${p.id}" class="peer hidden"><span class="block rounded-full bg-slate-100 px-3 py-2 text-sm font-bold peer-checked:bg-orange-500 peer-checked:text-white">${fi(fam(p.fam))} ${esc(p.name)}</span></label>`).join("")}</div></div>
       <button class="press w-full rounded-2xl bg-orange-500 py-4 text-lg font-black text-white shadow-lg shadow-orange-500/30">🔔 Lancer la tournée</button></form>`);
 }
 async function startRound(e) {
@@ -3383,7 +3409,7 @@ const installCard = () => isStandalone() || ls.get("vac_install_dismiss") ? "" :
   <div class="mt-3 grid grid-cols-3 gap-2"><button onclick="APP.installTip()" class="press col-span-2 rounded-xl bg-orange-500 py-2.5 text-sm font-bold">Comment faire ?</button><button onclick="localStorage.setItem('vac_install_dismiss','1');APP.go('home')" class="rounded-xl bg-white/10 py-2.5 text-xs font-bold">C'est fait</button></div></div>`;
 
 // ---------- Démarrage ----------
-window.APP = { listVote, voteMode: (v) => { S.voteList = v; try { localStorage.setItem('vac_votelist', v ? '1' : ''); } catch {} renderView(); }, setLive, simReset, expPickAct, expActInfo, whenOk, slotAll, slotFam, pickWhen, doShare, slotSheet, slotGo, simStart, simStop, simAs, simBackToMe, simPanel, clubDown: clubPressStart, clubUp: clubPressEnd, clubStart, clubOrder, clubHelp, clubClose, clubToggle, openBeach, reportJelly, beachToPlan, parkTip, bSort: (k) => { S.bSort = k; renderView(); }, bFilter: (k) => { toggleIn((S.bF ||= new Set()), k); renderView(); }, bMap: () => { S.bView = S.bView === "map" ? "list" : "map"; renderView(); }, bView: (v) => { S.bView = v; renderView(); window.scrollTo({ top: 0 }); }, bDeck, bUnskip: () => { S.bSkip = []; renderView(); }, rxAdd, rxUndo, rxAnalyze, rxReset, openReceipt, rxZoom, rxSearch: (v) => { S.rxq = v; clearTimeout(S._rxt); S._rxt = setTimeout(() => { renderView(); const i = document.querySelector('input[oninput*=rxSearch]'); if (i) { i.focus(); i.setSelectionRange(v.length, v.length); } }, 300); }, mapStyle: () => CUR_MAP && CUR_MAP.style(), roundFor: (rid, pid) => { S.roundFor = pid; openRound(rid); }, rsvpToggle, rsvpAll, copyAdminLink, remindFam, remindAll, refreshStatus: () => { S.status = null; renderView(); }, mapVilla, mapMe, mapKind: (k) => { const f = mapF(); f.has(k) ? f.delete(k) : f.add(k); renderView(); }, planOuting, saveOuting, rsvpNo, copyBooking, searchAny, quickHeart, guideOS: setGuideOS, nativeInstall, testNotif, geoToggle, geoRefresh, newRound, startRound, openRound, orderDrink, helpRound, serveRound, addSelf, onbStep, famType, famPick, installTip, famTab: (t) => { S.famTab = t; renderView(); }, addFamItem, fillPacking, toggleFamItem, buyFamItem, saveBuy, assignFamItem, setFamWho, resetPacking, newBet, saveBet, addBetIdea, answerBet, saveAnswer, revealBet, saveResult, setKind: (k) => { S.kind = k; S.actTab = null; S.actF = new Set(); renderView(); }, toggleShare, pickVis, pickLvl, shareInvite, expenseFromAct, enableNotifs, disableNotifs, sendMsg, delMsg, restore, adminSheet, adminLogin, delFamily, autoChores, takeChore, startOnboarding, onbNext, onbAdd, onbDel, onbMe, onbBack, onbCancel, onbFinish, onbDone, pickPersonScreen, pickPerson, shopType, shopSubmit, addShopItem, lpStart, lpEnd, tileTap, editShop, saveShopSpec, pickDur, editMeal, saveMeal, autoMeals, choreDay: (d) => { S.choreDay = d; renderView(); }, toggleChore, swapChore, setChore, editTrip, saveTrip, addPayment, savePayment, editVillaPrice, saveVillaPrice, newPoll, savePoll, votePoll, delPoll, newDefi, addDefi, givePoints, savePoints, planMode: (m) => { S.planMode = m; renderView(); }, actTab: (t) => { S.tab = "acts"; S.actTab = t; renderView(); window.scrollTo({ top: 0 }); }, deckVote, deckSkip, unskip, openIdea, showDetails, pickCat, pasteLink, go, login, pick, switchFam, filter: (f) => { toggleIn(actF(), f); renderView(); }, vote, openPropose, fetchPreview, calcRoute, submitAct, proposeIdea,
+window.APP = { famLogo, famLogoDel, listVote, voteMode: (v) => { S.voteList = v; try { localStorage.setItem('vac_votelist', v ? '1' : ''); } catch {} renderView(); }, setLive, simReset, expPickAct, expActInfo, whenOk, slotAll, slotFam, pickWhen, doShare, slotSheet, slotGo, simStart, simStop, simAs, simBackToMe, simPanel, clubDown: clubPressStart, clubUp: clubPressEnd, clubStart, clubOrder, clubHelp, clubClose, clubToggle, openBeach, reportJelly, beachToPlan, parkTip, bSort: (k) => { S.bSort = k; renderView(); }, bFilter: (k) => { toggleIn((S.bF ||= new Set()), k); renderView(); }, bMap: () => { S.bView = S.bView === "map" ? "list" : "map"; renderView(); }, bView: (v) => { S.bView = v; renderView(); window.scrollTo({ top: 0 }); }, bDeck, bUnskip: () => { S.bSkip = []; renderView(); }, rxAdd, rxUndo, rxAnalyze, rxReset, openReceipt, rxZoom, rxSearch: (v) => { S.rxq = v; clearTimeout(S._rxt); S._rxt = setTimeout(() => { renderView(); const i = document.querySelector('input[oninput*=rxSearch]'); if (i) { i.focus(); i.setSelectionRange(v.length, v.length); } }, 300); }, mapStyle: () => CUR_MAP && CUR_MAP.style(), roundFor: (rid, pid) => { S.roundFor = pid; openRound(rid); }, rsvpToggle, rsvpAll, copyAdminLink, remindFam, remindAll, refreshStatus: () => { S.status = null; renderView(); }, mapVilla, mapMe, mapKind: (k) => { const f = mapF(); f.has(k) ? f.delete(k) : f.add(k); renderView(); }, planOuting, saveOuting, rsvpNo, copyBooking, searchAny, quickHeart, guideOS: setGuideOS, nativeInstall, testNotif, geoToggle, geoRefresh, newRound, startRound, openRound, orderDrink, helpRound, serveRound, addSelf, onbStep, famType, famPick, installTip, famTab: (t) => { S.famTab = t; renderView(); }, addFamItem, fillPacking, toggleFamItem, buyFamItem, saveBuy, assignFamItem, setFamWho, resetPacking, newBet, saveBet, addBetIdea, answerBet, saveAnswer, revealBet, saveResult, setKind: (k) => { S.kind = k; S.actTab = null; S.actF = new Set(); renderView(); }, toggleShare, pickVis, pickLvl, shareInvite, expenseFromAct, enableNotifs, disableNotifs, sendMsg, delMsg, restore, adminSheet, adminLogin, delFamily, autoChores, takeChore, startOnboarding, onbNext, onbAdd, onbDel, onbMe, onbBack, onbCancel, onbFinish, onbDone, pickPersonScreen, pickPerson, shopType, shopSubmit, addShopItem, lpStart, lpEnd, tileTap, editShop, saveShopSpec, pickDur, editMeal, saveMeal, autoMeals, choreDay: (d) => { S.choreDay = d; renderView(); }, toggleChore, swapChore, setChore, editTrip, saveTrip, addPayment, savePayment, editVillaPrice, saveVillaPrice, newPoll, savePoll, votePoll, delPoll, newDefi, addDefi, givePoints, savePoints, planMode: (m) => { S.planMode = m; renderView(); }, actTab: (t) => { S.tab = "acts"; S.actTab = t; renderView(); window.scrollTo({ top: 0 }); }, deckVote, deckSkip, unskip, openIdea, showDetails, pickCat, pasteLink, go, login, pick, switchFam, filter: (f) => { toggleIn(actF(), f); renderView(); }, vote, openPropose, fetchPreview, calcRoute, submitAct, proposeIdea,
   openAct, editAct, delAct, rsvp, addCom, delCom, openSchedule, unschedule, pickForSlot, exportIcs, openExpense, submitExpense,
   toggleShop, clearShop, editVilla, saveVilla, editFam, saveFam, editMember, saveMember, delMember, uploadPhotos, viewPhoto, closeViewer, setCover, delPhoto, viewUrl, fetchListingPhotos, closeSheet, remove, installTip };
 

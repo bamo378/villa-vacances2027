@@ -153,7 +153,7 @@ async function handlePhoto(req, env, ctx) {
       env.DB.prepare("INSERT OR REPLACE INTO items (col, id, data, updated) VALUES ('photos', ?1, ?2, ?3)").bind(meta.id, JSON.stringify(meta), meta.updatedAt),
       env.DB.prepare("UPDATE meta SET v = v + 1 WHERE k = 'version'"),
     ]);
-    if (meta.album !== "receipt" && !(await isAdmin(req, env))) { let who = ""; try { who = decodeURIComponent(req.headers.get("x-who") || ""); } catch {} ctx.waitUntil(broadcast(env, { title: "📸 Nouvelle photo", body: `${who || "Quelqu'un"} a ajouté une photo (${meta.album === "villa" ? "villa" : "album souvenirs"})` }, null, true)); }
+    if (meta.album !== "receipt" && meta.album !== "logo" && !(await isAdmin(req, env))) { let who = ""; try { who = decodeURIComponent(req.headers.get("x-who") || ""); } catch {} ctx.waitUntil(broadcast(env, { title: "📸 Nouvelle photo", body: `${who || "Quelqu'un"} a ajouté une photo (${meta.album === "villa" ? "villa" : "album souvenirs"})` }, null, true)); }
     return json({ ok: true, item: meta });
   }
   if (req.method === "DELETE") {
