@@ -179,6 +179,20 @@ export default {
         if (pathname === "/api/admin/check") return json({ admin: await isAdmin(req, env) });
         if (pathname.startsWith("/api/push/")) return await handlePush(req, env, json, ctx, isAdmin);
         if (pathname === "/api/preview") return await handlePreview(req, json);
+        if (pathname === "/api/seen" && req.method === "POST") {
+          const b = await req.json();
+          if (!b.person) return json({ ok: false });
+          await env.DB.prepare("CREATE TABLE IF NOT EXISTS seen (person TEXT PRIMARY KEY, fam TEXT, standalone INTEGER, os TEXT, notif TEXT, at INTEGER)").run();
+          await env.DB.prepare("INSERT OR REPLACE INTO seen (person, fam, standalone, os, notif, at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)").bind(String(b.person), String(b.fam || ""), b.standalone ? 1 : 0, String(b.os || "").slice(0, 20), String(b.notif || "").slice(0, 20), Date.now()).run();
+          return json({ ok: true });
+        }
+        if (pathname === "/api/admin/status") {
+          if (!(await isAdmin(req, env))) return json({ error: "Réservé à l'admin" }, 403);
+          await env.DB.prepare("CREATE TABLE IF NOT EXISTS seen (person TEXT PRIMARY KEY, fam TEXT, standalone INTEGER, os TEXT, notif TEXT, at INTEGER)").run();
+          const seen = (await env.DB.prepare("SELECT person, fam, standalone, os, notif, at FROM seen").all()).results;
+          const subs = (await env.DB.prepare("SELECT fam, person, admin, created FROM push_subs").all()).results;
+          return json({ seen, subs });
+        }
         return json({ error: "Introuvable" }, 404);
       } catch (e) {
         console.error(e);

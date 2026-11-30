@@ -69,6 +69,8 @@ function parseJsonLd(html) {
         if (typeof a === "string") out.address = a;
         else out.address = [a.streetAddress, a.postalCode, a.addressLocality].filter(Boolean).join(", ");
       }
+      if (!out.phone && typeof n.telephone === "string") out.phone = n.telephone;
+      if (!out.hours && n.openingHours) out.hours = Array.isArray(n.openingHours) ? n.openingHours.join("; ") : String(n.openingHours);
       if (!out.price && n.offers) {
         const o = Array.isArray(n.offers) ? n.offers[0] : n.offers;
         const p = o && (o.price || o.lowPrice);
@@ -145,8 +147,41 @@ async function wikiImage(q) {
 }
 const looksLikeLogo = (u) => !u || /logo|icon|favicon|\.svg|brand/i.test(u);
 
+async function findPlace(name) {
+  const u = "https://nominatim.openstreetmap.org/search?format=json&limit=1&extratags=1&addressdetails=1&countrycodes=fr,mc,it&accept-language=fr&viewbox=6.2,44.3,7.8,43.3&q=" + encodeURIComponent(name);
+  try {
+    const r = await fetchWithTimeout(u, { headers: { "User-Agent": "vacances-mougins-2027/1.0 (site familial)" } }, 6000);
+    const d = await r.json(); const x = d && d[0]; if (!x) return null;
+    const t = x.extratags || {}, a = x.address || {};
+    return { lat: Number(x.lat), lon: Number(x.lon), place: [a.road && (a.house_number ? a.house_number + " " : "") + a.road, a.town || a.city || a.village].filter(Boolean).join(", ") || x.display_name.split(",").slice(0, 3).join(","),
+      phone: t.phone || t["contact:phone"] || null, url: t.website || t["contact:website"] || null, hours: t.opening_hours || null, osmType: x.type, cls: x.class, cuisine: t.cuisine || null };
+  } catch { return null; }
+}
+async function wikiSummary(q) {
+  try {
+    const u = `https://fr.wikipedia.org/w/api.php?action=query&format=json&generator=search&gsrlimit=1&gsrsearch=${encodeURIComponent(q)}&prop=pageimages|extracts&exintro=1&explaintext=1&exsentences=2&piprop=thumbnail&pithumbsize=900&origin=*`;
+    const r = await fetchWithTimeout(u, { headers: { "User-Agent": "vacances-mougins-2027/1.0 (site familial)" } }, 5000);
+    const d = await r.json(); const pages = d && d.query && d.query.pages;
+    if (pages) for (const k in pages) return { title: pages[k].title, image: pages[k].thumbnail && pages[k].thumbnail.source, extract: pages[k].extract };
+  } catch {}
+  return null;
+}
+
 export async function handlePreview(req, json) {
   const p = new URL(req.url).searchParams;
+  const name = p.get("name");
+  if (name) {
+    const vlat = Number(p.get("vlat") || 43.597), vlon = Number(p.get("vlon") || 7.011);
+    const [pl, wk] = await Promise.all([findPlace(name), wikiSummary(name)]);
+    const res = { title: name };
+    if (pl) Object.assign(res, { lat: pl.lat, lon: pl.lon, place: pl.place, phone: pl.phone, url: pl.url, hours: pl.hours, cuisine: pl.cuisine, isResto: ["restaurant", "fast_food", "cafe", "bar", "pub"].includes(pl.osmType) });
+    if (wk && wk.title && name.toLowerCase().split(/\s+/).some((w) => w.length > 3 && wk.title.toLowerCase().includes(w))) { if (wk.image) res.image = wk.image; if (wk.extract) res.description = wk.extract.slice(0, 300); }
+    if (!res.image && pl && pl.url) {
+      try { const r = await fetchWithTimeout(pl.url, { headers: { "User-Agent": UA, Accept: "text/html" }, redirect: "follow" }, 5000); const html = (await r.text()).slice(0, 800000); const im = meta(html, ["og:image", "twitter:image"]); if (im && !looksLikeLogo(im)) res.image = new URL(im, pl.url).href; if (!res.description) res.description = meta(html, ["og:description", "description"]); } catch {}
+    }
+    if (res.lat != null) Object.assign(res, await route(vlat, vlon, res.lat, res.lon));
+    return json(res);
+  }
   const link = p.get("url");
   const q = p.get("q");
   const vlat = Number(p.get("vlat") || 43.597);
@@ -186,6 +221,8 @@ export async function handlePreview(req, json) {
       const mlon = meta(html, ["place:location:longitude", "og:longitude", "longitude"]);
       if (lat == null && mlat && mlon) { lat = Number(mlat); lon = Number(mlon); }
       if (lat == null && ld.lat) { lat = ld.lat; lon = ld.lon; }
+      if (ld.phone) res.phone = ld.phone;
+      if (ld.hours) res.hours = ld.hours;
       res.place = ld.address || meta(html, ["og:locality", "og:street-address"]) || null;
       res.images = extractImages(html, target.href);
       if (looksLikeLogo(res.image) && res.images.length) res.image = res.images[0];
