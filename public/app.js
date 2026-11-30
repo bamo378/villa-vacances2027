@@ -1169,7 +1169,7 @@ function submitExpense(ev) {
 
 // ---------- Plus ----------
 function viewMore() {
-  const subs = { shop: viewShop, villa: viewVilla, sos: viewSos, beach: viewBeach, fams: viewFams, album: viewAlbum, meals: viewMeals, chores: viewChores, trips: viewTrips, pay: viewPayments, polls: viewPolls, defis: viewDefis, msgs: viewMessages, trash: viewTrash, bets: viewBets, famspace: viewFamSpace, geo: viewGeo, suivi: viewSuivi };
+  const subs = { shop: viewShop, villa: viewVilla, sos: viewSos, beach: viewBeach, fams: viewFams, album: viewAlbum, meals: viewMeals, chores: viewChores, trips: viewTrips, pay: viewPayments, polls: viewPolls, defis: viewDefis, msgs: viewMessages, trash: viewTrash, bets: viewBets, famspace: viewFamSpace, geo: viewGeo, suivi: viewSuivi, admin: viewAdmin };
   if (S.sub && subs[S.sub]) return subs[S.sub]();
   const open = S.data.shopping.filter((x) => !x.done).length;
   const item = (sub, icon, title, desc) => `<button onclick="APP.go('more','${sub}')" class="press flex w-full items-center gap-4 rounded-3xl bg-white p-4 text-left shadow-sm"><span class="text-3xl">${icon}</span><span class="flex-1"><span class="block font-black">${title}</span><span class="text-sm text-slate-500">${desc}</span></span><span class="text-xl text-slate-300">›</span></button>`;
@@ -1202,7 +1202,7 @@ function viewMore() {
     <button onclick="${notifsOn() ? "APP.disableNotifs()" : "APP.enableNotifs()"}" class="press flex w-full items-center gap-4 rounded-3xl bg-white p-4 text-left shadow-sm"><span class="text-3xl">🔔</span><span class="flex-1"><span class="block font-black">Notifications</span><span class="text-sm text-slate-500">${notifsOn() ? "Activées · toucher pour désactiver" : "Désactivées · toucher pour activer"}</span></span><span class="rounded-full ${notifsOn() ? "bg-emerald-500" : "bg-slate-300"} px-2 py-0.5 text-xs font-bold text-white">${notifsOn() ? "ON" : "OFF"}</span></button>
     ${notifsOn() ? `<button onclick="APP.testNotif()" class="press w-full rounded-2xl bg-white py-3 text-sm font-bold text-sky-700 shadow-sm">📨 M'envoyer une notification test</button>` : ""}
     ${item("trash", "🗑️", "Corbeille", "Restaurer un élément supprimé")}
-    <button onclick="APP.adminSheet()" class="press flex w-full items-center gap-4 rounded-3xl bg-white p-4 text-left shadow-sm"><span class="text-3xl">🔐</span><span class="flex-1"><span class="block font-black">Mode admin</span><span class="text-sm text-slate-500">${isAdminMode() ? "Actif" : "Réservé à l'organisateur"}</span></span><span class="text-xl text-slate-300">›</span></button>
+    <button onclick="APP.adminSheet()" class="press flex w-full items-center gap-4 rounded-3xl bg-white p-4 text-left shadow-sm"><span class="text-3xl">🔐</span><span class="flex-1"><span class="block font-black">${isAdminMode() ? "Page administrateur" : "Mode admin"}</span><span class="text-sm text-slate-500">${isAdminMode() ? "Suivi, relances, alertes" : "Réservé à l'organisateur"}</span></span><span class="text-xl text-slate-300">›</span></button>
     <div class="pt-2">${btn(`${myFam().emoji} Changer de famille`, "APP.switchFam()", "w-full bg-slate-200 text-slate-800")}</div>
     <button onclick="APP.installTip()" class="w-full py-3 text-sm font-bold text-orange-600">📱 Installer l'appli sur l'écran d'accueil</button>
   </div>`;
@@ -1818,7 +1818,7 @@ function pingSeen() {
 }
 async function loadStatus() {
   try { S.status = await api("GET", null, "", "/api/admin/status"); } catch { S.status = { error: true }; }
-  if (S.sub === "suivi") renderView();
+  if (S.sub === "suivi" || S.sub === "admin") renderView();
 }
 function personStatus(p) {
   const st = S.status || {}, seen = (st.seen || []).find((x) => x.person === p.id), sub = (st.subs || []).some((x) => x.person === p.id);
@@ -1832,14 +1832,14 @@ function famTodo(f) {
   mem.filter((m) => m.type !== "enfant").forEach((m) => { const s = personStatus(m); if (!s.seen) out.push(`${m.name} : ouvrir l'appli et choisir son prénom`); else if (!s.installed) out.push(`${m.name} : installer l'appli sur l'écran d'accueil`); else if (!s.notif) out.push(`${m.name} : activer les notifications 🔔`); });
   return out;
 }
-function viewSuivi() {
+function viewSuivi(embedded) {
   if (!isAdminMode()) return `${back("Suivi des familles", "")}${card(`<p class="py-4 text-center text-sm">🔐 Réservé à l'admin.</p>`)}`;
-  if (!S.status) { loadStatus(); return `${back("Suivi des familles", "Chargement…")}<p class="py-10 text-center text-slate-400">⏳</p>`; }
+  if (!S.status) { loadStatus(); return `${embedded ? "" : back("Suivi des familles", "Chargement…")}<p class="py-10 text-center text-slate-400">⏳ Chargement du suivi…</p>`; }
   const fs = fams(), adults = fs.flatMap((f) => (f.members || []).filter((m) => m.type !== "enfant"));
   const ok = (n) => adults.filter((m) => personStatus(m)[n]).length;
   const late = fs.filter((f) => famTodo(f).length);
   const pill = (on, l) => `<span class="rounded-full px-2 py-0.5 text-[11px] font-bold ${on ? "bg-emerald-100 text-emerald-700" : "bg-rose-100 text-rose-700"}">${on ? "✓" : "✗"} ${l}</span>`;
-  return `${back("Suivi des familles", `${fs.length} famille${fs.length > 1 ? "s" : ""} · ${adults.length} adultes`)}
+  return `${embedded ? `<div class="mb-2 mt-5 px-1 text-xs font-black uppercase tracking-wider text-slate-400">📋 Suivi des familles · ${fs.length} familles · ${adults.length} adultes</div>` : back("Suivi des familles", `${fs.length} famille${fs.length > 1 ? "s" : ""} · ${adults.length} adultes`)}
   <div class="mb-3 grid grid-cols-3 gap-2 text-center">${[["👋", "Connectés", ok("seen")], ["📱", "Appli installée", ok("installed")], ["🔔", "Notifications", ok("notif")]].map(([i, l, n]) => `<div class="rounded-2xl bg-white p-3 shadow-sm"><div class="text-xl">${i}</div><div class="text-xl font-black ${n === adults.length ? "text-emerald-600" : "text-orange-600"}">${n}/${adults.length}</div><div class="text-[11px] font-bold text-slate-500">${l}</div></div>`).join("")}</div>
   ${late.length ? `<button onclick="APP.remindAll()" class="press mb-3 w-full rounded-2xl bg-orange-500 py-4 font-black text-white shadow-lg shadow-orange-500/30">📩 Relancer les ${late.length} famille${late.length > 1 ? "s" : ""} en retard</button>` : `<div class="mb-3 rounded-2xl bg-emerald-50 p-3 text-center font-bold text-emerald-700">🎉 Tout le monde est à jour !</div>`}
   <div class="space-y-3">${fs.map((f) => { const todo = famTodo(f); return card(`<div class="flex items-center justify-between"><div class="font-black">${f.emoji || "🙂"} ${esc(f.name)}</div>${todo.length ? `<button onclick="APP.remindFam('${f.id}')" class="press rounded-xl bg-orange-50 px-3 py-2 text-xs font-black text-orange-700">📩 Relancer</button>` : `<span class="text-sm font-bold text-emerald-600">✅ OK</span>`}</div>
@@ -1848,6 +1848,31 @@ function viewSuivi() {
   <button onclick="APP.refreshStatus()" class="mt-3 w-full py-2 text-sm font-bold text-slate-500">🔄 Actualiser</button>
   <p class="mt-1 px-2 text-center text-[11px] text-slate-400">« Connecté » = a ouvert l'appli depuis cette mise à jour. Les enfants n'ont pas besoin de l'appli.</p>`;
 }
+function viewAdmin() {
+  if (!isAdminMode()) { setTimeout(adminSheet, 50); return `${back("🔐 Administration", "Code requis")}${card(`<p class="py-6 text-center text-sm text-slate-500">Entre le code admin pour ouvrir cette page.</p><div class="text-center">${btn("🔐 Entrer le code", "APP.adminSheet()")}</div>`)}`; }
+  const acts = S.data.activities, pub = acts.filter(isPublic);
+  const spent = S.data.expenses.reduce((n, e) => n + Number(e.amount || 0), 0);
+  const ppl = fams().reduce((n, f) => n + famSize(f), 0);
+  const link = (sub, icon, label, sub2) => `<button onclick="APP.go('more','${sub}')" class="press flex items-center gap-3 rounded-2xl bg-white p-3 text-left shadow-sm"><span class="text-2xl">${icon}</span><span class="min-w-0 flex-1"><span class="block text-sm font-black">${label}</span><span class="block truncate text-xs text-slate-500">${sub2}</span></span></button>`;
+  return `${back("🔐 Administration", "Tout ce qui se passe dans l'appli")}
+  <div class="grid grid-cols-2 gap-2">
+    ${[["👨‍👩‍👧‍👦", "Familles", fams().length, `${ppl} personnes`], ["🎯", "Activités", pub.filter((a) => !isResto(a)).length, "dans la liste commune"], ["🍽️", "Restos", pub.filter(isResto).length, "dans la liste commune"], ["💶", "Dépenses", fmtMoney(spent), `${S.data.expenses.length} saisies`]].map(([i, l, n, sub]) => `<div class="rounded-2xl bg-white p-3 shadow-sm"><div class="text-xs font-bold text-slate-500">${i} ${l}</div><div class="text-2xl font-black">${n}</div><div class="text-[11px] text-slate-400">${sub}</div></div>`).join("")}
+  </div>
+  <div class="mt-3 rounded-2xl ${notifsOn() ? "bg-emerald-50 text-emerald-900" : "bg-amber-50 text-amber-900"} p-3 text-sm"><b>🔔 Tes alertes admin :</b> ${notifsOn() ? "actives sur ce téléphone. Tu es prévenu à chaque inscription, proposition, dépense, message…" : "pas actives sur ce téléphone."}
+    <div class="mt-2 grid grid-cols-2 gap-2"><button onclick="APP.enableNotifs()" class="press rounded-xl bg-white py-2 text-xs font-bold shadow-sm">${notifsOn() ? "🔄 Réactiver" : "🔔 Activer"}</button><button onclick="APP.testNotif()" class="press rounded-xl bg-white py-2 text-xs font-bold shadow-sm">📨 Tester</button></div></div>
+  <div class="mt-3 grid grid-cols-2 gap-2">
+    ${link("pay", "💳", "Paiement villa", "Qui a payé sa part")}${link("fams", "👨‍👩‍👧‍👦", "Familles", "Modifier, supprimer")}
+    ${link("msgs", "💬", "Messages", `${S.data.messages.length} message${S.data.messages.length > 1 ? "s" : ""}`)}${link("trash", "🗑️", "Corbeille", "Restaurer un élément")}
+  </div>
+  <button onclick="APP.copyAdminLink()" class="press mt-2 w-full rounded-2xl bg-white py-3 text-sm font-bold text-slate-700 shadow-sm">🔗 Copier le lien direct vers cette page</button>
+  ${viewSuivi(true)}
+  <button onclick="localStorage.removeItem('vac_admin');APP.go('more')" class="press mt-6 w-full rounded-2xl bg-slate-200 py-3 text-sm font-bold">Quitter le mode admin</button>`;
+}
+async function copyAdminLink() {
+  const url = `${location.origin}/?c=${encodeURIComponent(S.code)}&admin=1`;
+  try { await navigator.clipboard.writeText(url); toast("🔗 Lien admin copié (garde-le pour toi)"); } catch { prompt("Lien admin :", url); }
+}
+
 async function sendText(text) {
   const url = inviteLink();
   try { if (navigator.share) { await navigator.share({ text, url }); return; } } catch { return; }
@@ -2006,6 +2031,7 @@ async function restore(col, id) {
   try { await api("POST", { col, id }, "", "/api/trash"); S.trash = S.trash.filter((t) => !(t.col === col && t.id === id)); toast("Restauré ↩︎"); await load(true); renderView(); } catch { toast("⚠️ Impossible de restaurer"); }
 }
 function adminSheet() {
+  if (isAdminMode() && S.sub !== "admin") { closeSheet(); return go("more", "admin"); }
   if (isAdminMode()) {
     sheet(`<h2 class="text-xl font-black">🔐 Mode admin actif</h2><p class="mt-2 text-sm text-slate-500">Tu peux modifier le prix de la villa, supprimer une famille ou un paiement.</p>
       <div class="mt-4 rounded-2xl bg-sky-50 p-3 text-sm text-sky-900"><b>🔔 Alertes organisateur</b><br>Tu reçois une notification quand une famille s'inscrit, ajoute des membres, propose une activité/un resto, ajoute une dépense, une photo, un message…</div>
@@ -2021,7 +2047,7 @@ function adminSheet() {
 async function adminLogin(e) {
   e.preventDefault(); const pin = e.target.pin.value.trim();
   ls.set("vac_admin", pin);
-  try { const r = await api("GET", null, "", "/api/admin/check"); if (r.admin) { closeSheet(); toast("🔐 Mode admin activé"); if (notifsOn()) enableNotifs(true); renderView(); return; } } catch {}
+  try { const r = await api("GET", null, "", "/api/admin/check"); if (r.admin) { closeSheet(); toast("🔐 Mode admin activé"); if (notifsOn()) enableNotifs(true); go("more", "admin"); return; } } catch {}
   ls.del("vac_admin"); toast("Code admin incorrect");
 }
 async function delFamily(id) {
@@ -2444,7 +2470,7 @@ function go(tab, sub) {
   vibrate();
   if (tab === "restos" || tab === "acts") { const k = tab === "restos" ? "resto" : "activity"; if (curKind() !== k || S.tab !== "acts") { S.kind = k; S.actTab = null; S.actFilter = "all"; } tab = "acts"; }
   if (sub === "trash") S.trash = null;
-  if (sub === "suivi") S.status = null;
+  if (sub === "suivi" || sub === "admin") S.status = null;
   
   S.tab = tab; S.sub = sub || null;
   renderView(); window.scrollTo({ top: 0 });
@@ -2523,12 +2549,13 @@ const installCard = () => isStandalone() || ls.get("vac_install_dismiss") ? "" :
   <div class="mt-3 grid grid-cols-3 gap-2"><button onclick="APP.installTip()" class="press col-span-2 rounded-xl bg-orange-500 py-2.5 text-sm font-bold">Comment faire ?</button><button onclick="localStorage.setItem('vac_install_dismiss','1');APP.go('home')" class="rounded-xl bg-white/10 py-2.5 text-xs font-bold">C'est fait</button></div></div>`;
 
 // ---------- Démarrage ----------
-window.APP = { remindFam, remindAll, refreshStatus: () => { S.status = null; renderView(); }, mapVilla, mapMe, mapKind: (k) => { S.mapKind = k; renderView(); }, planOuting, saveOuting, rsvpNo, copyBooking, searchAny, quickHeart, guideOS: setGuideOS, nativeInstall, testNotif, geoToggle, geoRefresh, newRound, startRound, openRound, orderDrink, helpRound, serveRound, addSelf, onbStep, famType, famPick, installTip, famTab: (t) => { S.famTab = t; renderView(); }, addFamItem, fillPacking, toggleFamItem, buyFamItem, saveBuy, assignFamItem, setFamWho, resetPacking, newBet, saveBet, addBetIdea, answerBet, saveAnswer, revealBet, saveResult, setKind: (k) => { S.kind = k; S.actTab = null; S.actFilter = "all"; renderView(); }, toggleShare, pickVis, pickLvl, shareInvite, expenseFromAct, enableNotifs, disableNotifs, sendMsg, delMsg, restore, adminSheet, adminLogin, delFamily, autoChores, takeChore, startOnboarding, onbNext, onbAdd, onbDel, onbMe, onbBack, onbCancel, onbFinish, onbDone, pickPersonScreen, pickPerson, shopType, shopSubmit, addShopItem, lpStart, lpEnd, tileTap, editShop, saveShopSpec, pickDur, editMeal, saveMeal, autoMeals, choreDay: (d) => { S.choreDay = d; renderView(); }, toggleChore, swapChore, setChore, editTrip, saveTrip, addPayment, savePayment, editVillaPrice, saveVillaPrice, newPoll, savePoll, votePoll, delPoll, newDefi, addDefi, givePoints, savePoints, planMode: (m) => { S.planMode = m; renderView(); }, actTab: (t) => { S.tab = "acts"; S.actTab = t; renderView(); window.scrollTo({ top: 0 }); }, deckVote, deckSkip, unskip, openIdea, showDetails, pickCat, pasteLink, go, login, pick, switchFam, filter: (f) => { S.actFilter = f; renderView(); }, vote, openPropose, fetchPreview, calcRoute, submitAct, proposeIdea,
+window.APP = { copyAdminLink, remindFam, remindAll, refreshStatus: () => { S.status = null; renderView(); }, mapVilla, mapMe, mapKind: (k) => { S.mapKind = k; renderView(); }, planOuting, saveOuting, rsvpNo, copyBooking, searchAny, quickHeart, guideOS: setGuideOS, nativeInstall, testNotif, geoToggle, geoRefresh, newRound, startRound, openRound, orderDrink, helpRound, serveRound, addSelf, onbStep, famType, famPick, installTip, famTab: (t) => { S.famTab = t; renderView(); }, addFamItem, fillPacking, toggleFamItem, buyFamItem, saveBuy, assignFamItem, setFamWho, resetPacking, newBet, saveBet, addBetIdea, answerBet, saveAnswer, revealBet, saveResult, setKind: (k) => { S.kind = k; S.actTab = null; S.actFilter = "all"; renderView(); }, toggleShare, pickVis, pickLvl, shareInvite, expenseFromAct, enableNotifs, disableNotifs, sendMsg, delMsg, restore, adminSheet, adminLogin, delFamily, autoChores, takeChore, startOnboarding, onbNext, onbAdd, onbDel, onbMe, onbBack, onbCancel, onbFinish, onbDone, pickPersonScreen, pickPerson, shopType, shopSubmit, addShopItem, lpStart, lpEnd, tileTap, editShop, saveShopSpec, pickDur, editMeal, saveMeal, autoMeals, choreDay: (d) => { S.choreDay = d; renderView(); }, toggleChore, swapChore, setChore, editTrip, saveTrip, addPayment, savePayment, editVillaPrice, saveVillaPrice, newPoll, savePoll, votePoll, delPoll, newDefi, addDefi, givePoints, savePoints, planMode: (m) => { S.planMode = m; renderView(); }, actTab: (t) => { S.tab = "acts"; S.actTab = t; renderView(); window.scrollTo({ top: 0 }); }, deckVote, deckSkip, unskip, openIdea, showDetails, pickCat, pasteLink, go, login, pick, switchFam, filter: (f) => { S.actFilter = f; renderView(); }, vote, openPropose, fetchPreview, calcRoute, submitAct, proposeIdea,
   openAct, editAct, delAct, rsvp, addCom, delCom, openSchedule, submitSchedule, unschedule, pickForSlot, exportIcs, openExpense, submitExpense,
   toggleShop, clearShop, editVilla, saveVilla, editFam, saveFam, editMember, saveMember, delMember, uploadPhotos, viewPhoto, closeViewer, setCover, delPhoto, viewUrl, fetchListingPhotos, closeSheet, remove, installTip };
 
 // Lien d'invitation : ?c=code
-(() => { try { const q = new URLSearchParams(location.search); const c = q.get("c"); if (c) { const code = c.replace(/\s+/g, "").toLowerCase(); if (code !== S.code) { S.code = code; ls.set("vac_code", code); } const f = q.get("f"), pp = q.get("p"); if (f) { S.me = f; ls.set("vac_family", f); S.mePerson = pp || ""; if (pp) ls.set("vac_person", pp); else ls.del("vac_person"); } history.replaceState(null, "", location.pathname); } } catch {} })();
+(() => { try { const q = new URLSearchParams(location.search); const c = q.get("c"); if (c) { const code = c.replace(/\s+/g, "").toLowerCase(); if (code !== S.code) { S.code = code; ls.set("vac_code", code); } if (q.get("admin")) { S.tab = "more"; S.sub = "admin"; }
+const f = q.get("f"), pp = q.get("p"); if (f) { S.me = f; ls.set("vac_family", f); S.mePerson = pp || ""; if (pp) ls.set("vac_person", pp); else ls.del("vac_person"); } history.replaceState(null, "", location.pathname); } } catch {} })();
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").then(() => { if (S.code) storeCodeForSW(); }).catch(() => {});
 render();
 setInterval(() => { if (document.visibilityState === "visible") load(); }, 15000);
