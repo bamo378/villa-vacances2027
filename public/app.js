@@ -1291,6 +1291,12 @@ function exportIcs() {
 }
 
 // ---------- Dépenses ----------
+// Dépense liée à une activité : répartie selon les personnes inscrites (en direct), sinon selon la photo prise à l'enregistrement
+function expInscrits(e) {
+  const out = {};
+  if (e.activityId && S.data.activities.some((a) => a.id === e.activityId)) rsvpOf(e.activityId).list.forEach((x) => { if (Number(x.count) > 0) out[x.familyId] = Number(x.count); });
+  return Object.keys(out).length ? out : e.weights || {};
+}
 function balances() {
   const byCur = {};
   for (const e of S.data.expenses) {
@@ -1298,8 +1304,10 @@ function balances() {
     const b = (byCur[cur] ||= { total: 0, bal: {} });
     const amt = Number(e.amount) || 0;
     b.total += amt;
-    const parts = (e.split && e.split.length ? e.split : fams().map((f) => f.id));
-    const weights = parts.map((id) => (e.mode === "personnes" ? famSize(fam(id)) || 1 : 1));
+    let parts = (e.split && e.split.length ? e.split : fams().map((f) => f.id));
+    const ins = e.mode === "inscrits" ? expInscrits(e) : null;
+    if (ins && Object.keys(ins).length) parts = Object.keys(ins);
+    const weights = parts.map((id) => (ins && ins[id] ? ins[id] : e.mode === "personnes" ? famSize(fam(id)) || 1 : 1));
     const wsum = weights.reduce((x, y) => x + y, 0) || 1;
     b.bal[e.paidBy] = (b.bal[e.paidBy] || 0) + amt;
     parts.forEach((id, i) => { b.bal[id] = (b.bal[id] || 0) - (amt * weights[i]) / wsum; });
@@ -1485,7 +1493,7 @@ function viewMoney() {
     `)).join("") : card(`<div class="py-6 text-center"><div class="text-5xl">💶</div><p class="mt-3 font-bold">Aucune dépense</p><p class="text-sm text-slate-500">Ajoute les courses, restos, activités… le calcul se fait tout seul.</p></div>`)}
     ${(() => { const n = S.data.expenses.filter((e) => (e.receipts || []).length).length; return `<div class="grid grid-cols-2 gap-2"><button onclick="APP.openExpense()" class="press flex items-center justify-center gap-2 rounded-2xl bg-slate-900 py-4 text-sm font-black text-white shadow-sm">📷 Scanner un ticket</button><button onclick="APP.go('money','receipts')" class="press flex items-center justify-center gap-2 rounded-2xl bg-white py-4 text-sm font-black shadow-sm">🧾 Tickets${n ? ` <span class="rounded-full bg-orange-500 px-1.5 text-[11px] text-white">${n}</span>` : ""}</button></div>`; })()}
     ${exps.length ? card(`<div class="mb-1 font-black">Historique</div>${exps.map((e) => `<button onclick="APP.openExpense('${e.id}')" class="press flex w-full items-center gap-3 border-t border-slate-100 py-3 text-left first:border-0">
-      <span class="text-2xl">${EXP_CATS[e.category] || "💳"}</span><span class="min-w-0 flex-1"><span class="block truncate font-bold">${(e.receipts || []).length ? "🧾 " : ""}${esc(e.label)}</span><span class="text-xs text-slate-500">${fam(e.paidBy).emoji} ${esc(fam(e.paidBy).name)} · ${e.date ? new Date(e.date + "T12:00").toLocaleDateString("fr-CH", { day: "numeric", month: "short" }) : ""} · ${(e.split || []).length === fams().length || !(e.split || []).length ? "tous" : (e.split || []).map((id) => fam(id).emoji).join("")}${e.mode === "personnes" ? " · /pers." : ""}</span></span>
+      <span class="text-2xl">${EXP_CATS[e.category] || "💳"}</span><span class="min-w-0 flex-1"><span class="block truncate font-bold">${(e.receipts || []).length ? "🧾 " : ""}${esc(e.label)}</span><span class="text-xs text-slate-500">${fam(e.paidBy).emoji} ${esc(fam(e.paidBy).name)} · ${e.date ? new Date(e.date + "T12:00").toLocaleDateString("fr-CH", { day: "numeric", month: "short" }) : ""} · ${(e.split || []).length === fams().length || !(e.split || []).length ? "tous" : (e.split || []).map((id) => fam(id).emoji).join("")}${e.mode === "personnes" ? " · /pers." : ""}${e.mode === "inscrits" ? ` · 🎯 ${esc((S.data.activities.find((a) => a.id === e.activityId) || {}).title || "inscrits")}` : ""}</span></span>
       <span class="font-black">${fmtMoney(Number(e.amount), e.currency)}</span></button>`).join("")}`) : ""}
   </div>`;
 }
@@ -1500,22 +1508,48 @@ function openExpense(id, pre) {
       <select name="currency" class="rounded-2xl bg-slate-100 px-3 font-bold">${["EUR", "CHF"].map((c) => `<option ${c === e.currency ? "selected" : ""}>${c}</option>`).join("")}</select></div>
     ${field("label", "Pour quoi ? *", e.label, "Ex : Courses Carrefour", true)}
     <div class="-mx-1 flex gap-2 overflow-x-auto px-1 no-scrollbar">${Object.entries(EXP_CATS).map(([c, i]) => `<label class="shrink-0 cursor-pointer"><input type="radio" name="category" value="${c}" ${c === e.category ? "checked" : ""} class="peer hidden"><span class="block rounded-full bg-slate-100 px-3 py-2 text-sm font-bold peer-checked:bg-slate-900 peer-checked:text-white">${i} ${c}</span></label>`).join("")}</div>
+    <label class="block"><span class="text-sm font-bold text-slate-600">🎯 Activité, resto ou plage concerné <span class="font-normal text-slate-400">(facultatif)</span></span>
+      <select name="activityId" onchange="APP.expPickAct(this.value)" class="mt-1 w-full rounded-2xl bg-slate-100 px-4 py-3 font-semibold"><option value="">— Dépense générale (pas liée) —</option>${pubActs().slice().sort((a, b) => (a.date || "9").localeCompare(b.date || "9")).map((a) => `<option value="${a.id}" ${a.id === e.activityId ? "selected" : ""}>${isResto(a) ? "🍽️" : a.beachId ? "🏖️" : "🎯"} ${esc(a.title.replace(/^🏖️ /, ""))}${a.date ? ` · ${dayLabel(a.date)}` : ""} (${rsvpOf(a.id).people} inscrit${rsvpOf(a.id).people > 1 ? "s" : ""})</option>`).join("")}</select></label>
     <label class="block"><span class="text-sm font-bold text-slate-600">Payé par</span>
       <select name="paidBy" class="mt-1 w-full rounded-2xl bg-slate-100 px-4 py-3 font-semibold">${fams().map((f) => `<option value="${f.id}" ${f.id === e.paidBy ? "selected" : ""}>${f.emoji} ${esc(f.name)}</option>`).join("")}</select></label>
     <div><div class="mb-2 flex items-center justify-between"><span class="text-sm font-bold text-slate-600">Partagé entre</span><button type="button" onclick="document.querySelectorAll('[name=split]').forEach(c=>c.checked=true)" class="text-xs font-bold text-orange-600">Tout le monde</button></div>
       <div class="grid grid-cols-2 gap-2">${fams().map((f) => `<label class="cursor-pointer"><input type="checkbox" name="split" value="${f.id}" ${(e.split || []).includes(f.id) ? "checked" : ""} class="peer hidden"><span class="block rounded-2xl border-2 border-transparent bg-slate-100 px-3 py-3 text-sm font-bold peer-checked:border-orange-400 peer-checked:bg-orange-50">${f.emoji} ${esc(f.name)}</span></label>`).join("")}</div></div>
-    <div class="grid grid-cols-2 gap-2">${[["familles", "Par famille"], ["personnes", "Par personne"]].map(([m, l]) => `<label class="cursor-pointer"><input type="radio" name="mode" value="${m}" ${m === e.mode ? "checked" : ""} class="peer hidden"><span class="block rounded-2xl bg-slate-100 py-3 text-center text-sm font-bold peer-checked:bg-slate-900 peer-checked:text-white">${l}</span></label>`).join("")}</div>
+    <div class="grid grid-cols-3 gap-2">${[["familles", "Par famille"], ["personnes", "Par personne"], ["inscrits", "Les inscrits"]].map(([m, l]) => `<label class="cursor-pointer"><input type="radio" name="mode" value="${m}" ${m === e.mode ? "checked" : ""} onchange="APP.expActInfo()" class="peer hidden"><span class="block rounded-2xl bg-slate-100 px-1 py-3 text-center text-xs font-bold peer-checked:bg-slate-900 peer-checked:text-white">${l}</span></label>`).join("")}</div>
+    <div id="expActInfo" class="text-xs text-slate-500">${expActInfoTxt(e.activityId, e.mode)}</div>
     <label class="block"><span class="text-sm font-bold text-slate-600">Date</span><input type="date" name="date" value="${e.date || ""}" class="mt-1 w-full rounded-2xl bg-slate-100 px-4 py-3"></label>
     <button class="press w-full rounded-2xl bg-slate-900 py-4 text-lg font-bold text-white">Enregistrer</button>
     ${id ? `<button type="button" onclick="if(confirm('Supprimer ?')){APP.closeSheet();APP.remove('expenses','${id}')}" class="w-full py-2 text-sm font-bold text-rose-600">Supprimer la dépense</button>` : ""}
   </form>`);
 
 }
+function expActInfoTxt(aid, mode) {
+  if (!aid) return mode === "inscrits" ? "⚠️ Choisis l'activité concernée pour répartir selon les inscrits." : "";
+  const r = rsvpOf(aid);
+  if (!r.list.length) return "⚠️ Personne n'est encore inscrit à cette activité : la dépense sera répartie dès que les gens s'inscrivent.";
+  return `👥 Répartie entre les inscrits : ${r.list.map((x) => `${fam(x.familyId).emoji || ""} ${esc(fam(x.familyId).name)} (${x.count})`).join(", ")}. Si d'autres s'inscrivent plus tard, la répartition se met à jour.`;
+}
+function expPickAct(aid) {
+  const f = document.querySelector("form[onsubmit*=submitExpense]"); if (!f) return;
+  const a = S.data.activities.find((x) => x.id === aid);
+  if (a) {
+    const fams2 = rsvpOf(aid).list.map((x) => x.familyId);
+    f.querySelectorAll("[name=split]").forEach((c) => (c.checked = fams2.length ? fams2.includes(c.value) : true));
+    const m = f.querySelector("[name=mode][value=inscrits]"); if (m) m.checked = true;
+    if (!f.label.value) f.label.value = a.title.replace(/^🏖️ /, "");
+    const cat = f.querySelector(`[name=category][value="${isResto(a) ? Object.keys(EXP_CATS).find((c) => /resto/i.test(c)) : "Activité"}"]`); if (cat) cat.checked = true;
+  }
+  expActInfo();
+}
+function expActInfo() { const f = document.querySelector("form[onsubmit*=submitExpense]"); if (!f) return; const el = document.getElementById("expActInfo"); if (el) el.innerHTML = expActInfoTxt(f.activityId.value, (f.querySelector("[name=mode]:checked") || {}).value); }
 function submitExpense(ev) {
   ev.preventDefault(); const f = ev.target;
   const amount = parseFloat(String(f.amount.value).replace(",", ".").replace(/[^\d.]/g, ""));
   if (!amount) return toast("Montant invalide");
-  const split = [...f.querySelectorAll("[name=split]:checked")].map((c) => c.value);
+  let split = [...f.querySelectorAll("[name=split]:checked")].map((c) => c.value);
+  const mode = (f.querySelector("[name=mode]:checked") || {}).value || "familles", activityId = f.activityId.value || null;
+  if (mode === "inscrits" && !activityId) return toast("Choisis l'activité concernée");
+  let weights = null;
+  if (mode === "inscrits") { weights = {}; rsvpOf(activityId).list.forEach((x) => { if (Number(x.count) > 0) weights[x.familyId] = Number(x.count); }); if (Object.keys(weights).length) split = Object.keys(weights); }
   if (!split.length) return toast("Choisis au moins une famille");
   const old = S.data.expenses.find((x) => x.id === f.id.value) || {};
   if (RX.state && RX.state.busy) return toast("⏳ Attends la fin de la lecture du ticket");
@@ -1523,7 +1557,7 @@ function submitExpense(ev) {
   if (st && !st.parts) st.parts = (st.photos || []).flatMap((ph) => ph.parts);
   closeSheet();
   const item = { ...old, id: f.id.value || uid(), amount, currency: f.currency.value, label: f.label.value.trim(), category: f.category.value,
-    paidBy: f.paidBy.value, split, mode: f.mode.value, date: f.date.value, createdAt: old.createdAt || Date.now(), by: old.by || S.me };
+    paidBy: f.paidBy.value, split, mode, activityId, weights, date: f.date.value, createdAt: old.createdAt || Date.now(), by: old.by || S.me };
   if (st && st.res) { item.receiptItems = st.res.items; item.merchant = st.res.merchant; }
   save("expenses", item).then(async () => {
     if (!st || !st.parts.length) return;
@@ -2400,7 +2434,7 @@ function expenseFromAct(id) {
   const r = rsvpOf(a.id), n = priceNum(a.price);
   const split = r.list.length ? r.list.map((x) => x.familyId) : fams().map((f) => f.id);
   closeSheet();
-  openExpense(null, { label: a.title, category: "Activité", split, mode: "personnes", currency: priceCur(a.price), amount: n && r.people ? Math.round(n * r.people * 100) / 100 : "" });
+  openExpense(null, { label: a.title.replace(/^🏖️ /, ""), category: isResto(a) ? Object.keys(EXP_CATS).find((c) => /resto/i.test(c)) || "Activité" : "Activité", split, mode: "inscrits", activityId: a.id, currency: priceCur(a.price), amount: n && r.people ? Math.round(n * r.people * 100) / 100 : "" });
 }
 
 // ---------- 5. Notifications ----------
@@ -3265,7 +3299,7 @@ const installCard = () => isStandalone() || ls.get("vac_install_dismiss") ? "" :
   <div class="mt-3 grid grid-cols-3 gap-2"><button onclick="APP.installTip()" class="press col-span-2 rounded-xl bg-orange-500 py-2.5 text-sm font-bold">Comment faire ?</button><button onclick="localStorage.setItem('vac_install_dismiss','1');APP.go('home')" class="rounded-xl bg-white/10 py-2.5 text-xs font-bold">C'est fait</button></div></div>`;
 
 // ---------- Démarrage ----------
-window.APP = { whenOk, slotAll, slotFam, pickWhen, doShare, slotSheet, slotGo, simStart, simStop, simAs, simBackToMe, simPanel, clubDown: clubPressStart, clubUp: clubPressEnd, clubStart, clubOrder, clubHelp, clubClose, clubToggle, openBeach, reportJelly, beachToPlan, parkTip, bSort: (k) => { S.bSort = k; renderView(); }, bFilter: (k) => { toggleIn((S.bF ||= new Set()), k); renderView(); }, bMap: () => { S.bMap = !S.bMap; renderView(); }, rxAdd, rxUndo, rxAnalyze, rxReset, openReceipt, rxZoom, rxSearch: (v) => { S.rxq = v; clearTimeout(S._rxt); S._rxt = setTimeout(() => { renderView(); const i = document.querySelector('input[oninput*=rxSearch]'); if (i) { i.focus(); i.setSelectionRange(v.length, v.length); } }, 300); }, mapStyle: () => CUR_MAP && CUR_MAP.style(), roundFor: (rid, pid) => { S.roundFor = pid; openRound(rid); }, rsvpToggle, rsvpAll, copyAdminLink, remindFam, remindAll, refreshStatus: () => { S.status = null; renderView(); }, mapVilla, mapMe, mapKind: (k) => { const f = mapF(); f.has(k) ? f.delete(k) : f.add(k); renderView(); }, planOuting, saveOuting, rsvpNo, copyBooking, searchAny, quickHeart, guideOS: setGuideOS, nativeInstall, testNotif, geoToggle, geoRefresh, newRound, startRound, openRound, orderDrink, helpRound, serveRound, addSelf, onbStep, famType, famPick, installTip, famTab: (t) => { S.famTab = t; renderView(); }, addFamItem, fillPacking, toggleFamItem, buyFamItem, saveBuy, assignFamItem, setFamWho, resetPacking, newBet, saveBet, addBetIdea, answerBet, saveAnswer, revealBet, saveResult, setKind: (k) => { S.kind = k; S.actTab = null; S.actF = new Set(); renderView(); }, toggleShare, pickVis, pickLvl, shareInvite, expenseFromAct, enableNotifs, disableNotifs, sendMsg, delMsg, restore, adminSheet, adminLogin, delFamily, autoChores, takeChore, startOnboarding, onbNext, onbAdd, onbDel, onbMe, onbBack, onbCancel, onbFinish, onbDone, pickPersonScreen, pickPerson, shopType, shopSubmit, addShopItem, lpStart, lpEnd, tileTap, editShop, saveShopSpec, pickDur, editMeal, saveMeal, autoMeals, choreDay: (d) => { S.choreDay = d; renderView(); }, toggleChore, swapChore, setChore, editTrip, saveTrip, addPayment, savePayment, editVillaPrice, saveVillaPrice, newPoll, savePoll, votePoll, delPoll, newDefi, addDefi, givePoints, savePoints, planMode: (m) => { S.planMode = m; renderView(); }, actTab: (t) => { S.tab = "acts"; S.actTab = t; renderView(); window.scrollTo({ top: 0 }); }, deckVote, deckSkip, unskip, openIdea, showDetails, pickCat, pasteLink, go, login, pick, switchFam, filter: (f) => { toggleIn(actF(), f); renderView(); }, vote, openPropose, fetchPreview, calcRoute, submitAct, proposeIdea,
+window.APP = { expPickAct, expActInfo, whenOk, slotAll, slotFam, pickWhen, doShare, slotSheet, slotGo, simStart, simStop, simAs, simBackToMe, simPanel, clubDown: clubPressStart, clubUp: clubPressEnd, clubStart, clubOrder, clubHelp, clubClose, clubToggle, openBeach, reportJelly, beachToPlan, parkTip, bSort: (k) => { S.bSort = k; renderView(); }, bFilter: (k) => { toggleIn((S.bF ||= new Set()), k); renderView(); }, bMap: () => { S.bMap = !S.bMap; renderView(); }, rxAdd, rxUndo, rxAnalyze, rxReset, openReceipt, rxZoom, rxSearch: (v) => { S.rxq = v; clearTimeout(S._rxt); S._rxt = setTimeout(() => { renderView(); const i = document.querySelector('input[oninput*=rxSearch]'); if (i) { i.focus(); i.setSelectionRange(v.length, v.length); } }, 300); }, mapStyle: () => CUR_MAP && CUR_MAP.style(), roundFor: (rid, pid) => { S.roundFor = pid; openRound(rid); }, rsvpToggle, rsvpAll, copyAdminLink, remindFam, remindAll, refreshStatus: () => { S.status = null; renderView(); }, mapVilla, mapMe, mapKind: (k) => { const f = mapF(); f.has(k) ? f.delete(k) : f.add(k); renderView(); }, planOuting, saveOuting, rsvpNo, copyBooking, searchAny, quickHeart, guideOS: setGuideOS, nativeInstall, testNotif, geoToggle, geoRefresh, newRound, startRound, openRound, orderDrink, helpRound, serveRound, addSelf, onbStep, famType, famPick, installTip, famTab: (t) => { S.famTab = t; renderView(); }, addFamItem, fillPacking, toggleFamItem, buyFamItem, saveBuy, assignFamItem, setFamWho, resetPacking, newBet, saveBet, addBetIdea, answerBet, saveAnswer, revealBet, saveResult, setKind: (k) => { S.kind = k; S.actTab = null; S.actF = new Set(); renderView(); }, toggleShare, pickVis, pickLvl, shareInvite, expenseFromAct, enableNotifs, disableNotifs, sendMsg, delMsg, restore, adminSheet, adminLogin, delFamily, autoChores, takeChore, startOnboarding, onbNext, onbAdd, onbDel, onbMe, onbBack, onbCancel, onbFinish, onbDone, pickPersonScreen, pickPerson, shopType, shopSubmit, addShopItem, lpStart, lpEnd, tileTap, editShop, saveShopSpec, pickDur, editMeal, saveMeal, autoMeals, choreDay: (d) => { S.choreDay = d; renderView(); }, toggleChore, swapChore, setChore, editTrip, saveTrip, addPayment, savePayment, editVillaPrice, saveVillaPrice, newPoll, savePoll, votePoll, delPoll, newDefi, addDefi, givePoints, savePoints, planMode: (m) => { S.planMode = m; renderView(); }, actTab: (t) => { S.tab = "acts"; S.actTab = t; renderView(); window.scrollTo({ top: 0 }); }, deckVote, deckSkip, unskip, openIdea, showDetails, pickCat, pasteLink, go, login, pick, switchFam, filter: (f) => { toggleIn(actF(), f); renderView(); }, vote, openPropose, fetchPreview, calcRoute, submitAct, proposeIdea,
   openAct, editAct, delAct, rsvp, addCom, delCom, openSchedule, unschedule, pickForSlot, exportIcs, openExpense, submitExpense,
   toggleShop, clearShop, editVilla, saveVilla, editFam, saveFam, editMember, saveMember, delMember, uploadPhotos, viewPhoto, closeViewer, setCover, delPhoto, viewUrl, fetchListingPhotos, closeSheet, remove, installTip };
 
