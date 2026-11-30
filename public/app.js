@@ -1292,7 +1292,7 @@ function renderOnboarding(app) {
       <button onclick="APP.onbFinish()" ${f.members.length ? "" : "disabled"} class="press col-span-2 rounded-2xl py-4 text-lg font-bold ${f.members.length ? "bg-orange-500 text-white" : "bg-slate-200 text-slate-400"}">Terminer ✓</button></div>`;
   if (o.step === 3) body = `
     <h1 class="mt-6 text-3xl font-black">📱 Dernière étape, importante !</h1><p class="mt-1 text-slate-500">Installe l'appli sur ton écran d'accueil.</p>
-    <div class="mt-5">${installWhy()}</div><div class="mt-5 rounded-3xl bg-white p-4 shadow-sm">${installSteps()}</div>
+    <div class="mt-5">${installWhy()}</div><div class="mt-5 rounded-3xl bg-white p-4 shadow-sm"><div id="installGuide">${installSteps()}</div></div>
     <button onclick="APP.onbStep(4)" class="press mt-6 w-full rounded-2xl bg-slate-900 py-4 text-lg font-bold text-white">${isStandalone() ? "C'est déjà fait ✓" : "OK, je le fais ✓"}</button>`;
   if (o.step === 4) { const c = famCounts(f); body = `
     <div class="mt-10 text-center"><div class="text-7xl">${f.emoji}</div><h1 class="mt-4 text-3xl font-black">Bienvenue ${esc(f.name)} !</h1>
@@ -1628,7 +1628,7 @@ const inviteLink = (fid, pid) => `${location.origin}/?c=${encodeURIComponent(S.c
 async function shareInvite(fid, pid) {
   const p = pid ? person(pid) : null, f = fid ? fam(fid) : null;
   const url = inviteLink(fid, pid);
-  const install = `\n\n📱 IMPORTANT : installe-la sur ton téléphone, sinon tu ne recevras aucune notification (nouveaux votes, messages, programme du lendemain) :\n• iPhone : ouvre le lien dans Safari → bouton Partager (carré avec flèche) → « Sur l'écran d'accueil »\n• Android : menu ⋮ de Chrome → « Ajouter à l'écran d'accueil »\nPuis ouvre-la depuis l'icône et active les notifications 🔔`;
+  const install = `\n\n📱 IMPORTANT : installe-la sur ton téléphone, sinon tu ne recevras aucune notification (nouveaux votes, messages, programme du lendemain) :\n• iPhone : ouvre le lien dans Safari → Partager ⬆️ (iOS 26 : ⋯ puis Partager) → « Sur l'écran d'accueil » → Ajouter\n• Samsung : Samsung Internet → menu ☰ → « Ajouter page à » → « Écran d'accueil »\n• Autre Android : Chrome → menu ⋮ → « Ajouter à l'écran d'accueil » → Installer\nPuis ouvre-la depuis l'icône Mougins 2027 et active les notifications 🔔 (le guide illustré est dans l'appli : « Comment faire ? »)`;
   const text = p
     ? `Salut ${p.name} ! ☀️ Voici l'appli de nos vacances à Mougins (7–14 août 2027) : activités, restos, planning, courses… Ouvre le lien, tu es déjà inscrit(e) dans ${f.name} 👇\nCode d'accès si besoin : ${S.code}${install}`
     : f
@@ -2212,30 +2212,79 @@ function go(tab, sub) {
 }
 function switchFam() { S.me = ""; S.mePerson = ""; ls.del("vac_family"); ls.del("vac_person"); render(); }
 function pick(id) { S.me = id; ls.set("vac_family", id); S.tab = "home"; if (!(fam(id).members || []).some((m) => m.id === S.mePerson)) { S.mePerson = ""; ls.del("vac_person"); } render(); }
+// ---------- 📱 Guide d'installation illustré ----------
+const isAndroid = () => /android/i.test(navigator.userAgent);
+const isSamsung = () => /SamsungBrowser/i.test(navigator.userAgent);
+let deferredInstall = null;
+window.addEventListener("beforeinstallprompt", (e) => { e.preventDefault(); deferredInstall = e; });
+async function nativeInstall() { if (!deferredInstall) return; deferredInstall.prompt(); const r = await deferredInstall.userChoice.catch(() => null); deferredInstall = null; if (r && r.outcome === "accepted") toast("📲 Installée ! Ouvre-la depuis ton écran d'accueil"); }
+const ICON = `<img src="/icon-192.png" style="width:100%;height:100%;border-radius:22%;display:block" alt="">`;
+const URLTXT = "villa-vacances2027…";
+// Téléphone dessiné (style capture d'écran)
+const phone = (inner) => `<div style="width:210px;height:360px" class="mx-auto flex flex-col overflow-hidden rounded-[30px] border-[7px] border-slate-900 bg-white text-[11px] leading-tight text-slate-800 shadow-xl">
+  <div class="flex items-center justify-between bg-white px-4 pt-1.5 pb-1 text-[9px] font-bold"><span>9:41</span><span class="h-3 w-12 rounded-full bg-slate-900"></span><span>📶 🔋</span></div>${inner}</div>`;
+const siteBody = (dim) => `<div class="relative flex-1 overflow-hidden ${dim ? "opacity-40" : ""}"><div class="h-20 bg-gradient-to-br from-sky-700 to-slate-900 p-2 text-white"><div class="text-[8px] font-bold opacity-70">LA CALIFORNIAN · MOUGINS</div><div class="text-xl font-black">J-250</div></div>
+  <div class="space-y-1.5 p-2"><div class="h-7 rounded-lg bg-amber-100"></div><div class="h-7 rounded-lg bg-orange-400"></div><div class="h-7 rounded-lg bg-slate-100"></div><div class="h-7 rounded-lg bg-slate-100"></div></div></div>`;
+const T = (x) => `<span class="tap">${x}</span>`;
+const dialog = (title, txt, no, yes) => `<div class="relative flex-1 bg-slate-500/60">${siteBody(true)}<div class="absolute inset-x-3 top-1/3 rounded-2xl bg-white/95 text-center shadow-xl"><div class="p-3"><div class="font-black">${title}</div><div class="mt-1 text-[10px] text-slate-500">${txt}</div></div><div class="grid grid-cols-2 border-t border-slate-200 text-[12px]"><span class="border-r border-slate-200 py-2 text-sky-600">${no}</span><span class="py-2 font-bold text-sky-600">${T(yes)}</span></div></div></div>`;
+const homeScreen = () => `<div class="flex-1 bg-gradient-to-b from-indigo-400 via-sky-400 to-emerald-300 p-3"><div class="grid grid-cols-4 gap-x-2 gap-y-3">
+  ${["📞", "💬", "📷", "🗺️", "⏰", "🎵", "⚙️"].map((e) => `<div class="text-center"><div class="grid aspect-square place-items-center rounded-[22%] bg-white/80 text-lg">${e}</div></div>`).join("")}
+  <div class="text-center"><div class="tap aspect-square">${ICON}</div><div class="mt-0.5 truncate text-[7px] font-bold text-white">Mougins 2027</div></div></div></div>`;
+const notifStep = (os) => ({ img: phone(os === "ios" ? dialog("« Mougins 2027 » souhaite vous envoyer des notifications", "Alertes, sons et pastilles", "Refuser", "Autoriser") : dialog("Autoriser Mougins 2027 à vous envoyer des notifications ?", "", "Ne pas autoriser", "Autoriser")),
+  txt: `Dans l'appli, touche <b>🔔 Activer les notifications</b>, puis <b>Autoriser</b>. C'est fini ! 🎉` });
+const GUIDES = {
+  ios: { label: "🍎 iPhone", steps: [
+    { img: phone(`${siteBody()}<div class="border-t border-slate-200 bg-slate-50 px-2 pt-1.5 pb-3"><div class="rounded-lg bg-slate-200/80 py-1.5 text-center text-[10px]">🔒 ${URLTXT}</div><div class="mt-2 flex justify-between px-1 text-[15px] text-sky-600"><span>‹</span><span class="opacity-40">›</span>${T("⬆️")}<span>📖</span><span>⧉</span></div></div>`),
+      txt: `Ouvre le lien dans <b>Safari</b> 🧭 (si tu es dans WhatsApp, touche l'icône boussole pour passer dans Safari). Touche <b>Partager ⬆️</b> en bas.<div class="mt-1 text-xs text-slate-500">iOS 26 : touche d'abord <b>⋯</b> à côté de l'adresse, puis <b>Partager</b>.</div>` },
+    { img: phone(`<div class="relative flex-1 bg-slate-500/60">${siteBody(true)}<div class="absolute inset-x-0 bottom-0 rounded-t-2xl bg-slate-100 p-2"><div class="mx-auto mb-2 h-1 w-8 rounded-full bg-slate-300"></div><div class="mb-2 flex items-center gap-2 rounded-xl bg-white p-2"><span class="h-6 w-6">${ICON}</span><b>Mougins 2027</b></div>
+      <div class="divide-y divide-slate-100 rounded-xl bg-white text-[11px]"><div class="flex justify-between p-2"><span>Copier</span><span>📋</span></div><div class="flex justify-between p-2"><span>Ajouter aux favoris</span><span>☆</span></div><div class="flex justify-between p-2 font-bold">${T("Sur l'écran d'accueil")}<span>⊞</span></div><div class="flex justify-between p-2 text-slate-400"><span>Imprimer</span><span>🖨️</span></div></div></div></div>`),
+      txt: `Fais <b>défiler vers le bas</b> et touche <b>« Sur l'écran d'accueil »</b> ⊞.<div class="mt-1 text-xs text-slate-500">Pas visible ? Touche <b>Modifier les actions</b> tout en bas pour l'ajouter.</div>` },
+    { img: phone(`<div class="flex-1 bg-slate-100"><div class="flex items-center justify-between border-b border-slate-200 bg-white px-2 py-2 text-[10px]"><span class="text-sky-600">Annuler</span><b>Écran d'accueil</b><span class="font-bold text-sky-600">${T("Ajouter")}</span></div>
+      <div class="m-2 flex items-center gap-2 rounded-xl bg-white p-2"><span class="h-10 w-10 shrink-0">${ICON}</span><div><b>Mougins 2027</b><div class="text-[9px] text-slate-400">${URLTXT}</div></div></div><div class="m-2 flex items-center justify-between rounded-xl bg-white p-2"><span>Ouvrir en tant qu'app web</span><span class="h-4 w-7 rounded-full bg-emerald-500"></span></div></div>`),
+      txt: `Laisse <b>« Ouvrir en tant qu'app web »</b> activé (vert) et touche <b>Ajouter</b> en haut à droite.` },
+    { img: phone(homeScreen()), txt: `L'icône <b>Mougins 2027</b> apparaît sur ton écran d'accueil. <b>Ouvre l'appli depuis cette icône</b>, plus depuis Safari.` },
+    notifStep("ios")] },
+  samsung: { label: "📱 Samsung", steps: [
+    { img: phone(`${siteBody()}<div class="border-t border-slate-200 bg-white px-2 pt-1.5 pb-3"><div class="rounded-full bg-slate-100 py-1.5 text-center text-[10px]">🔒 ${URLTXT}</div><div class="mt-2 flex justify-between px-1 text-[14px]"><span>‹</span><span>›</span><span>🏠</span><span>⧉</span>${T("☰")}</div></div>`),
+      txt: `Ouvre le lien dans <b>Samsung Internet</b> 🌐 (le navigateur violet). Touche le menu <b>☰</b> en bas à droite.<div class="mt-1 text-xs text-slate-500">Tu utilises Chrome ? Va dans l'onglet <b>🤖 Chrome</b> ci-dessus.</div>` },
+    { img: phone(`<div class="relative flex-1 bg-slate-500/60">${siteBody(true)}<div class="absolute inset-x-0 bottom-0 rounded-t-2xl bg-white p-3"><div class="grid grid-cols-4 gap-2 text-center text-[8px]">
+      ${[["☆", "Ajouter aux favoris"], ["📑", "Favoris"], ["⬇️", "Télécharg."], ["🕘", "Historique"]].map(([e, t]) => `<div><div class="text-base">${e}</div>${t}</div>`).join("")}
+      <div class="tap"><div class="text-base">➕</div><b>Ajouter page à</b></div>${[["🔒", "Mode secret"], ["⚙️", "Paramètres"], ["🌙", "Mode sombre"]].map(([e, t]) => `<div><div class="text-base">${e}</div>${t}</div>`).join("")}</div></div></div>`),
+      txt: `Touche <b>« ➕ Ajouter page à »</b>.` },
+    { img: phone(`<div class="relative flex-1 bg-slate-500/60">${siteBody(true)}<div class="absolute inset-x-0 bottom-0 rounded-t-2xl bg-white p-3"><div class="mb-2 font-black">Ajouter page à</div><div class="space-y-1 text-[11px]"><div class="p-2">☆ Favoris</div><div class="p-2">⚡ Accès rapide</div><div class="p-2 font-bold">${T("📱 Écran d'accueil")}</div></div></div></div>`),
+      txt: `Choisis <b>« Écran d'accueil »</b>.` },
+    { img: phone(dialog("Ajouter à l'écran d'accueil", "Mougins 2027", "Annuler", "Ajouter")), txt: `Touche <b>Ajouter</b> (parfois une 2e fois pour confirmer).` },
+    { img: phone(homeScreen()), txt: `L'icône <b>Mougins 2027</b> est sur ton écran d'accueil. <b>Ouvre l'appli depuis cette icône.</b>` },
+    notifStep("android")] },
+  chrome: { label: "🤖 Chrome", steps: [
+    { img: phone(`<div class="flex items-center gap-1.5 border-b border-slate-200 bg-white px-2 py-1.5"><span>🏠</span><span class="min-w-0 flex-1 truncate rounded-full bg-slate-100 px-2 py-1 text-[10px]">🔒 ${URLTXT}</span><span>⧉</span>${T("⋮")}</div>${siteBody()}`),
+      txt: `Ouvre le lien dans <b>Chrome</b>. Touche le menu <b>⋮</b> en haut à droite.` },
+    { img: phone(`<div class="relative flex-1">${siteBody(true)}<div class="absolute right-1 top-1 w-40 rounded-xl bg-white py-1 text-[11px] shadow-2xl">${["Nouvel onglet", "Historique", "Téléchargements", "Favoris"].map((t) => `<div class="px-3 py-1.5">${t}</div>`).join("")}<div class="px-3 py-1.5 font-bold">${T("Ajouter à l'écran d'accueil")}</div><div class="px-3 py-1.5">Paramètres</div></div></div>`),
+      txt: `Touche <b>« Ajouter à l'écran d'accueil »</b> ou <b>« Installer l'application »</b>.` },
+    { img: phone(dialog("Installer l'application ?", "Mougins 2027", "Annuler", "Installer")), txt: `Touche <b>Installer</b>.` },
+    { img: phone(homeScreen()), txt: `L'icône <b>Mougins 2027</b> est sur ton écran d'accueil. <b>Ouvre l'appli depuis cette icône.</b>` },
+    notifStep("android")] },
+};
+const guideOS = () => S.guideOS || (isIOS() ? "ios" : isSamsung() ? "samsung" : isAndroid() ? "chrome" : "ios");
 function installSteps() {
-  const ios = isIOS();
-  return ios ? `<ol class="space-y-3 text-[15px]">
-      <li class="flex gap-3"><span class="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-slate-900 text-sm font-black text-white">1</span><span>Ouvre ce lien dans <b>Safari</b> (pas dans WhatsApp ni Chrome)</span></li>
-      <li class="flex gap-3"><span class="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-slate-900 text-sm font-black text-white">2</span><span>Touche le bouton <b>Partager</b> <span class="rounded bg-slate-100 px-1">⬆️</span> (carré avec une flèche, en bas ou en haut)</span></li>
-      <li class="flex gap-3"><span class="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-slate-900 text-sm font-black text-white">3</span><span>Fais défiler et choisis <b>« Sur l'écran d'accueil »</b>, puis <b>Ajouter</b></span></li>
-      <li class="flex gap-3"><span class="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-slate-900 text-sm font-black text-white">4</span><span>Ouvre l'appli depuis la <b>nouvelle icône</b> ☀️ et active les <b>notifications</b> 🔔</span></li></ol>`
-    : `<ol class="space-y-3 text-[15px]">
-      <li class="flex gap-3"><span class="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-slate-900 text-sm font-black text-white">1</span><span>Ouvre ce lien dans <b>Chrome</b></span></li>
-      <li class="flex gap-3"><span class="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-slate-900 text-sm font-black text-white">2</span><span>Touche le menu <b>⋮</b> en haut à droite</span></li>
-      <li class="flex gap-3"><span class="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-slate-900 text-sm font-black text-white">3</span><span>Choisis <b>« Ajouter à l'écran d'accueil »</b> ou <b>« Installer l'application »</b></span></li>
-      <li class="flex gap-3"><span class="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-slate-900 text-sm font-black text-white">4</span><span>Ouvre l'appli depuis l'icône ☀️ et active les <b>notifications</b> 🔔</span></li></ol>`;
+  const os = guideOS(), g = GUIDES[os];
+  return `<div class="mb-4 grid grid-cols-3 gap-1 rounded-2xl bg-slate-100 p-1">${Object.entries(GUIDES).map(([k, v]) => `<button onclick="APP.guideOS('${k}')" class="press rounded-xl py-2 text-sm font-bold ${k === os ? "bg-white shadow" : "text-slate-500"}">${v.label}</button>`).join("")}</div>
+    ${deferredInstall && os !== "ios" ? `<button onclick="APP.nativeInstall()" class="press mb-4 w-full rounded-2xl bg-emerald-600 py-4 text-lg font-black text-white">📲 Installer en 1 touche</button><p class="-mt-2 mb-4 text-center text-xs text-slate-500">Si le bouton ne marche pas, suis les étapes ci-dessous.</p>` : ""}
+    <div class="space-y-6">${g.steps.map((s, i) => `<div><div class="mb-2 flex gap-3"><span class="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-orange-500 text-sm font-black text-white">${i + 1}</span><div class="pt-1 text-[15px]">${s.txt}</div></div>${s.img}</div>`).join("")}</div>
+    <div class="mt-6 rounded-2xl bg-emerald-50 p-3 text-sm text-emerald-900">✅ <b>Pour vérifier :</b> ouvre l'appli depuis l'icône → onglet <b>Plus</b> → <b>📨 M'envoyer une notification test</b>. Tu dois la recevoir en quelques secondes.</div>`;
 }
+function setGuideOS(k) { S.guideOS = k; const el = document.getElementById("installGuide"); if (el) el.innerHTML = installSteps(); else renderView(); }
 const installWhy = () => `<div class="rounded-2xl bg-amber-50 p-3 text-sm text-amber-900"><b>Pourquoi c'est indispensable ?</b>
   <ul class="mt-1 space-y-1"><li>🔔 <b>Sans ça, pas de notifications</b> sur iPhone : tu rateras les votes, les messages et le programme du lendemain.</li><li>⚡ Elle s'ouvre en 1 touche, en plein écran, comme une vraie appli.</li><li>📴 Elle marche même sans réseau (courses, planning).</li><li>🔑 Tu restes connecté, plus besoin du code.</li></ul></div>`;
 function installTip() {
-  sheet(`<h2 class="text-2xl font-black">📱 Installe l'appli</h2><p class="mb-3 text-sm text-slate-500">30 secondes, une seule fois.</p>${installWhy()}<div class="mt-4">${installSteps()}</div>
+  sheet(`<h2 class="text-2xl font-black">📱 Installe l'appli</h2><p class="mb-3 text-sm text-slate-500">30 secondes, une seule fois.</p>${installWhy()}<div class="mt-4"><div id="installGuide">${installSteps()}</div></div>
     <button onclick="APP.closeSheet()" class="press mt-5 w-full rounded-2xl bg-slate-900 py-4 font-bold text-white">J'ai compris</button>`);
 }
 const installCard = () => isStandalone() || ls.get("vac_install_dismiss") ? "" : `<div class="rounded-3xl bg-slate-900 p-4 text-white shadow-md"><div class="flex items-center gap-3"><span class="text-3xl">📱</span><span class="flex-1"><span class="block font-black">Installe l'appli sur ton téléphone</span><span class="text-sm text-white/70">Indispensable pour recevoir les notifications</span></span></div>
   <div class="mt-3 grid grid-cols-3 gap-2"><button onclick="APP.installTip()" class="press col-span-2 rounded-xl bg-orange-500 py-2.5 text-sm font-bold">Comment faire ?</button><button onclick="localStorage.setItem('vac_install_dismiss','1');APP.go('home')" class="rounded-xl bg-white/10 py-2.5 text-xs font-bold">C'est fait</button></div></div>`;
 
 // ---------- Démarrage ----------
-window.APP = { testNotif, geoToggle, geoRefresh, newRound, startRound, openRound, orderDrink, helpRound, serveRound, addSelf, onbStep, famType, famPick, installTip, famTab: (t) => { S.famTab = t; renderView(); }, addFamItem, fillPacking, toggleFamItem, buyFamItem, saveBuy, assignFamItem, setFamWho, resetPacking, newBet, saveBet, addBetIdea, answerBet, saveAnswer, revealBet, saveResult, setKind: (k) => { S.kind = k; S.actTab = null; S.actFilter = "all"; renderView(); }, toggleShare, pickVis, pickLvl, shareInvite, expenseFromAct, enableNotifs, disableNotifs, sendMsg, delMsg, restore, adminSheet, adminLogin, delFamily, autoChores, takeChore, startOnboarding, onbNext, onbAdd, onbDel, onbMe, onbBack, onbCancel, onbFinish, onbDone, pickPersonScreen, pickPerson, shopType, shopSubmit, addShopItem, lpStart, lpEnd, tileTap, editShop, saveShopSpec, pickDur, editMeal, saveMeal, autoMeals, choreDay: (d) => { S.choreDay = d; renderView(); }, toggleChore, swapChore, setChore, editTrip, saveTrip, addPayment, savePayment, editVillaPrice, saveVillaPrice, newPoll, savePoll, votePoll, delPoll, newDefi, addDefi, givePoints, savePoints, planMode: (m) => { S.planMode = m; renderView(); }, actTab: (t) => { S.tab = "acts"; S.actTab = t; renderView(); window.scrollTo({ top: 0 }); }, deckVote, deckSkip, unskip, openIdea, showDetails, pickCat, pasteLink, go, login, pick, switchFam, filter: (f) => { S.actFilter = f; renderView(); }, vote, openPropose, fetchPreview, calcRoute, submitAct, proposeIdea,
+window.APP = { guideOS: setGuideOS, nativeInstall, testNotif, geoToggle, geoRefresh, newRound, startRound, openRound, orderDrink, helpRound, serveRound, addSelf, onbStep, famType, famPick, installTip, famTab: (t) => { S.famTab = t; renderView(); }, addFamItem, fillPacking, toggleFamItem, buyFamItem, saveBuy, assignFamItem, setFamWho, resetPacking, newBet, saveBet, addBetIdea, answerBet, saveAnswer, revealBet, saveResult, setKind: (k) => { S.kind = k; S.actTab = null; S.actFilter = "all"; renderView(); }, toggleShare, pickVis, pickLvl, shareInvite, expenseFromAct, enableNotifs, disableNotifs, sendMsg, delMsg, restore, adminSheet, adminLogin, delFamily, autoChores, takeChore, startOnboarding, onbNext, onbAdd, onbDel, onbMe, onbBack, onbCancel, onbFinish, onbDone, pickPersonScreen, pickPerson, shopType, shopSubmit, addShopItem, lpStart, lpEnd, tileTap, editShop, saveShopSpec, pickDur, editMeal, saveMeal, autoMeals, choreDay: (d) => { S.choreDay = d; renderView(); }, toggleChore, swapChore, setChore, editTrip, saveTrip, addPayment, savePayment, editVillaPrice, saveVillaPrice, newPoll, savePoll, votePoll, delPoll, newDefi, addDefi, givePoints, savePoints, planMode: (m) => { S.planMode = m; renderView(); }, actTab: (t) => { S.tab = "acts"; S.actTab = t; renderView(); window.scrollTo({ top: 0 }); }, deckVote, deckSkip, unskip, openIdea, showDetails, pickCat, pasteLink, go, login, pick, switchFam, filter: (f) => { S.actFilter = f; renderView(); }, vote, openPropose, fetchPreview, calcRoute, submitAct, proposeIdea,
   openAct, editAct, delAct, rsvp, addCom, delCom, openSchedule, submitSchedule, unschedule, pickForSlot, exportIcs, openExpense, submitExpense,
   toggleShop, clearShop, editVilla, saveVilla, editFam, saveFam, editMember, saveMember, delMember, uploadPhotos, viewPhoto, closeViewer, setCover, delPhoto, viewUrl, fetchListingPhotos, closeSheet, remove, installTip };
 
