@@ -22,8 +22,10 @@ const saveRound = (env, r) => env.DB.prepare("INSERT OR REPLACE INTO club_rounds
 async function notifyPeople(env, ids, exceptEndpoint) {
   if (!ids.length) return;
   const { results } = await env.DB.prepare("SELECT endpoint, person FROM push_subs").all();
-  const eps = results.filter((r) => ids.includes(r.person) && r.endpoint !== exceptEndpoint).map((r) => r.endpoint);
-  await Promise.all(eps.map((ep) => broadcast(env, { ...DISCREET, url: "/#club" }, null, false, null, null, ep)));
+  const subs = results.filter((r) => ids.includes(r.person) && r.endpoint !== exceptEndpoint);
+  const ok = await Promise.all(subs.map((r) => broadcast(env, { ...DISCREET, url: "/#club" }, null, false, null, null, r.endpoint).then((n) => (n ? r.person : null))));
+  const reached = [...new Set(ok.filter(Boolean))];
+  return { reached, missing: ids.filter((id) => !reached.includes(id)) };
 }
 
 export async function handleClub(req, env, json, ctx, isAdmin) {
@@ -65,8 +67,8 @@ export async function handleClub(req, env, json, ctx, isAdmin) {
     if (b.drink) nr.orders[who] = String(b.drink).slice(0, 30);
     await saveRound(env, nr);
     const targets = nr.invite ? [nr.invite] : Object.keys(club.members).filter((id) => id !== who);
-    ctx.waitUntil(notifyPeople(env, targets, b.endpoint));
-    return json({ ok: true, round: nr });
+    const sent = await notifyPeople(env, targets, b.endpoint);
+    return json({ ok: true, round: nr, sent });
   }
   if (!r) return json({ error: "Tournée terminée" }, 404);
   if (b.action === "order") { if (b.drink) r.orders[who] = String(b.drink).slice(0, 30); else delete r.orders[who]; await saveRound(env, r); }

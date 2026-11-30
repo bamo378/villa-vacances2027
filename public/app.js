@@ -3211,7 +3211,11 @@ function renderClub() {
 async function clubStart(e) {
   e.preventDefault(); const f = e.target, g = (n) => (f.querySelector(`[name=${n}]:checked`) || f[n] || {}).value || "";
   const r = await clubPost({ action: "round", where: g("where"), note: f.note.value.trim(), invite: f.invite.value, drink: g("drink") });
-  if (r) { popSound(); toast(f.invite.value ? `🎟️ Signal envoyé à ${clubName(f.invite.value)}` : "🦉 Signal envoyé au Club"); await clubFetch(); renderClub(); }
+  if (r) {
+    popSound(); const st = r.sent || { reached: [], missing: [] }, nm = (l) => l.map(clubName).join(", ");
+    toast(st.reached.length ? `🦉 Notif reçue par ${nm(st.reached)}${st.missing.length ? ` · ⚠️ pas de notif pour ${nm(st.missing)}` : ""}` : st.missing.length ? `⚠️ Personne n'a reçu la notif : ${nm(st.missing)} n'ont pas activé les notifications` : "🦉 Signal envoyé au Club");
+    await clubFetch(); renderClub();
+  }
 }
 async function clubOrder(id, drink) { vibrate(); if (await clubPost({ action: "order", id, drink })) { await clubFetch(); renderClub(); } }
 async function clubHelp(id) { vibrate(); if (await clubPost({ action: "help", id })) { await clubFetch(); renderClub(); } }
