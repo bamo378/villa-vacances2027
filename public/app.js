@@ -3723,13 +3723,21 @@ const notifStep = (os) => ({ img: phone(os === "ios" ? dialog("« Mougins 2027 �
 const codeHint = () => `<div class="mt-1 text-xs text-slate-500">Tu es connecté automatiquement. Si l'appli demande le code, c'est <b>%%CODE%%</b>.</div>`;
 const GUIDES = {
   ios: { label: "🍎 iPhone", steps: [
-    { img: phone(`${siteBody()}<div class="border-t border-slate-200 bg-slate-50 px-2 pt-1.5 pb-3"><div class="rounded-lg bg-slate-200/80 py-1.5 text-center text-[10px]">🔒 ${URLTXT}</div><div class="mt-2 flex justify-between px-1 text-[15px] text-sky-600"><span>‹</span><span class="opacity-40">›</span>${T("⬆️")}<span>📖</span><span>⧉</span></div></div>`),
-      txt: `Ouvre le lien dans <b>Safari</b> 🧭, puis touche <b>Partager ⬆️</b>.
+    { img: phone(`${siteBody()}<div class="flex items-center gap-1.5 bg-[#f4efe9] px-2 pb-3 pt-2"><span class="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-stone-300/90 text-base text-white">‹</span><div class="flex min-w-0 flex-1 items-center gap-1.5 rounded-full bg-stone-300/90 px-2.5 py-1.5 text-white">${T(`<span class="text-[15px] font-bold leading-none">☰</span>`)}<span class="min-w-0 flex-1 truncate text-center text-[10px]">${URLTXT}</span><span class="text-[12px]">↻</span></div><span class="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-stone-300/90 text-xs text-white">⧉</span></div>`),
+      txt: `Ouvre le lien dans <b>Safari</b> 🧭. En bas de l'écran, touche les <b>3 traits ☰</b> à <b>gauche de l'adresse</b>.
       <div class="mt-1.5 space-y-1 rounded-xl bg-slate-50 p-2 text-xs text-slate-600">
-        <div>📱 <b>iOS 26</b> (barre d'adresse en bas) : touche <b>⋯</b> à droite de l'adresse, puis <b>Partager ⬆️</b>.</div>
-        <div>📱 <b>iOS plus ancien</b> : le bouton <b>⬆️</b> est au milieu de la barre du bas (touche le bas de l'écran si la barre a disparu).</div>
+        <div>📱 <b>iOS plus ancien</b> (pas de ☰) : touche directement <b>Partager ⬆️</b> au milieu de la barre du bas, puis va à l'étape 3.</div>
+        <div>👆 La barre a disparu ? Touche le bas de l'écran pour la faire revenir.</div>
         <div>💬 Le lien s'est ouvert <b>dans WhatsApp, Messenger, Instagram ou Gmail</b> ? Touche <b>⋯</b> ou <b>🧭</b> → <b>Ouvrir dans Safari</b>.</div>
         <div>🌐 Tu utilises <b>Chrome sur iPhone</b> ? Ça marche aussi : bouton <b>⬆️</b> à droite de l'adresse.</div></div>` },
+    { img: phone(`<div class="relative flex-1 bg-[#f4efe9]">${siteBody(true)}<div class="absolute inset-x-5 bottom-3 overflow-hidden rounded-[22px] bg-stone-500/90 py-1.5 text-[11px] text-white shadow-2xl backdrop-blur">
+        ${[["◐", "Demander à Siri"], ["🔤", "Traduire"]].map(([i, t]) => `<div class="flex items-center gap-2.5 px-3 py-1.5"><span class="w-4 text-center">${i}</span>${t}</div>`).join("")}
+        <div class="mx-3 my-1 h-px bg-white/25"></div>
+        <div class="flex items-center gap-2.5 px-3 py-1.5 font-bold">${T(`<span class="flex items-center gap-2.5"><span class="w-4 text-center">⬆️</span>Partager</span>`)}</div>
+        ${[["🔖", "Ajouter aux favoris"], ["📖", "Ajouter un signet à…"]].map(([i, t]) => `<div class="flex items-center gap-2.5 px-3 py-1.5"><span class="w-4 text-center">${i}</span>${t}</div>`).join("")}
+        <div class="mx-3 my-1 h-px bg-white/25"></div>
+        ${[["🔍", "Rechercher dans la page"], ["🔎", "Zoom de la page"]].map(([i, t]) => `<div class="flex items-center gap-2.5 px-3 py-1.5 opacity-80"><span class="w-4 text-center">${i}</span>${t}</div>`).join("")}</div></div>`),
+      txt: `Un menu s'ouvre : touche <b>« Partager » ⬆️</b>.` },
     { img: phone(`<div class="relative flex-1 bg-slate-500/60">${siteBody(true)}<div class="absolute inset-x-0 bottom-0 rounded-t-2xl bg-slate-100 p-2"><div class="mx-auto mb-2 h-1 w-8 rounded-full bg-slate-300"></div><div class="mb-2 flex items-center gap-2 rounded-xl bg-white p-2"><span class="h-6 w-6">${ICON}</span><b>Mougins 2027</b></div>
       <div class="divide-y divide-slate-100 rounded-xl bg-white text-[11px]"><div class="flex justify-between p-2"><span>Copier</span><span>📋</span></div><div class="flex justify-between p-2"><span>Ajouter aux favoris</span><span>☆</span></div><div class="flex justify-between p-2 font-bold">${T("Sur l'écran d'accueil")}<span>⊞</span></div><div class="flex justify-between p-2 text-slate-400"><span>Imprimer</span><span>🖨️</span></div></div></div></div>`),
       txt: `Dans le menu qui s'ouvre, <b>fais défiler vers le bas</b> (pas les icônes du haut !) et touche <b>« Sur l'écran d'accueil »</b> ⊞.<div class="mt-1 text-xs text-slate-500">Pas dans la liste ? Touche <b>Plus</b> ou <b>Modifier les actions</b> tout en bas, puis ajoute-le.</div>` },
@@ -3764,7 +3772,7 @@ const GUIDES = {
   firefox: { label: "🦊 Firefox", steps: [
     { img: phone(`${siteBody()}<div class="flex items-center gap-1.5 border-t border-slate-200 bg-white px-2 py-1.5"><span class="min-w-0 flex-1 truncate rounded-full bg-slate-100 px-2 py-1 text-[10px]">🔒 ${URLTXT}</span><span>⧉</span>${T("⋮")}</div>`),
       txt: `Ouvre le lien dans <b>Firefox</b> 🦊. Touche le menu <b>⋮</b> (3 points) à côté de l'adresse, en haut ou en bas selon ta barre.
-      <div class="mt-1.5 rounded-xl bg-slate-50 p-2 text-xs text-slate-600">🍎 <b>Firefox sur iPhone</b> : touche <b>☰</b> → <b>Partager</b> → <b>« Sur l'écran d'accueil »</b>, puis suis les étapes 3 à 5 de l'onglet <b>🍎 iPhone</b>.</div>` },
+      <div class="mt-1.5 rounded-xl bg-slate-50 p-2 text-xs text-slate-600">🍎 <b>Firefox sur iPhone</b> : touche <b>☰</b> → <b>Partager</b> → <b>« Sur l'écran d'accueil »</b>, puis suis les étapes 4 à 6 de l'onglet <b>🍎 iPhone</b>.</div>` },
     { img: phone(`<div class="relative flex-1">${siteBody(true)}<div class="absolute bottom-1 right-1 w-44 rounded-xl bg-white py-1 text-[11px] shadow-2xl">${["Nouvel onglet", "Marque-pages", "Historique", "Rechercher dans la page"].map((t) => `<div class="px-3 py-1.5">${t}</div>`).join("")}<div class="px-3 py-1.5 font-bold">${T("Ajouter à l'écran d'accueil")}</div><div class="px-3 py-1.5">Paramètres</div></div></div>`),
       txt: `Touche <b>« Ajouter à l'écran d'accueil »</b> ou <b>« Installer »</b>.<div class="mt-1 text-xs text-slate-500">Pas dans la liste ? Regarde sous <b>« Plus d'outils »</b> ou <b>« Page »</b> dans le même menu.</div>` },
     { img: phone(dialog("Ajouter à l'écran d'accueil", "Mougins 2027", "Annuler", "Ajouter")), txt: `Touche <b>Ajouter</b>.<div class="mt-1 text-xs text-slate-500">Android redemande ? Touche <b>Ajouter</b> (ou <b>Ajouter automatiquement</b>) une 2e fois.</div>` },
