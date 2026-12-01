@@ -63,6 +63,7 @@ export async function handleClub(req, env, json, ctx, isAdmin) {
     const { results: fr } = await env.DB.prepare("SELECT data FROM items WHERE col = 'families'").all();
     const kidIds = new Set(); fr.forEach((r) => { try { (JSON.parse(r.data).members || []).forEach((m) => { if (m.type === "enfant") kidIds.add(m.id); }); } catch {} });
     if (kidIds.has(String(b.invite || ""))) return json({ error: "Pas d'enfants au Club" }, 400);
+    if (b.invite && !club.members[String(b.invite)]) return json({ error: "On ne peut inviter que les membres du Club" }, 400);
     const nr = { id: crypto.randomUUID().slice(0, 12), by: who, where: String(b.where || "").slice(0, 60), note: String(b.note || "").slice(0, 80), invite: String(b.invite || ""), orders: {}, helpers: [], at: Date.now() };
     if (b.drink) nr.orders[who] = String(b.drink).slice(0, 30);
     await saveRound(env, nr);

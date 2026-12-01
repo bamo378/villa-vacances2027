@@ -3806,13 +3806,13 @@ function renderClub() {
       ${r.by === me ? `<button onclick="APP.clubClose('${r.id}')" class="press mt-3 w-full rounded-2xl bg-amber-400 py-3 font-black text-amber-950">✅ Servi ! Santé 🍻</button>` : ""}
       <p class="mt-2 text-center text-[11px] text-white/40">La tournée disparaît toute seule après 3 h.</p></div>`;
   } else if (d.member) {
-    const others = people().filter((p) => p.id !== me && p.type !== "enfant");
+    const others = people().filter((p) => p.id !== me && p.type !== "enfant" && (d.members || []).some((m) => m.id === p.id)); // seulement les membres du Club
     body = `<form onsubmit="APP.clubStart(event)" class="mt-4 space-y-4 rounded-3xl bg-white/10 p-4">
       <div class="text-lg font-black">🍻 Lancer une tournée secrète</div>
       <div><div class="mb-2 text-xs font-bold uppercase tracking-widest text-white/60">Où ?</div><div class="flex flex-wrap gap-2">${CLUB_WHERE.map((w, i) => `<label class="cursor-pointer"><input type="radio" name="where" value="${w}" ${i === 0 ? "checked" : ""} class="peer hidden"><span class="block rounded-full bg-white/10 px-3 py-2 text-sm font-bold peer-checked:bg-amber-400 peer-checked:text-amber-950">${w}</span></label>`).join("")}</div>
         <input name="note" placeholder="Précision (facultatif) : dans 10 min…" class="mt-2 w-full rounded-xl bg-white/10 px-3 py-2.5 text-white placeholder-white/40 outline-none"></div>
       <div><div class="mb-2 text-xs font-bold uppercase tracking-widest text-white/60">Qui prévenir ?</div>
-        <select name="invite" class="w-full rounded-xl bg-white/10 px-3 py-3 font-bold text-white outline-none"><option value="" class="text-slate-900">🦉 Tout le Club</option>${others.map((p) => `<option value="${p.id}" class="text-slate-900">🎟️ Seulement ${esc(p.name)}${(d.members || []).some((m) => m.id === p.id) ? "" : " (invité)"}</option>`).join("")}</select></div>
+        <select name="invite" class="w-full rounded-xl bg-white/10 px-3 py-3 font-bold text-white outline-none"><option value="" class="text-slate-900">🦉 Tout le Club</option>${others.map((p) => `<option value="${p.id}" class="text-slate-900">🎟️ Seulement ${esc(p.name)}</option>`).join("")}</select></div>
       <div><div class="mb-2 text-xs font-bold uppercase tracking-widest text-white/60">Ta boisson</div><div class="grid grid-cols-4 gap-2">${CLUB_DRINKS.map(([e, dr], i) => `<label class="cursor-pointer"><input type="radio" name="drink" value="${dr}" ${i === 0 ? "checked" : ""} class="peer hidden"><span class="flex flex-col items-center rounded-2xl bg-white/10 py-2 text-[11px] font-bold peer-checked:bg-amber-400 peer-checked:text-amber-950"><span class="text-2xl">${e}</span>${dr}</span></label>`).join("")}</div></div>
       <button class="press w-full rounded-2xl bg-amber-400 py-4 text-lg font-black text-amber-950">🦉 Envoyer le signal</button>
       <p class="text-center text-[11px] text-white/50">Notification discrète : « 🦉 Rappel : arroser les plantes 🌱 »</p></form>`;
