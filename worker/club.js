@@ -72,7 +72,12 @@ export async function handleClub(req, env, json, ctx, isAdmin) {
     return json({ ok: true, round: nr, sent });
   }
   if (!r) return json({ error: "Tournée terminée" }, 404);
-  if (b.action === "order") { if (b.drink) r.orders[who] = String(b.drink).slice(0, 30); else delete r.orders[who]; await saveRound(env, r); }
+  if (b.action === "order") {
+    const first = !r.orders[who];
+    if (b.drink) r.orders[who] = String(b.drink).slice(0, 30); else delete r.orders[who];
+    await saveRound(env, r);
+    if (b.drink && first && who !== r.by) ctx.waitUntil(notifyPeople(env, [r.by], b.endpoint)); // le lanceur est prévenu (discrètement)
+  }
   if (b.action === "help") {
     const i = r.helpers.indexOf(who); if (i >= 0) r.helpers.splice(i, 1); else { r.helpers.push(who); ctx.waitUntil(notifyPeople(env, [r.by], b.endpoint)); }
     await saveRound(env, r);

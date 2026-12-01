@@ -3817,11 +3817,13 @@ function renderClub() {
       <button class="press w-full rounded-2xl bg-amber-400 py-4 text-lg font-black text-amber-950">🦉 Envoyer le signal</button>
       <p class="text-center text-[11px] text-white/50">Notification discrète : « 🦉 Rappel : arroser les plantes 🌱 »</p></form>`;
   } else body = "";
-  sheet(`<div class="-m-5 rounded-t-[28px] bg-gradient-to-b from-stone-900 via-stone-900 to-black p-5 pb-8 text-white">
+  const sc = $("#clubRoot") && $("#modal .overflow-y-auto") ? $("#modal .overflow-y-auto").scrollTop : null;
+  sheet(`<div id="clubRoot" class="-m-5 rounded-t-[28px] bg-gradient-to-b from-stone-900 via-stone-900 to-black p-5 pb-8 text-white">
     <div class="mb-4 text-center"><div class="owl-drink relative mx-auto" style="width:92px;height:66px"><span class="owl absolute left-1 top-0 text-5xl">🦉</span><span class="glass absolute text-2xl">🥃</span></div><div class="mt-1 text-2xl font-black tracking-[0.25em]">LE CLUB</div><div class="text-[11px] uppercase tracking-[0.3em] text-amber-300/70">Ce qui se dit au Club reste au Club</div></div>
     ${card}${body}
     ${isAdminMode() ? `<div class="mt-5 border-t border-white/10 pt-4"><div class="mb-2 text-xs font-black uppercase tracking-widest text-amber-300">👑 Admin : membres du Club</div><div id="clubAdmin"><p class="text-xs text-white/50">Chargement…</p></div></div>` : ""}</div>`);
   if (isAdminMode()) clubAdminBlock(true);
+  if (sc != null) { const m = $("#modal .overflow-y-auto"); if (m) { m.classList.remove("sheet-enter"); m.scrollTop = sc; } }
 }
 async function clubStart(e) {
   e.preventDefault(); const f = e.target, g = (n) => (f.querySelector(`[name=${n}]:checked`) || f[n] || {}).value || "";
@@ -3832,6 +3834,14 @@ async function clubStart(e) {
     await clubFetch(); renderClub();
   }
 }
+// Le Club se met à jour tout seul pendant qu'il est ouvert (commandes des autres en direct)
+setInterval(async () => {
+  if (document.visibilityState !== "visible" || !$("#clubRoot") || !CLUB.data) return;
+  const a = document.activeElement; if (a && $("#clubRoot").contains(a) && ["INPUT", "SELECT", "TEXTAREA"].includes(a.tagName)) return;
+  const before = JSON.stringify(CLUB.data.rounds || []);
+  try { await clubFetch(); } catch { return; }
+  if (JSON.stringify(CLUB.data.rounds || []) !== before && $("#clubRoot")) renderClub();
+}, 4000);
 async function clubOrder(id, drink) { vibrate(); if (await clubPost({ action: "order", id, drink })) { await clubFetch(); renderClub(); } }
 async function clubHelp(id) { vibrate(); if (await clubPost({ action: "help", id })) { await clubFetch(); renderClub(); } }
 async function clubClose(id) { if (await clubPost({ action: "close", id })) { popSound(); toast("🍻 Santé !"); await clubFetch(); renderClub(); } }
