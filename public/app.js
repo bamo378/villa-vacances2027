@@ -2773,7 +2773,7 @@ function choreCard(d, c) {
     ${ps.length ? `<div class="mt-2 flex flex-wrap gap-1.5">${ps.map((pid) => personChip(pid, (isMine(pid) || person(pid)?.fam === S.me || isAdminMode()) ? `'${d}','${c.id}','${pid}'` : "")).join("")}</div>` : ""}
     <div class="mt-2 grid grid-cols-2 gap-2">
       ${meP() ? (mine && ps.includes(meP()) ? `<button onclick="APP.choreToggle('${d}','${c.id}')" class="press rounded-2xl bg-emerald-50 py-2.5 text-sm font-black text-emerald-700">✓ Inscrit · me retirer</button>` : `<button onclick="APP.choreToggle('${d}','${c.id}')" class="press rounded-2xl bg-orange-500 py-2.5 text-sm font-black text-white shadow">🙋 Je m'annonce</button>`) : `<button onclick="APP.choreSheet('${d}','${c.id}')" class="press rounded-2xl bg-orange-500 py-2.5 text-sm font-black text-white">🙋 Inscrire quelqu'un</button>`}
-      <button onclick="APP.choreSheet('${d}','${c.id}')" class="press rounded-2xl bg-slate-100 py-2.5 text-sm font-bold text-slate-700">＋ Ajouter des personnes</button>
+      <button onclick="APP.choreSheet('${d}','${c.id}')" class="press rounded-2xl bg-slate-100 py-2.5 text-sm font-bold text-slate-700">＋ Ajouter</button>
     </div></div>`;
 }
 function choreFam(d, c) {
