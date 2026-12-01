@@ -3887,6 +3887,8 @@ function askCtx() {
   cd.forEach((d) => L.push(`Tâches du ${d} : ` + CHORES.map((c) => `${c.label} → ${chorePeople(d, c.id).map((p) => person(p).name).join(", ") || "personne"}${choreDone(d, c.id) ? " (fait)" : ""}`).join(" ; ")));
   const myCh = choreDays().flatMap((d) => CHORES.filter((c) => chorePeople(d, c.id).includes(meWho())).map((c) => `${d} ${c.label}`)); if (myCh.length) L.push("Ses tâches : " + myCh.join(", "));
   if (!isKid()) { const b = balances(); Object.entries(b).forEach(([cur, x]) => { L.push(`DÉPENSES en ${cur} : total ${Math.round(x.total)} ${cur}. Soldes (positif = on lui doit) : ` + fams().map((f) => `${f.name} ${Math.round((x.bal[f.id] || 0) * 100) / 100}`).join(", ") + ". Pour équilibrer : " + (x.transfers.map((tr) => `${fam(tr.from).name} → ${fam(tr.to).name} ${tr.amount.toFixed(2)} ${cur}`).join(" ; ") || "rien à faire")); });
+    const myT = Object.entries(b).flatMap(([cur, x]) => x.transfers.filter((tr) => tr.from === S.me || tr.to === S.me).map((tr) => tr.from === S.me ? `${myFam().name} DOIT ${tr.amount.toFixed(2)} ${cur} à ${fam(tr.to).name}` : `${fam(tr.from).name} doit ${tr.amount.toFixed(2)} ${cur} à ${myFam().name}`));
+    L.push(`POUR SA FAMILLE (${myFam().name}) : ${myT.length ? myT.join(" ; ") : "rien à payer ni à recevoir"}.`);
     if (S.fx && S.fx.rate) L.push(`Taux : 1 EUR = ${S.fx.rate.toFixed(4)} CHF.`); }
   const shop = S.data.shopping.filter((x) => !x.done); if (shop.length) { const by = {}; shop.forEach((x) => (by[x.date || "quand on veut"] ||= []).push(x.text)); L.push("COURSES à acheter : " + Object.entries(by).map(([d, l]) => `${d} : ${l.slice(0, 15).join(", ")}`).join(" | ")); }
   const sp = (typeof spontLive === "function" ? spontLive() : []); if (sp.length) L.push("Activités spontanées en cours : " + sp.map((x) => `${x.title} (${spontWhen(x.when)})`).join(", "));
@@ -3903,7 +3905,7 @@ function ask(mode) {
 }
 function askMsg(m) {
   if (m.role === "user") return `<div class="flex justify-end"><div class="max-w-[85%] rounded-2xl rounded-br-md bg-slate-900 px-3.5 py-2 text-[15px] text-white">${esc(m.content)}</div></div>`;
-  const acts = [], txt = String(m.content).replace(/\[\[aller:([a-z/]+)\|([^\]]{1,40})\]\]/g, (_, t, l) => { acts.push([t, l]); return ""; }).trim();
+  const acts = [], txt = String(m.content).replace(/\[\[\s*(?:[^\]|:]{1,20}:)?\s*([^\]|]{1,40}?)\s*\|\s*([^\]]{1,50}?)\s*\]\]/g, (_, t, l) => { const k = askTarget(t); if (k && !acts.some((x) => x[0] === k)) acts.push([k, l]); return ""; }).replace(/\n{3,}/g, "\n\n").trim();
   const html = esc(txt).replace(/\*\*(.+?)\*\*/g, "<b>$1</b>").replace(/\n/g, "<br>");
   return `<div class="flex gap-2"><span class="mt-1 grid h-7 w-7 shrink-0 place-items-center rounded-full bg-gradient-to-br from-violet-600 to-fuchsia-500 text-sm">💬</span><div class="max-w-[85%]"><div class="rounded-2xl rounded-tl-md bg-slate-100 px-3.5 py-2 text-[15px] leading-snug text-slate-800 ${m.err ? "bg-rose-50 text-rose-700" : ""}">${html}</div>
     ${acts.length ? `<div class="mt-1.5 flex flex-wrap gap-1.5">${acts.map(([t, l]) => `<button onclick="APP.askGo('${t}')" class="press rounded-full bg-violet-100 px-3 py-1.5 text-xs font-black text-violet-800">${esc(l)} ›</button>`).join("")}</div>` : ""}</div></div>`;
@@ -3932,6 +3934,10 @@ async function askSend(q) {
   S.askBusy = false; askSave(); if ($("#askList")) askRender(); else toast("💬 Réponse prête : touche la bulle");
   const i = $("#askIn"); i && i.focus();
 }
+// Cibles des raccourcis (tolérant : l'IA n'écrit pas toujours exactement le même format)
+const ASK_TARGETS = { home: "home", accueil: "home", acts: "acts", activites: "acts", activités: "acts", restos: "restos", beach: "beach", plages: "beach", plan: "plan", planning: "plan", money: "money", depenses: "money", dépenses: "money", "money/receipts": "money/receipts", tickets: "money/receipts",
+  "more/meals": "more/meals", meals: "more/meals", repas: "more/meals", "more/shop": "more/shop", shop: "more/shop", courses: "more/shop", "more/chores": "more/chores", chores: "more/chores", taches: "more/chores", tâches: "more/chores", "more/fams": "more/fams", fams: "more/fams", familles: "more/fams", "more/villa": "more/villa", villa: "more/villa", install: "install", installer: "install", propose: "propose", proposer: "propose" };
+const askTarget = (t) => { t = String(t).toLowerCase().trim().replace(/^\/+|\/+$/g, ""); return ASK_TARGETS[t] || ASK_TARGETS[t.split("/").pop()] || null; };
 function askGo(t) {
   closeSheet(); const [a, b] = t.split("/");
   if (t === "install") return installTip(); if (t === "propose") { go("acts"); return setTimeout(() => openPropose(), 50); }

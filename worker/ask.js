@@ -16,7 +16,9 @@ const HELP = `GUIDE DE L'APPLI (où trouver chaque chose) :
 - Version d'essai (bannière jaune) : les essais ne sont visibles que par sa propre famille ; « Options » pour tout effacer.
 - Notifications refusées : iPhone → Réglages → Notifications → Mougins 2027 ; Android : appui long sur l'icône → Infos → Notifications.`;
 
-const LINKS = `Tu peux ajouter à la fin au maximum 2 boutons de raccourci, chacun sur sa propre ligne, au format exact [[aller:CIBLE|Texte du bouton]] avec CIBLE parmi : home, acts, restos, beach, plan, money, money/receipts, more/meals, more/shop, more/chores, more/fams, more/villa, install, propose.`;
+const LINKS = `Tu peux ajouter à la fin au maximum 2 boutons de raccourci, chacun sur sa propre ligne, EXACTEMENT au format [[aller:CIBLE|Texte court]] (le mot « aller » est obligatoire), avec CIBLE parmi : home, acts, restos, beach, plan, money, money/receipts, more/meals, more/shop, more/chores, more/fams, more/villa, install, propose.
+Exemple : [[aller:money|Voir le bilan]]
+Quand on te demande combien on doit : donne le détail par famille (à qui, combien, dans quelle devise) à partir de la ligne « POUR SA FAMILLE ».`;
 
 export async function handleAsk(req, env, json) {
   if (!env.AI) return json({ error: "Assistant indisponible" }, 503);
