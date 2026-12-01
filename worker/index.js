@@ -1,6 +1,7 @@
 import { handleClub } from "./club.js";
 import { handleReceipt } from "./receipt.js";
 import { handleProof } from "./proof.js";
+import { handleMenuList } from "./menu.js";
 // Worker Cloudflare : API des familles (D1) + lecture de liens. Le reste = fichiers de /public.
 import { handlePreview } from "./preview.js";
 import { handlePush, scheduled, broadcast } from "./push.js";
@@ -26,7 +27,7 @@ function adminMessage(col, item, old, who) {
   return null;
 }
 
-const COLS = ["families", "activities", "votes", "rsvp", "comments", "expenses", "shopping", "settings", "photos", "meals", "chores", "trips", "payments", "polls", "pollvotes", "points", "challenges", "messages", "bets", "betanswers", "famitems", "rounds", "roundorders", "locs", "reports", "spont", "spontjoin", "settles"];
+const COLS = ["families", "activities", "votes", "rsvp", "comments", "expenses", "shopping", "settings", "photos", "meals", "chores", "trips", "payments", "polls", "pollvotes", "points", "challenges", "messages", "bets", "betanswers", "famitems", "rounds", "roundorders", "locs", "reports", "spont", "spontjoin", "settles", "menus", "dinnerin"];
 const ID_RE = /^[A-Za-z0-9_-]{1,100}$/;
 
 const json = (data, status = 200) =>
@@ -188,6 +189,7 @@ export default {
         if (pathname === "/api/photo") return await handlePhoto(req, env, ctx);
         if (pathname === "/api/receipt" && req.method === "POST") return await handleReceipt(req, env, json);
         if (pathname === "/api/proof" && req.method === "POST") return await handleProof(req, env, json);
+        if (pathname === "/api/menu-list" && req.method === "POST") return await handleMenuList(req, env, json);
         if (pathname === "/api/trash") return await handleTrash(req, env);
         if (pathname === "/api/admin/check") return json({ admin: await isAdmin(req, env) });
         if (pathname.startsWith("/api/push/")) return await handlePush(req, env, json, ctx, isAdmin);

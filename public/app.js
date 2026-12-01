@@ -262,7 +262,7 @@ function introPopup() {
 }
 const simCard = () => (!SIM.on && isAdminMode() ? `<button onclick="APP.simStart()" class="press flex w-full items-center gap-3 rounded-3xl bg-amber-50 p-4 text-left ring-1 ring-amber-200"><span class="text-3xl">🧪</span><span class="flex-1"><span class="block font-black">Mode essai</span><span class="text-sm text-slate-500">Découvre et teste tout sans rien partager avec les autres</span></span><span class="text-2xl text-amber-500">›</span></button>` : "");
 // =====================================================================
-const ALL_COLS = ["families", "activities", "votes", "rsvp", "comments", "expenses", "shopping", "settings", "photos", "meals", "chores", "trips", "payments", "polls", "pollvotes", "points", "challenges", "messages", "bets", "betanswers", "famitems", "rounds", "roundorders", "locs", "reports", "spont", "spontjoin", "settles"];
+const ALL_COLS = ["families", "activities", "votes", "rsvp", "comments", "expenses", "shopping", "settings", "photos", "meals", "chores", "trips", "payments", "polls", "pollvotes", "points", "challenges", "messages", "bets", "betanswers", "famitems", "rounds", "roundorders", "locs", "reports", "spont", "spontjoin", "settles", "menus", "dinnerin"];
 // Trajet estimé depuis la villa quand le calcul d'itinéraire n'a pas abouti (vol d'oiseau × 1,35)
 function estTravel(lat, lon) {
   const v = (S.data && S.data.settings && settings().villa) || { lat: 43.597, lon: 7.011 };
@@ -451,6 +451,7 @@ function viewHome() {
     ${notVoted && !isKid() ? `<button onclick="APP.actTab('vote')" class="press flex w-full items-center gap-3 rounded-3xl bg-amber-100 p-4 text-left shadow-sm"><span class="text-3xl">🗳️</span><span class="flex-1"><span class="block font-black">${notVoted} activité${notVoted > 1 ? "s" : ""} à voter</span><span class="text-sm text-amber-800">Donne ton avis pour ta famille</span></span><span class="text-xl">›</span></button>` : ""}
     ${simCard()}
     ${outingCard()}
+    ${menuHomeCard()}
     ${spontCard()}
     ${tourneeCard()}
     ${installCard()}
@@ -1425,6 +1426,8 @@ function planGrid(acts, today) {
           <span class="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 to-transparent p-1.5 pt-6"><span class="line-clamp-2 text-[12px] font-bold leading-tight">${esc(a.title)}</span><span class="text-[10px] text-white/80">${a.time ? esc(a.time) + " · " : ""}✋ ${r.people}${r.mine ? " ✅" : ""}</span></span></button>`; }).join("")}
           <button onclick="APP.pickForSlot('${d}','${p.id}')" class="w-full text-center text-[11px] font-bold text-slate-400">＋</button></div>`;
       }).join("")}`).join("")}
+      <div class="grid place-items-center rounded-xl bg-white text-xl" title="Menu du soir">🍝</div>${DAYS.map((d, i) => { if (i === DAYS.length - 1) return `<div class="rounded-xl bg-slate-200/60"></div>`; const w = menuWin(d), n = menusOf(d).length, c = dinCount(d).total;
+        return `<button onclick="APP.menuDay('${d}')" class="press min-h-[72px] rounded-xl p-1.5 text-left ${w ? "bg-gradient-to-br from-orange-500 to-rose-500 text-white" : n ? "bg-orange-50 text-orange-800" : "border-2 border-dashed border-slate-300 text-slate-400"}"><span class="line-clamp-2 text-[12px] font-black leading-tight">${w ? esc(w.title) : n ? `🗳️ ${n} menu${n > 1 ? "s" : ""} à voter` : "＋ Menu"}</span><span class="mt-0.5 block text-[10px] ${w ? "text-white/80" : ""}">👥 ${c}</span></button>`; }).join("")}
     </div></div>
   <p class="mt-1 text-center text-xs text-slate-400">← Fais glisser pour voir toute la semaine →</p>
   ${unplanned.length ? `<div class="mt-5"><div class="mb-2 font-black">❤️ Les plus aimées, pas encore placées</div><div class="-mx-4 flex gap-2 overflow-x-auto px-4 no-scrollbar">${unplanned.map((a) => `<button onclick="APP.openSchedule('${a.id}')" class="press w-36 shrink-0 overflow-hidden rounded-2xl bg-white text-left shadow-sm">
@@ -1453,6 +1456,7 @@ function planList(acts, today) {
             ${r.mine ? `<span class="text-lg">✅</span>` : `<span class="text-xs font-bold text-orange-600">Je viens ?</span>`}</button>`; }).join("")}
         </div>`;
       }).join("")}
+      ${i < DAYS.length - 1 ? (() => { const w = menuWin(d), n = menusOf(d).length; return `<button onclick="APP.menuDay('${d}')" class="press mt-1 flex w-full items-center gap-3 rounded-2xl bg-orange-50 p-3 text-left"><span class="text-2xl">🍝</span><span class="min-w-0 flex-1"><span class="block text-xs font-black text-orange-700">Souper · 👥 ${dinCount(d).total}</span><span class="block truncate font-bold">${w ? esc(w.title) : n ? `🗳️ ${n} menu${n > 1 ? "s" : ""} à voter` : "Pas encore de menu ＋"}</span></span><span class="text-orange-300">›</span></button>`; })() : ""}
     </section>`;
   }).join("")}</div>`;
 }
@@ -1494,7 +1498,7 @@ function pickForSlot(day, part) {
 }
 function exportIcs() {
   const acts = S.data.activities.filter((a) => a.date);
-  if (!acts.length) return toast("Rien de planifié pour l'instant");
+  if (!acts.length && !dinDays().some((d) => menuWin(d))) return toast("Rien de planifié pour l'instant");
   const dt = (d, t) => d.replace(/-/g, "") + "T" + t.replace(":", "") + "00";
   const escI = (s) => String(s || "").replace(/[\\;,]/g, (c) => "\\" + c).replace(/\n/g, "\\n");
   const lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Mougins2027//FR", "CALSCALE:GREGORIAN"];
@@ -1504,6 +1508,8 @@ function exportIcs() {
       "DTSTART;TZID=Europe/Paris:" + dt(a.date, p.start), "DTEND;TZID=Europe/Paris:" + dt(a.date, p.end),
       "SUMMARY:" + escI(a.title), "LOCATION:" + escI(a.place), "DESCRIPTION:" + escI((a.time ? a.time + " – " : "") + (a.url || "")), "END:VEVENT");
   });
+  dinDays().forEach((d) => { const w = menuWin(d); if (!w) return;
+    lines.push("BEGIN:VEVENT", "UID:menu-" + w.id + "@mougins2027", "DTSTAMP:" + new Date().toISOString().replace(/[-:]/g, "").slice(0, 15) + "Z", "DTSTART;TZID=Europe/Paris:" + dt(d, "19:30"), "DTEND;TZID=Europe/Paris:" + dt(d, "21:30"), "SUMMARY:" + escI("🍝 " + w.title), "LOCATION:La Californian, Mougins", "END:VEVENT"); });
   lines.push("END:VCALENDAR");
   const blob = new Blob([lines.join("\r\n")], { type: "text/calendar" });
   const link = document.createElement("a");
@@ -1942,7 +1948,7 @@ function viewMore() {
     <div class="px-1 pt-1 text-xs font-black uppercase tracking-wider text-slate-400">Sur place</div>
     ${item("geo", "📍", "Où sont-ils ?", geoList().length ? `${geoList().length} position${geoList().length > 1 ? "s" : ""} partagée${geoList().length > 1 ? "s" : ""}` : "Localisation (si chacun l'active)")}
     ${item("shop", "🛒", "Liste de courses", open ? `${open} article${open > 1 ? "s" : ""} à acheter` : "Partagée en direct")}
-    ${item("meals", "🍝", "Repas", "Qui cuisine quel soir")}
+    ${item("meals", "🍝", "Menus du soir", "Proposer, voter, courses")}
     ${item("chores", "🧹", "Tâches en tournus", "Petit-déj, vaisselle, poubelles, piscine")}
     ${item("polls", "📊", "Sondages", S.data.polls.length ? `${S.data.polls.length} sondage${S.data.polls.length > 1 ? "s" : ""}` : "Une question rapide au groupe")}
     ${item("defis", "🏆", "Défis entre familles", "Classement et points")}
@@ -2464,13 +2470,137 @@ function mapMe() {
   }, () => toast("Autorise la localisation dans les réglages"), { enableHighAccuracy: true, timeout: 15000 });
 }
 
-// ---------- Repas ----------
+
+// ---------- Menus du soir : propositions, votes, présences, liste de courses (IA) ----------
+const dinDays = () => DAYS.slice(0, -1);
+const MENU_IDEAS = ["🔥 Barbecue", "🍝 Pâtes", "🍕 Pizzas maison", "🥗 Grandes salades", "🐟 Poisson grillé", "🌮 Tacos", "🥘 Paella", "🍔 Burgers maison", "🍗 Poulet rôti", "🧀 Planche apéro dînatoire"];
+const dinIn = (d, pid) => (S.data.dinnerin.find((x) => x.id === `${d}__${pid}`) || {}).in !== false; // présent par défaut
+function dinCount(d) { const ps = people().filter((p) => dinIn(d, p.id)); const kids = ps.filter((p) => p.type === "enfant").length; return { total: ps.length, adults: ps.length - kids, kids, list: ps }; }
+const mScore = (m) => { const v = votesOf(m.id); return v.up - v.down; };
+const menusOf = (d) => S.data.menus.filter((m) => m.date === d).sort((a, b) => (b.chosen ? 1 : 0) - (a.chosen ? 1 : 0) || mScore(b) - mScore(a) || (a.createdAt || 0) - (b.createdAt || 0));
+const menuWin = (d) => { const l = menusOf(d); return l.find((m) => m.chosen) || (l[0] && mScore(l[0]) > 0 ? l[0] : null); };
+const cookTxt = (c) => (c === "tous" ? "👨‍🍳 Tous ensemble" : c ? `${fi(fam(c))} ${esc(fam(c).name)}` : "");
+function menuDay() { const t = localDate(); return S.menuDay || (dinDays().includes(t) ? t : dinDays()[0]); }
+function viewMeals() {
+  const d = menuDay(), c = dinCount(d), list = menusOf(d), win = menuWin(d), mine = [person(meWho()), ...people().filter((p) => p.fam === S.me && p.id !== meWho())].filter(Boolean);
+  return `${back("Menus du soir", "Propose, vote, dis si tu es là")}
+  <div class="-mx-4 mb-3 flex gap-2 overflow-x-auto px-4 pb-1 no-scrollbar">${dinDays().map((x) => { const w = menuWin(x), n = menusOf(x).length; return `<button onclick="APP.menuDay('${x}')" class="press shrink-0 rounded-2xl px-3 py-2 text-center shadow-sm ${x === d ? "bg-slate-900 text-white" : "bg-white"}"><div class="text-xs font-black capitalize">${dayLabel(x)}</div><div class="text-[11px] ${x === d ? "text-white/70" : "text-slate-400"}">${w ? "✅ " + esc(w.title.slice(0, 12)) : n ? `🗳️ ${n} menu${n > 1 ? "s" : ""}` : "—"}</div></button>`; }).join("")}</div>
+  <div class="rounded-3xl bg-gradient-to-br from-orange-500 to-rose-500 p-4 text-white shadow-md">
+    <div class="text-xs font-bold uppercase tracking-wide text-white/80">${dayLabel(d, true)} · soir</div>
+    <div class="mt-1 text-2xl font-black">${win ? `🍽️ ${esc(win.title)}` : list.length ? "🗳️ Votez pour le menu !" : "Pas encore de menu"}</div>
+    <div class="mt-1 text-sm text-white/90">👥 ${c.total} présent${c.total > 1 ? "s" : ""} · ${c.adults} adulte${c.adults > 1 ? "s" : ""}${c.kids ? ` · ${c.kids} enfant${c.kids > 1 ? "s" : ""}` : ""}</div>
+  </div>
+  <div class="mt-3 rounded-3xl bg-white p-4 shadow-sm"><div class="mb-2 font-black">🙋 Qui sera là ce soir ?</div>
+    <div class="grid gap-1.5">${mine.map((p) => { const on = dinIn(d, p.id); return `<button onclick="APP.dinToggle('${d}','${p.id}')" class="press flex items-center justify-between rounded-2xl ${on ? "bg-emerald-50" : "bg-rose-50"} px-3 py-2.5"><span class="font-bold">${p.type === "enfant" ? "🧒" : "🧑"} ${esc(p.name)}${p.id === meWho() ? " (moi)" : ""}</span><span class="rounded-full px-3 py-1 text-sm font-black ${on ? "bg-emerald-500 text-white" : "bg-rose-500 text-white"}">${on ? "✅ Présent" : "❌ Absent"}</span></button>`; }).join("")}</div>
+    ${c.total < people().length ? `<p class="mt-2 text-xs text-slate-500">Absents : ${people().filter((p) => !dinIn(d, p.id)).map((p) => esc(p.name)).join(", ")}</p>` : `<p class="mt-2 text-xs text-slate-500">Tout le monde est compté présent par défaut.</p>`}</div>
+  <div class="mt-4 flex items-center justify-between"><div class="font-black">🍝 Menus proposés</div><button onclick="APP.proposeMenu('${d}')" class="press rounded-full bg-orange-500 px-4 py-2 text-sm font-black text-white shadow">＋ Proposer</button></div>
+  <div class="mt-2 space-y-2">${list.map((m) => menuCard(m, win)).join("") || card(`<div class="py-5 text-center"><div class="text-4xl">🍽️</div><p class="mt-2 font-bold">Personne n'a encore proposé de menu</p><p class="text-sm text-slate-500">Lance une idée, les autres votent.</p></div>`)}</div>`;
+}
+function menuCard(m, win) {
+  const v = votesOf(m.id), n = (m.items || []).length;
+  return `<div class="rounded-3xl bg-white p-3 shadow-sm ${win && win.id === m.id ? "ring-2 ring-emerald-400" : ""}">
+    <button onclick="APP.openMenu('${m.id}')" class="block w-full text-left"><div class="flex items-start gap-2"><span class="min-w-0 flex-1"><span class="block text-lg font-black leading-tight">${esc(m.title)}</span>
+      ${m.desc ? `<span class="mt-0.5 block text-sm text-slate-500">${esc(m.desc)}</span>` : ""}<span class="mt-1 block text-xs text-slate-500">${m.cook ? "Aux fourneaux : " + cookTxt(m.cook) + " · " : ""}proposé par ${esc(fam(m.by).name)}</span></span>
+      ${win && win.id === m.id ? `<span class="shrink-0 rounded-full bg-emerald-100 px-2 py-1 text-[11px] font-black text-emerald-700">${m.chosen ? "✅ Retenu" : "🏆 En tête"}</span>` : ""}</div></button>
+    <div class="mt-2 flex items-center gap-2"><button onclick="APP.vote('${m.id}',1)" class="press rounded-2xl px-3 py-2 font-black ${v.mine > 0 ? "bg-emerald-500 text-white" : "bg-emerald-50 text-emerald-700"}">👍 ${v.up}</button><button onclick="APP.vote('${m.id}',-1)" class="press rounded-2xl px-3 py-2 font-black ${v.mine < 0 ? "bg-rose-500 text-white" : "bg-rose-50 text-rose-600"}">👎 ${v.down}</button>
+      <button onclick="APP.openMenu('${m.id}')" class="press ml-auto rounded-2xl bg-slate-100 px-3 py-2 text-sm font-bold">🛒 ${n ? `${n} article${n > 1 ? "s" : ""}${m.sent ? " ✓" : ""}` : "Courses"}</button></div></div>`;
+}
+function proposeMenu(d) {
+  S.menuDay = d || menuDay();
+  const cooks = [[S.me, `${fi(myFam())} Nous`], ["tous", "👨‍🍳 Tous ensemble"], ...fams().filter((f) => f.id !== S.me).map((f) => [f.id, `${fi(f)} ${f.name}`])];
+  sheet(`<h2 class="text-2xl font-black">🍝 Proposer un menu</h2><p class="text-sm text-slate-500">Les autres votent, le menu gagnant va dans le planning.</p>
+  <form onsubmit="APP.saveMenu(event)" class="mt-4 space-y-3">
+    <div><div class="mb-1.5 text-sm font-bold text-slate-600">Quel soir ?</div><div class="-mx-5 flex gap-1.5 overflow-x-auto px-5 no-scrollbar">${dinDays().map((x) => `<label class="shrink-0 cursor-pointer"><input type="radio" name="date" value="${x}" ${x === S.menuDay ? "checked" : ""} class="peer hidden"><span class="block rounded-full bg-slate-100 px-3 py-2 text-sm font-bold capitalize peer-checked:bg-slate-900 peer-checked:text-white">${dayLabel(x)}</span></label>`).join("")}</div></div>
+    <input name="title" required maxlength="80" placeholder="Le menu (ex : Barbecue merguez-brochettes)" class="w-full rounded-2xl bg-slate-100 px-4 py-3 text-lg font-bold outline-none">
+    <div class="flex flex-wrap gap-1.5">${MENU_IDEAS.map((t) => `<button type="button" onclick="this.form.title.value='${t.replace(/'/g, "\\'")}'" class="press rounded-full bg-orange-50 px-3 py-1.5 text-xs font-bold text-orange-700">${t}</button>`).join("")}</div>
+    <textarea name="desc" rows="2" maxlength="300" placeholder="Détails (facultatif) : entrée, dessert, végétarien…" class="w-full rounded-2xl bg-slate-100 px-4 py-3 outline-none"></textarea>
+    <div><div class="mb-1.5 text-sm font-bold text-slate-600">Qui cuisine ?</div><div class="flex flex-wrap gap-1.5">${cooks.map(([id, l], i) => `<label class="cursor-pointer"><input type="radio" name="cook" value="${id}" ${i === 0 ? "checked" : ""} class="peer hidden"><span class="block rounded-full bg-slate-100 px-3 py-2 text-sm font-bold peer-checked:bg-slate-900 peer-checked:text-white">${l}</span></label>`).join("")}</div></div>
+    <button class="press w-full rounded-2xl bg-orange-500 py-4 text-lg font-black text-white shadow-lg shadow-orange-500/30">📣 Proposer et faire voter</button></form>`);
+}
+async function saveMenu(e) {
+  e.preventDefault(); const f = e.target, d = (f.querySelector("[name=date]:checked") || {}).value || menuDay();
+  const m = { id: uid(), date: d, title: f.title.value.trim().replace(/^\p{Extended_Pictographic}\s*/u, "") || f.title.value.trim(), desc: f.desc.value.trim(), cook: (f.querySelector("[name=cook]:checked") || {}).value || S.me, by: S.me, who: meWho(), items: [], createdAt: Date.now() };
+  closeSheet(); S.menuDay = d; await save("menus", m, true);
+  if (!isKid()) save("votes", { id: `${m.id}__${S.me}`, activityId: m.id, familyId: S.me, value: 1 }, true);
+  notify(`🍝 ${myFam().name} propose un menu`, `${m.title} pour ${dayLabel(d, true)} soir — viens voter !`);
+  toast("🍝 Menu proposé ! Prépare la liste de courses"); openMenu(m.id);
+}
+function dinToggle(d, pid) { vibrate(); const p = person(pid), id = `${d}__${pid}`; save("dinnerin", { id, date: d, person: pid, fam: p ? p.fam : S.me, in: !dinIn(d, pid) }, true); }
+function openMenu(id) {
+  const m = S.data.menus.find((x) => x.id === id); if (!m) return;
+  const c = dinCount(m.date), v = votesOf(id), items = m.items || [], base = m.people || 0, canEdit = !isKid();
+  const ppl = S.menuPpl && S.menuPpl.id === id ? S.menuPpl.n : base || c.total;
+  sheet(`<div class="text-xs font-bold uppercase tracking-wide text-orange-600">${dayLabel(m.date, true)} · soir</div><h2 class="text-2xl font-black leading-tight">${esc(m.title)}</h2>
+    ${m.desc ? `<p class="mt-1 text-sm text-slate-600">${esc(m.desc)}</p>` : ""}<p class="mt-1 text-xs text-slate-500">${m.cook ? "Aux fourneaux : " + cookTxt(m.cook) + " · " : ""}proposé par ${esc(fam(m.by).name)}</p>
+    <div class="mt-3 grid grid-cols-2 gap-2"><button onclick="APP.vote('${id}',1);APP.openMenu('${id}')" class="press rounded-2xl py-3 font-black ${v.mine > 0 ? "bg-emerald-500 text-white" : "bg-emerald-50 text-emerald-700"}">👍 ${v.up}</button><button onclick="APP.vote('${id}',-1);APP.openMenu('${id}')" class="press rounded-2xl py-3 font-black ${v.mine < 0 ? "bg-rose-500 text-white" : "bg-rose-50 text-rose-600"}">👎 ${v.down}</button></div>
+    ${(m.by === S.me || isAdminMode()) ? `<button onclick="APP.menuChoose('${id}')" class="press mt-2 w-full rounded-2xl ${m.chosen ? "bg-emerald-100 text-emerald-800" : "bg-slate-900 text-white"} py-3 text-sm font-black">${m.chosen ? "✅ Menu retenu pour ce soir (toucher pour annuler)" : "✅ Valider ce menu pour ce soir"}</button>` : ""}
+    <div class="mt-4 rounded-3xl bg-slate-50 p-3">
+      <div class="flex items-center justify-between"><div class="font-black">🛒 Liste de courses</div><div class="text-xs text-slate-500">👥 ${c.total} présents ce soir</div></div>
+      <div class="mt-2 flex items-center gap-2"><span class="text-sm font-bold text-slate-600">Pour</span>
+        <button onclick="APP.menuPpl('${id}',-1)" class="press grid h-9 w-9 place-items-center rounded-xl bg-white text-lg font-black shadow-sm">−</button><span class="min-w-[2.5rem] text-center text-xl font-black">${ppl}</span><button onclick="APP.menuPpl('${id}',1)" class="press grid h-9 w-9 place-items-center rounded-xl bg-white text-lg font-black shadow-sm">＋</button><span class="text-sm font-bold text-slate-600">pers.</span>
+        ${ppl !== c.total ? `<button onclick="APP.menuPpl('${id}',0)" class="ml-auto rounded-full bg-white px-2.5 py-1 text-[11px] font-bold text-sky-700 shadow-sm">= ${c.total} présents</button>` : ""}</div>
+      ${canEdit ? `<button onclick="APP.menuAI('${id}')" id="menuAiBtn" class="press mt-3 w-full rounded-2xl bg-gradient-to-r from-violet-600 to-fuchsia-500 py-3 font-black text-white shadow">🤖 ${items.length ? "Refaire la liste avec l'IA" : "Pré-remplir avec l'IA"} pour ${ppl} pers.</button>` : ""}
+      ${items.length && base && base !== ppl && canEdit ? `<button onclick="APP.menuScale('${id}',${ppl})" class="press mt-2 w-full rounded-2xl bg-sky-100 py-2.5 text-sm font-black text-sky-800">↺ Adapter les quantités : ${base} → ${ppl} pers.</button>` : ""}
+      ${m.tip ? `<p class="mt-2 rounded-xl bg-white p-2 text-xs text-slate-600">💡 ${esc(m.tip)}</p>` : ""}
+      <div class="mt-3 space-y-1.5">${items.map((x, i) => `<div class="flex items-center gap-1.5 rounded-2xl bg-white p-1.5 shadow-sm">
+        <input ${canEdit ? "" : "disabled"} value="${esc(x.n)}" onchange="APP.menuItem('${id}',${i},'n',this.value)" class="min-w-0 flex-1 rounded-xl px-2 py-1.5 text-sm font-bold outline-none focus:bg-slate-50">
+        <input ${canEdit ? "" : "disabled"} value="${x.q || ""}" inputmode="decimal" onchange="APP.menuItem('${id}',${i},'q',this.value)" class="w-14 rounded-xl bg-slate-50 px-1.5 py-1.5 text-right text-sm font-black outline-none">
+        <input ${canEdit ? "" : "disabled"} value="${esc(x.u || "")}" onchange="APP.menuItem('${id}',${i},'u',this.value)" class="w-16 rounded-xl bg-slate-50 px-1.5 py-1.5 text-xs outline-none">
+        ${canEdit ? `<button onclick="APP.menuItem('${id}',${i},'del')" class="grid h-8 w-8 shrink-0 place-items-center rounded-xl text-slate-400">✕</button>` : ""}</div>`).join("") || `<p class="rounded-2xl bg-white p-3 text-center text-sm text-slate-500">Liste vide : utilise l'IA ou ajoute des articles.</p>`}</div>
+      ${canEdit ? `<form onsubmit="event.preventDefault();APP.menuItem('${id}',-1,'add',this.n.value);this.reset()" class="mt-2 flex gap-1.5"><input name="n" placeholder="＋ Ajouter un article" class="min-w-0 flex-1 rounded-2xl bg-white px-3 py-2.5 text-sm outline-none shadow-sm"><button class="rounded-2xl bg-slate-900 px-4 text-sm font-bold text-white">OK</button></form>` : ""}
+      ${items.length && canEdit ? `<button onclick="APP.menuSend('${id}')" class="press mt-3 w-full rounded-2xl ${m.sent ? "bg-emerald-100 text-emerald-800" : "bg-emerald-600 text-white"} py-3.5 font-black">${m.sent ? "✓ Déjà dans les courses (renvoyer ?)" : `🛒 Mettre les ${items.length} articles dans la liste de courses`}</button>` : ""}
+    </div>
+    ${(m.by === S.me || isAdminMode()) ? `<button onclick="APP.menuDel('${id}')" class="mt-3 w-full py-2 text-sm font-bold text-rose-600">Supprimer ce menu</button>` : ""}`);
+}
+const menuGet = (id) => S.data.menus.find((x) => x.id === id);
+function menuPpl(id, dlt) { const m = menuGet(id), c = dinCount(m.date).total; const cur = S.menuPpl && S.menuPpl.id === id ? S.menuPpl.n : m.people || c; S.menuPpl = { id, n: dlt === 0 ? c : Math.max(1, cur + dlt) }; openMenu(id); }
+async function menuAI(id) {
+  const m = menuGet(id), c = dinCount(m.date), n = S.menuPpl && S.menuPpl.id === id ? S.menuPpl.n : m.people || c.total;
+  const kids = Math.min(c.kids, n), adults = Math.max(0, n - kids);
+  const b = $("#menuAiBtn"); if (b) { b.disabled = true; b.textContent = "🤖 L'IA prépare la liste…"; }
+  try {
+    const r = await api("POST", { title: m.title, desc: m.desc, adults, kids }, "", "/api/menu-list");
+    await save("menus", { ...menuGet(id), items: r.items, tip: r.tip || "", people: n, sent: false }, true);
+    toast(`🤖 ${r.items.length} articles pour ${n} pers. (modifiables)`);
+  } catch (e) { toast("⚠️ L'IA n'a pas répondu, réessaie dans un instant"); }
+  openMenu(id);
+}
+function menuScale(id, n) {
+  const m = menuGet(id), f = n / (m.people || n), nice = (q) => (q >= 10 ? Math.round(q) : Math.round(q * 2) / 2) || q;
+  save("menus", { ...m, people: n, items: (m.items || []).map((x) => ({ ...x, q: x.q ? nice(x.q * f) : x.q })), sent: false }, true); toast(`↺ Quantités adaptées pour ${n} pers.`); openMenu(id);
+}
+function menuItem(id, i, k, val) {
+  const m = menuGet(id), items = [...(m.items || [])];
+  if (k === "del") items.splice(i, 1);
+  else if (k === "add") { if (!String(val).trim()) return; items.push({ n: String(val).trim(), q: "", u: "" }); }
+  else items[i] = { ...items[i], [k]: k === "q" ? Number(String(val).replace(",", ".")) || "" : String(val).trim() };
+  save("menus", { ...m, items, sent: false, people: m.people || dinCount(m.date).total }, true);
+  if (k === "del" || k === "add") openMenu(id);
+}
+function menuSend(id) {
+  const m = menuGet(id), when = `${dayLabel(m.date)} soir`;
+  (m.items || []).forEach((x) => { const cat = findCat(x.n); save("shopping", { id: uid(), text: x.n.charAt(0).toUpperCase() + x.n.slice(1), emoji: cat.emoji, cat: cat.cat, spec: `${x.q ? x.q + " " + (x.u || "") + " · " : ""}${m.title} (${when})`.trim(), done: false, by: S.me, createdAt: Date.now() }, true); });
+  save("menus", { ...m, sent: true }, true); toast(`🛒 ${(m.items || []).length} articles ajoutés aux courses`); openMenu(id);
+}
+function menuChoose(id) { const m = menuGet(id), on = !m.chosen; S.data.menus.filter((x) => x.date === m.date && x.chosen && x.id !== id).forEach((x) => save("menus", { ...x, chosen: false }, true)); save("menus", { ...m, chosen: on }, true); if (on) notify(`🍽️ Menu de ${dayLabel(m.date, true)} soir`, `${m.title} est retenu !`); openMenu(id); }
+async function menuDel(id) { if (!confirm("Supprimer ce menu ?")) return; closeSheet(); await remove("menus", id); }
+// Carte « menu du soir » sur l'accueil
+function menuHomeCard() {
+  const t = localDate(), d = dinDays().includes(t) ? t : null;
+  if (d) { const w = menuWin(d), c = dinCount(d), me = meWho(), on = dinIn(d, me);
+    return `<div class="rounded-3xl bg-white p-4 shadow-sm"><button onclick="APP.go('more','meals')" class="flex w-full items-center gap-3 text-left"><span class="text-4xl">🍝</span><span class="min-w-0 flex-1"><span class="block text-xs font-bold uppercase text-orange-600">Ce soir</span><span class="block truncate text-lg font-black">${w ? esc(w.title) : menusOf(d).length ? "Votez pour le menu" : "Pas encore de menu"}</span><span class="text-xs text-slate-500">👥 ${c.total} présents</span></span><span class="text-slate-300">›</span></button>
+      ${person(me) ? `<button onclick="APP.dinToggle('${d}','${me}')" class="press mt-2 w-full rounded-2xl ${on ? "bg-emerald-50 text-emerald-700" : "bg-rose-50 text-rose-600"} py-2.5 text-sm font-black">${on ? "✅ Je suis là ce soir (toucher si absent)" : "❌ Absent ce soir (toucher si présent)"}</button>` : ""}</div>`; }
+  const n = S.data.menus.length, toV = isKid() ? 0 : S.data.menus.filter((m) => !votesOf(m.id).mine).length;
+  return `<button onclick="APP.go('more','meals')" class="press flex w-full items-center gap-3 rounded-3xl bg-white p-4 text-left shadow-sm"><span class="text-3xl">🍝</span><span class="min-w-0 flex-1"><span class="block font-black">Menus du soir</span><span class="text-sm text-slate-500">${n ? `${n} menu${n > 1 ? "s" : ""} proposé${n > 1 ? "s" : ""}${toV ? ` · <b class="text-orange-600">${toV} à voter</b>` : ""}` : "Propose ce qu'on mange, les autres votent"}</span></span><span class="text-slate-300">›</span></button>`;
+}
+
+// ---------- Repas (ancienne version) ----------
 const MEAL_SLOTS = [{ id: "midi", label: "Midi", icon: "🥗" }, { id: "soir", label: "Soir", icon: "🍝" }];
 const mealDays = () => DAYS.slice(0, -1);
 const mealSlotOk = (i, s) => !(i === 0 && s === "midi");
 const mealOf = (d, s) => S.data.meals.find((m) => m.id === `${d}__${s}`);
 function cookLabel(c) { if (!c) return null; if (c === "resto") return "🍽️ Restaurant"; if (c === "chacun") return "🧺 Chacun pour soi"; if (c === "tous") return "👨‍🍳 Tous ensemble"; const f = fam(c); return `${fi(f)} ${esc(f.name)}`; }
-function viewMeals() {
+function viewMealsOld() {
   const empty = mealDays().reduce((n, d, i) => n + MEAL_SLOTS.filter((s) => mealSlotOk(i, s.id) && !mealOf(d, s.id)?.cook).length, 0);
   return `${back("Repas", "Qui cuisine, et quoi ?")}
   ${empty ? `<button onclick="APP.autoMeals()" class="press mb-4 w-full rounded-2xl bg-orange-50 py-3 text-sm font-bold text-orange-700">🎲 Répartir les soirs automatiquement entre les familles</button>` : ""}
@@ -3904,7 +4034,7 @@ const installCard = () => isStandalone() || ls.get("vac_install_dismiss") ? "" :
   <div class="mt-3 grid grid-cols-3 gap-2"><button onclick="APP.installTip()" class="press col-span-2 rounded-xl bg-orange-500 py-2.5 text-sm font-bold">Comment faire ?</button><button onclick="localStorage.setItem('vac_install_dismiss','1');APP.go('home')" class="rounded-xl bg-white/10 py-2.5 text-xs font-bold">C'est fait</button></div></div>`;
 
 // ---------- Démarrage ----------
-window.APP = { fT: fToggle, fClear, filterSheet, actSrc: (v) => { S.src = v; S.mapDay = ""; const m = $("#map"); renderView(); }, mapDay: (d) => { S.mapDay = d; renderView(); }, connSet, openSettle, settleSet, settlePhoto, settleSave, viewSettle, settleTo, settleConfirm, settleDel, newSpont, spontSet, spontSend, spontJoin, spontNeed, spontNudge, spontEnd, famLogo, famLogoDel, listVote, voteMode: (v) => { S.voteList = v; try { localStorage.setItem('vac_votelist', v ? '1' : ''); } catch {} renderView(); }, setLive, simReset, expPickAct, expActInfo, whenOk, slotAll, slotFam, pickWhen, doShare, slotSheet, slotGo, simStart, simStop, simAs, simBackToMe, simPanel, clubDown: clubPressStart, clubUp: clubPressEnd, clubStart, clubOrder, clubHelp, clubClose, clubToggle, openBeach, reportJelly, beachToPlan, parkTip, bSort: (k) => { S.bSort = k; renderView(); }, bFilter: (k) => { toggleIn((S.bF ||= new Set()), k); renderView(); }, bMap: () => { S.bView = S.bView === "map" ? "list" : "map"; renderView(); }, bView: (v) => { S.bView = v; renderView(); window.scrollTo({ top: 0 }); }, bDeck, bUnskip: () => { S.bSkip = []; renderView(); }, rxAdd, rxUndo, rxAnalyze, rxReset, openReceipt, rxZoom, rxSearch: (v) => { S.rxq = v; clearTimeout(S._rxt); S._rxt = setTimeout(() => { renderView(); const i = document.querySelector('input[oninput*=rxSearch]'); if (i) { i.focus(); i.setSelectionRange(v.length, v.length); } }, 300); }, mapStyle: () => CUR_MAP && CUR_MAP.style(), roundFor: (rid, pid) => { S.roundFor = pid; openRound(rid); }, rsvpToggle, rsvpAll, copyAdminLink, remindFam, remindAll, refreshStatus: () => { S.status = null; renderView(); }, mapVilla, mapMe, mapKind: (k) => { const f = mapF(); f.has(k) ? f.delete(k) : f.add(k); renderView(); }, planOuting, saveOuting, rsvpNo, copyBooking, searchAny, quickHeart, guideOS: setGuideOS, nativeInstall, testNotif, geoToggle, geoRefresh, newRound, startRound, openRound, orderDrink, helpRound, serveRound, addSelf, onbStep, famType, famPick, installTip, famTab: (t) => { S.famTab = t; renderView(); }, addFamItem, fillPacking, toggleFamItem, buyFamItem, saveBuy, assignFamItem, setFamWho, resetPacking, newBet, saveBet, addBetIdea, answerBet, saveAnswer, revealBet, saveResult, setKind: (k) => { S.kind = k; S.actTab = null; S.actF = new Set(); renderView(); }, toggleShare, pickVis, pickLvl, shareInvite, expenseFromAct, enableNotifs, disableNotifs, sendMsg, delMsg, restore, adminSheet, adminLogin, delFamily, autoChores, takeChore, startOnboarding, onbNext, onbAdd, onbDel, onbMe, onbBack, onbCancel, onbFinish, onbDone, pickPersonScreen, pickPerson, shopType, shopSubmit, addShopItem, lpStart, lpEnd, tileTap, editShop, saveShopSpec, pickDur, editMeal, saveMeal, autoMeals, choreDay: (d) => { S.choreDay = d; renderView(); }, toggleChore, swapChore, setChore, editTrip, saveTrip, addPayment, savePayment, editVillaPrice, saveVillaPrice, newPoll, savePoll, votePoll, delPoll, newDefi, addDefi, givePoints, savePoints, planMode: (m) => { S.planMode = m; renderView(); }, actTab: (t) => { S.tab = "acts"; S.actTab = t; renderView(); window.scrollTo({ top: 0 }); }, deckVote, deckSkip, unskip, openIdea, showDetails, pickCat, pasteLink, go, login, pick, switchFam, filter: (f) => { toggleIn(actF(), f); renderView(); }, vote, openPropose, fetchPreview, calcRoute, submitAct, proposeIdea,
+window.APP = { proposeMenu, saveMenu, openMenu, dinToggle, menuPpl, menuAI, menuScale, menuItem, menuSend, menuChoose, menuDel, menuDay: (d) => { S.menuDay = d; go('more', 'meals'); window.scrollTo({ top: 0 }); }, fT: fToggle, fClear, filterSheet, actSrc: (v) => { S.src = v; S.mapDay = ""; const m = $("#map"); renderView(); }, mapDay: (d) => { S.mapDay = d; renderView(); }, connSet, openSettle, settleSet, settlePhoto, settleSave, viewSettle, settleTo, settleConfirm, settleDel, newSpont, spontSet, spontSend, spontJoin, spontNeed, spontNudge, spontEnd, famLogo, famLogoDel, listVote, voteMode: (v) => { S.voteList = v; try { localStorage.setItem('vac_votelist', v ? '1' : ''); } catch {} renderView(); }, setLive, simReset, expPickAct, expActInfo, whenOk, slotAll, slotFam, pickWhen, doShare, slotSheet, slotGo, simStart, simStop, simAs, simBackToMe, simPanel, clubDown: clubPressStart, clubUp: clubPressEnd, clubStart, clubOrder, clubHelp, clubClose, clubToggle, openBeach, reportJelly, beachToPlan, parkTip, bSort: (k) => { S.bSort = k; renderView(); }, bFilter: (k) => { toggleIn((S.bF ||= new Set()), k); renderView(); }, bMap: () => { S.bView = S.bView === "map" ? "list" : "map"; renderView(); }, bView: (v) => { S.bView = v; renderView(); window.scrollTo({ top: 0 }); }, bDeck, bUnskip: () => { S.bSkip = []; renderView(); }, rxAdd, rxUndo, rxAnalyze, rxReset, openReceipt, rxZoom, rxSearch: (v) => { S.rxq = v; clearTimeout(S._rxt); S._rxt = setTimeout(() => { renderView(); const i = document.querySelector('input[oninput*=rxSearch]'); if (i) { i.focus(); i.setSelectionRange(v.length, v.length); } }, 300); }, mapStyle: () => CUR_MAP && CUR_MAP.style(), roundFor: (rid, pid) => { S.roundFor = pid; openRound(rid); }, rsvpToggle, rsvpAll, copyAdminLink, remindFam, remindAll, refreshStatus: () => { S.status = null; renderView(); }, mapVilla, mapMe, mapKind: (k) => { const f = mapF(); f.has(k) ? f.delete(k) : f.add(k); renderView(); }, planOuting, saveOuting, rsvpNo, copyBooking, searchAny, quickHeart, guideOS: setGuideOS, nativeInstall, testNotif, geoToggle, geoRefresh, newRound, startRound, openRound, orderDrink, helpRound, serveRound, addSelf, onbStep, famType, famPick, installTip, famTab: (t) => { S.famTab = t; renderView(); }, addFamItem, fillPacking, toggleFamItem, buyFamItem, saveBuy, assignFamItem, setFamWho, resetPacking, newBet, saveBet, addBetIdea, answerBet, saveAnswer, revealBet, saveResult, setKind: (k) => { S.kind = k; S.actTab = null; S.actF = new Set(); renderView(); }, toggleShare, pickVis, pickLvl, shareInvite, expenseFromAct, enableNotifs, disableNotifs, sendMsg, delMsg, restore, adminSheet, adminLogin, delFamily, autoChores, takeChore, startOnboarding, onbNext, onbAdd, onbDel, onbMe, onbBack, onbCancel, onbFinish, onbDone, pickPersonScreen, pickPerson, shopType, shopSubmit, addShopItem, lpStart, lpEnd, tileTap, editShop, saveShopSpec, pickDur, editMeal, saveMeal, autoMeals, choreDay: (d) => { S.choreDay = d; renderView(); }, toggleChore, swapChore, setChore, editTrip, saveTrip, addPayment, savePayment, editVillaPrice, saveVillaPrice, newPoll, savePoll, votePoll, delPoll, newDefi, addDefi, givePoints, savePoints, planMode: (m) => { S.planMode = m; renderView(); }, actTab: (t) => { S.tab = "acts"; S.actTab = t; renderView(); window.scrollTo({ top: 0 }); }, deckVote, deckSkip, unskip, openIdea, showDetails, pickCat, pasteLink, go, login, pick, switchFam, filter: (f) => { toggleIn(actF(), f); renderView(); }, vote, openPropose, fetchPreview, calcRoute, submitAct, proposeIdea,
   openAct, editAct, delAct, rsvp, addCom, delCom, openSchedule, unschedule, pickForSlot, exportIcs, openExpense, submitExpense,
   toggleShop, clearShop, editVilla, saveVilla, editFam, saveFam, editMember, saveMember, delMember, uploadPhotos, viewPhoto, closeViewer, setCover, delPhoto, viewUrl, fetchListingPhotos, closeSheet, remove, installTip };
 
