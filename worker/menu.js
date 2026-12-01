@@ -8,7 +8,8 @@ export async function handleMenuList(req, env, json) {
   const title = String(b.title || "").slice(0, 120).trim(), desc = String(b.desc || "").slice(0, 400);
   const adults = Math.max(0, Math.min(60, Number(b.adults) || 0)), kids = Math.max(0, Math.min(60, Number(b.kids) || 0));
   if (!title || adults + kids < 1) return json({ error: "Menu ou nombre de personnes manquant" }, 400);
-  const prompt = `Tu prépares la liste de courses d'un repas du soir en vacances (villa en Provence, en août, supermarché français).
+  const slot = b.slot === "midi" ? "de midi" : "du soir", picnic = b.type === "picnic";
+  const prompt = `Tu prépares la liste de courses d'un repas ${slot} en vacances (villa en Provence, en août, supermarché français).${picnic ? "\nC'est un PIQUE-NIQUE / des sandwichs à emporter (plage ou excursion) : privilégie ce qui se transporte et tient au frais, ajoute boissons, eau, fruits faciles, et le matériel jetable utile (sacs congélation, serviettes, gobelets) en catégorie Autres." : ""}
 Menu : « ${title} »${desc ? `\nDétails : ${desc}` : ""}
 Convives : ${adults} adulte(s) et ${kids} enfant(s) (un enfant mange environ la moitié d'un adulte).
 Donne les QUANTITÉS TOTALES réalistes pour tout le groupe, avec les accompagnements, sauces, pain et le dessert simple si c'est l'usage. N'inclus pas le sel, le poivre ni l'huile de base.
