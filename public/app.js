@@ -11,7 +11,7 @@ const PARTS = [
 ];
 const ACT_CATS = ["Plage", "Aquatique", "Excursion", "Culture", "Nature", "Sport", "Gourmand", "Soirée", "Autre"];
 const RESTO_CATS = ["Provençal", "Poisson", "Pizza", "Italien", "Resto plage", "Brasserie", "Burger", "Asiatique", "Gastronomique", "Resto"];
-const CATS = { Plage: "🏖️", Aquatique: "💦", Excursion: "⛵", Culture: "🏛️", Nature: "🌳", Sport: "🚴", Gourmand: "🍽️", Soirée: "🎉", Autre: "✨",
+const CATS = { Plage: "🏖️", Aquatique: "💦", Excursion: "⛵", Culture: "🏛️", Nature: "🌳", Sport: "🚴", Gourmand: "🍽️", Soirée: "🎉", Loisirs: "🎢", Autre: "✨",
   Provençal: "🫒", Poisson: "🐟", Pizza: "🍕", Italien: "🍝", "Resto plage": "🏝️", Brasserie: "🍺", Burger: "🍔", Asiatique: "🍜", Gastronomique: "⭐", Resto: "🍽️" };
 const PRICE_LEVELS = ["€", "€€", "€€€", "€€€€"];
 const EXP_CATS = { Courses: "🛒", Restaurant: "🍽️", Activité: "🎟️", Essence: "⛽", Villa: "🏡", Autre: "💳" };
@@ -643,7 +643,7 @@ function viewActs() {
   if (src !== "pub" && t === "cards") t = "list";
   const nIdeas = remainingIdeas().length;
   const nMine = myList().filter((a) => !isPublic(a)).length;
-  const body = t === "map" ? viewMap() : src === "ideas" ? viewIdeas() : src === "mine" ? viewMine() : t === "cards" ? viewDeck(toVote) : viewRanking(toVote);
+  const body = t === "map" ? viewMap() : src === "ideas" ? viewIdeas() : src === "mine" ? viewMine() : t === "cards" ? filterBar(curKind(), toVote, fApply(curKind(), toVote).length) + viewDeck(fApply(curKind(), toVote)) : viewRanking(toVote);
   const sub = src === "ideas" && t !== "map" ? "Repérés autour de Mougins · touche pour proposer" : src === "mine" && t !== "map" ? "Ta liste perso · partage ce que tu veux" : t === "cards" ? "Glisse la fiche ou touche ❤️ / 👎" : t === "list" ? (toVote.length ? `${toVote.length} à voter · les préférées en haut` : "Les préférées du groupe") : t === "map" ? "Touche un point pour voir le détail" : t === "mine" ? "Ta liste perso · partage ce que tu veux" : "Repérés autour de Mougins";
   const chip = (id, label, n) => `<button onclick="APP.actTab('${t === id ? "list" : id}')" class="press flex flex-1 items-center justify-center gap-1.5 rounded-2xl py-2.5 text-sm font-bold ${t === id ? "bg-slate-900 text-white" : "bg-white text-slate-700 shadow-sm"}">${t === id ? "✕ " : ""}${label}${n && t !== id ? `<span class="rounded-full bg-orange-500 px-1.5 text-[11px] text-white">${n}</span>` : ""}</button>`;
   return `${header(R ? "Restos" : "Activités", sub, `<button onclick="APP.openPropose()" class="press flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full bg-orange-500 px-4 py-2.5 text-sm font-black text-white shadow-lg shadow-orange-500/30">＋ ${t === "mine" ? "Ajouter" : "Proposer"}</button>`)}
@@ -655,8 +655,8 @@ const voteDeck = () => isKid() ? [] : kindActs().filter((a) => !votesOf(a.id).mi
 const ideasList = () => (curKind() === "resto" ? window.RESTO_IDEAS : window.IDEAS) || [];
 const remainingIdeas = () => { const t = new Set(S.data.activities.map((a) => a.title.toLowerCase())); return ideasList().map((x, i) => ({ ...x, i })).filter((x) => !t.has(x.title.toLowerCase())); };
 function viewMine() {
-  const list = myList(), R = curKind() === "resto"; ensurePhotos(list);
-  return `<div class="mb-3 rounded-2xl bg-white p-3 text-sm text-slate-600 shadow-sm">🔒 <b>Perso</b> = visible seulement par ${esc(myFam().name)}. 🌍 <b>Commune</b> = tout le groupe la voit et vote.</div>
+  const all = myList(), list = fApply(curKind(), all), R = curKind() === "resto"; ensurePhotos(list);
+  return `${all.length ? filterBar(curKind(), all, list.length) : ""}<div class="mb-3 rounded-2xl bg-white p-3 text-sm text-slate-600 shadow-sm">🔒 <b>Perso</b> = visible seulement par ${esc(myFam().name)}. 🌍 <b>Commune</b> = tout le groupe la voit et vote.</div>
   <div class="space-y-2">${list.map((a) => `<div class="flex items-center gap-3 rounded-2xl bg-white p-2.5 shadow-sm">
     <button onclick="APP.openAct('${a.id}')" class="flex min-w-0 flex-1 items-center gap-3 text-left">
       <div class="h-14 w-14 shrink-0 overflow-hidden rounded-xl bg-gradient-to-br ${catBg[a.category] || catBg.Autre}">${a.image ? `<img src="${esc(a.image)}" referrerpolicy="no-referrer" class="h-full w-full object-cover" onerror="this.remove()">` : `<div class="grid h-full place-items-center text-2xl">${CATS[a.category] || "✨"}</div>`}</div>
@@ -679,7 +679,7 @@ async function doShare(id, w) {
   else toast("🔒 Remis dans votre liste perso");
   if ($("#modal").innerHTML) openAct(id);
 }
-const catBg = { Plage: "from-sky-400 to-cyan-300", Aquatique: "from-cyan-500 to-blue-400", Excursion: "from-indigo-500 to-sky-400", Culture: "from-amber-500 to-orange-400", Nature: "from-emerald-500 to-lime-400", Sport: "from-rose-500 to-orange-400", Gourmand: "from-orange-500 to-yellow-400", Soirée: "from-violet-600 to-fuchsia-500", Autre: "from-slate-600 to-slate-400", Provençal: "from-lime-500 to-amber-400", Poisson: "from-sky-500 to-indigo-400", Pizza: "from-red-500 to-amber-400", Italien: "from-green-600 to-red-400", "Resto plage": "from-cyan-400 to-amber-300", Brasserie: "from-amber-600 to-yellow-400", Burger: "from-orange-600 to-amber-400", Asiatique: "from-rose-600 to-red-400", Gastronomique: "from-slate-800 to-amber-500", Resto: "from-orange-400 to-rose-400" };
+const catBg = { Plage: "from-sky-400 to-cyan-300", Aquatique: "from-cyan-500 to-blue-400", Excursion: "from-indigo-500 to-sky-400", Culture: "from-amber-500 to-orange-400", Nature: "from-emerald-500 to-lime-400", Sport: "from-rose-500 to-orange-400", Gourmand: "from-orange-500 to-yellow-400", Soirée: "from-violet-600 to-fuchsia-500", Loisirs: "from-pink-500 to-amber-400", Autre: "from-slate-600 to-slate-400", Provençal: "from-lime-500 to-amber-400", Poisson: "from-sky-500 to-indigo-400", Pizza: "from-red-500 to-amber-400", Italien: "from-green-600 to-red-400", "Resto plage": "from-cyan-400 to-amber-300", Brasserie: "from-amber-600 to-yellow-400", Burger: "from-orange-600 to-amber-400", Asiatique: "from-rose-600 to-red-400", Gastronomique: "from-slate-800 to-amber-500", Resto: "from-orange-400 to-rose-400" };
 const chips = (a) => [a.driveMin ? `🚗 ${a.driveMin} min` : "", a.price ? `💶 ${esc(String(a.price).slice(0, 28))}` : "", a.kids ? "👶 enfants" : ""].filter(Boolean);
 
 // Voter : en cartes (comme Tinder) ou en liste
@@ -764,7 +764,75 @@ const FILTERS = {
   activity: [["all", "Toutes"], ["rain", "🌧️ S'il pleut", isIndoor], ["free", "🆓 Gratuit", isFree], ["kids", "👶 Enfants", (a) => a.kids], ["near", "🚗 < 30 min", (a) => a.driveMin != null && a.driveMin <= 30], ["todo", "📅 À planifier", (a) => !a.date]],
   resto: [["all", "Tous"], ["kids", "👶 Menu enfant", (a) => a.kids], ["groups", "👥 Grands groupes", (a) => a.groups], ["near", "🚗 < 20 min", (a) => a.driveMin != null && a.driveMin <= 20], ["cheap", "💶 € / €€", (a) => ["€", "€€"].includes(a.priceLevel)], ["view", "🌅 Terrasse", (a) => a.terrace]],
 };
-// Filtres cumulables : on peut en activer plusieurs (tous doivent être vrais)
+
+// ---------- Filtres cumulables : OU à l'intérieur d'un groupe, ET entre les groupes ----------
+const priceN = (a) => { if (a.priceNum != null) return a.priceNum; if (isFree(a)) return 0; const m = String(a.price || "").match(/(\d+[.,]?\d*)\s*€/); return m ? parseFloat(m[1].replace(",", ".")) : null; };
+const durK = (a) => { const d = String(a.duration || ""); return /soir/i.test(d) ? "eve" : /½|demi/i.test(d) ? "half" : /journ/i.test(d) ? "day" : d ? "short" : ""; };
+const driveOf = (a) => (a.atVilla ? 0 : a.driveMin != null ? a.driveMin : a.lat ? withTravel({ ...a }).driveMin : null);
+const lte = (v, n) => v != null && v <= n;
+const catGroup = (cats) => ({ id: "type", t: "🏷️ Type", o: cats.map((c) => [c, `${CATS[c] || "✨"} ${c}`, (a) => a.category === c]) });
+const FG = {
+  activity: () => [
+    { id: "who", t: "👥 Pour qui", o: [["kids", "👶 Avec les enfants", (a) => a.kids], ["small", "🍼 Tout-petits OK", (a) => a.kids && !(a.minAge > 5) && !a.minHeight], ["teens", "🧑 Ados", (a) => a.kids || lte(a.minAge, 16)], ["adults", "🥂 Entre adultes", (a) => a.adults || a.category === "Soirée"]] },
+    { id: "budget", t: "💶 Budget par personne", o: [["free", "🆓 Gratuit", (a) => priceN(a) === 0], ["b25", "Jusqu'à 25 €", (a) => lte(priceN(a), 25)], ["b60", "Jusqu'à 60 €", (a) => lte(priceN(a), 60)]] },
+    { id: "trajet", t: "🚗 Trajet depuis la villa", o: [["t15", "🏡 < 15 min", (a) => lte(driveOf(a), 15)], ["t30", "🚗 < 30 min", (a) => lte(driveOf(a), 30)], ["t60", "🛣️ < 1 h", (a) => lte(driveOf(a), 60)]] },
+    { id: "duree", t: "⏱️ Durée", o: [["short", "⏱️ 1–2 h", (a) => durK(a) === "short"], ["half", "🌗 ½ journée", (a) => durK(a) === "half"], ["day", "☀️ Journée", (a) => durK(a) === "day"], ["eve", "🌙 Soirée", (a) => durK(a) === "eve"]] },
+    { id: "meteo", t: "🌦️ Météo", o: [["rain", "🌧️ S'il pleut", isIndoor], ["heat", "🥵 Quand il fait très chaud", (a) => ["Aquatique", "Plage"].includes(a.category) || isIndoor(a)]] },
+    catGroup(["Aquatique", "Excursion", "Culture", "Nature", "Sport", "Loisirs", "Gourmand", "Soirée", "Plage", "Autre"]),
+    { id: "plan", t: "📅 Planning", o: [["todo", "📅 Pas encore planifié", (a) => !a.date], ["done", "✅ Déjà planifié", (a) => !!a.date]] },
+  ],
+  resto: () => [
+    { id: "who", t: "👥 Pour qui", o: [["kids", "👶 Menu enfant", (a) => a.kids], ["groups", "👥 Grands groupes", (a) => a.groups], ["adults", "🥂 Ambiance adultes", (a) => a.adults]] },
+    { id: "budget", t: "💶 Budget", o: [["cheap", "€ / €€", (a) => ["€", "€€"].includes(a.priceLevel)], ["mid", "€€€", (a) => a.priceLevel === "€€€"], ["lux", "€€€€", (a) => a.priceLevel === "€€€€"]] },
+    { id: "trajet", t: "🚗 Trajet", o: [["t15", "🏡 < 15 min", (a) => lte(driveOf(a), 15)], ["t30", "🚗 < 30 min", (a) => lte(driveOf(a), 30)]] },
+    { id: "plus", t: "✨ Plus", o: [["terrace", "🌅 Terrasse / vue", (a) => a.terrace], ["book", "📞 On peut réserver", (a) => !!a.booking]] },
+    catGroup(["Provençal", "Poisson", "Pizza", "Italien", "Resto plage", "Brasserie", "Burger", "Asiatique", "Gastronomique", "Resto"]),
+    { id: "plan", t: "📅 Planning", o: [["todo", "📅 Pas encore prévu", (a) => !a.date], ["done", "✅ Déjà prévu", (a) => !!a.date]] },
+  ],
+  beach: () => [
+    { id: "who", t: "👥 Pour qui", o: [["kids", "👶 Petits enfants", (b) => b.kids && b.pente]] },
+    { id: "plage", t: "🏖️ La plage", o: [["sand", "🏖️ Sable", (b) => b.sol === "sable"], ["peb", "🪨 Galets", (b) => b.sol !== "sable"], ["mns", "🛟 Surveillée", (b) => b.mns], ["shade", "🌳 Ombre", (b) => b.ombre], ["snack", "🥪 Snack", (b) => b.snack], ["wc", "🚻 WC / douches", (b) => b.wc || b.douches], ["pub", "🆓 Sans plage privée", (b) => !b.prive]] },
+    { id: "acces", t: "🚗 Accès", o: [["park", "🅿️ Parking facile", (b) => /gratuit|grand/i.test(b.parking || "")], ["t20", "🚗 < 20 min", (b) => !b.boat && beachTravel(b).driveMin <= 20], ["t45", "🚗 < 45 min", (b) => !b.boat && beachTravel(b).driveMin <= 45], ["boat", "⛴️ En bateau", (b) => b.boat]] },
+    { id: "ambi", t: "🌊 Ambiance", o: [["calm", "🙂 Peu de monde", (b) => b.foule === 1], ["sea", "🌊 Mer calme maintenant", (b) => ((S.beachCond || {})[b.id]?.wave ?? 9) < 0.5]] },
+  ],
+};
+const FQUICK = { activity: ["who:kids", "budget:free", "trajet:t30", "meteo:rain", "who:adults", "duree:short"], resto: ["who:kids", "who:groups", "budget:cheap", "trajet:t15", "plus:terrace"], beach: ["who:kids", "plage:mns", "plage:sand", "acces:park", "ambi:calm"] };
+const fState = (k) => ((S.flt ||= {})[k] ||= {});
+const fOn = (k, g, id) => !!fState(k)[g]?.has(id);
+const fCount = (k) => Object.values(fState(k)).reduce((n, x) => n + x.size, 0);
+function fApply(k, list) {
+  const st = fState(k), act = FG[k]().map((g) => (st[g.id] && st[g.id].size ? g.o.filter((o) => st[g.id].has(o[0])) : null)).filter(Boolean);
+  return act.length ? list.filter((a) => act.every((os) => os.some((o) => o[2](a)))) : list;
+}
+function fToggle(k, g, id, inSheet) {
+  const st = fState(k), x = (st[g] ||= new Set()); x.has(id) ? x.delete(id) : x.add(id); vibrate();
+  if (k === "beach") S.bF = null;
+  const sc = inSheet && $("#modal .overflow-y-auto") ? $("#modal .overflow-y-auto").scrollTop : 0;
+  renderView(); if (inSheet) { filterSheet(k); const m = $("#modal .overflow-y-auto"); if (m) m.scrollTop = sc; }
+}
+function fClear(k, inSheet) { S.flt[k] = {}; renderView(); if (inSheet) filterSheet(k); }
+// Barre de filtres : raccourcis + bouton « Filtres » (tous les critères) + filtres actifs
+function filterBar(k, base, n) {
+  S.fBase = S.fBase || {}; S.fBase[k] = base;
+  const c = fCount(k), gs = FG[k](), lab = (g, id) => (gs.find((x) => x.id === g)?.o.find((o) => o[0] === id) || [])[1];
+  const quick = FQUICK[k].map((q) => q.split(":")), extra = Object.entries(fState(k)).flatMap(([g, set]) => [...set].filter((id) => !FQUICK[k].includes(g + ":" + id)).map((id) => [g, id]));
+  const chip = ([g, id], on) => `<button onclick="APP.fT('${k}','${g}','${id}')" class="press shrink-0 rounded-full px-3 py-2 text-[13px] font-bold ${on ? "bg-orange-500 text-white shadow" : "bg-white text-slate-700 shadow-sm"}">${on ? "✓ " : ""}${lab(g, id) || id}</button>`;
+  return `<div class="-mx-4 mb-2 flex items-center gap-2 overflow-x-auto px-4 pb-1 no-scrollbar">
+    <button onclick="APP.filterSheet('${k}')" class="press flex shrink-0 items-center gap-1.5 rounded-full px-3.5 py-2 text-[13px] font-black shadow ${c ? "bg-slate-900 text-white" : "bg-white text-slate-800"}">⚙️ Filtres${c ? ` <span class="grid h-5 min-w-5 place-items-center rounded-full bg-orange-500 px-1 text-[11px]">${c}</span>` : ""}</button>
+    ${extra.map((x) => chip(x, true)).join("")}${quick.map((x) => chip(x, fOn(k, x[0], x[1]))).join("")}
+    ${c ? `<button onclick="APP.fClear('${k}')" class="press shrink-0 rounded-full px-3 py-2 text-[13px] font-bold text-rose-600">✕ Effacer</button>` : ""}</div>
+  ${c ? `<div class="mb-3 text-xs font-bold text-slate-500">${n} résultat${n > 1 ? "s" : ""} avec ${c} filtre${c > 1 ? "s" : ""}${n ? "" : " · essaie d'en retirer un"}</div>` : ""}`;
+}
+function filterSheet(k) {
+  const base = (S.fBase || {})[k] || [], gs = FG[k](), res = fApply(k, base).length, c = fCount(k);
+  sheet(`<h2 class="text-2xl font-black">Filtres${c ? ` <span class="align-middle text-sm font-bold text-orange-600">· ${c} actif${c > 1 ? "s" : ""}</span>` : ""}</h2>${c ? `<button onclick="APP.fClear('${k}',1)" class="mt-1 rounded-full bg-rose-50 px-3 py-1.5 text-xs font-bold text-rose-600">✕ Tout effacer</button>` : ""}
+    <p class="text-sm text-slate-500">Combine autant de filtres que tu veux. Dans un même groupe, il suffit qu'un des choix corresponde.</p>
+    <div class="mt-3 space-y-4 pb-24">${gs.map((g) => { const opts = g.o.map((o) => [o, base.filter(o[2]).length]).filter(([o, n]) => n || fOn(k, g.id, o[0])); if (!opts.length) return "";
+      return `<div><div class="mb-1.5 text-xs font-black uppercase tracking-wide text-slate-500">${g.t}</div><div class="flex flex-wrap gap-1.5">${opts.map(([o, n]) => { const on = fOn(k, g.id, o[0]); return `<button onclick="APP.fT('${k}','${g.id}','${o[0]}',1)" class="press rounded-full px-3 py-2 text-[13px] font-bold ${on ? "bg-orange-500 text-white shadow" : "bg-slate-100 text-slate-700"}">${on ? "✓ " : ""}${o[1]} <span class="${on ? "text-white/80" : "text-slate-400"}">${n}</span></button>`; }).join("")}</div></div>`; }).join("")}</div>
+    <div class="sticky bottom-0 -mx-5 -mb-5 bg-white/95 px-5 pb-5 pt-3 backdrop-blur"><button onclick="APP.closeSheet()" class="press w-full rounded-2xl ${res ? "bg-slate-900" : "bg-slate-400"} py-4 text-lg font-black text-white">${res ? `Voir ${res} résultat${res > 1 ? "s" : ""}` : "Aucun résultat"}</button></div>`);
+}
+
+// (ancien système de filtres, gardé pour compatibilité)
 const actF = () => (S.actF ||= new Set());
 const applyFilter = (list) => { const fs = FILTERS[curKind()].filter((x) => x[2] && actF().has(x[0])); return fs.length ? list.filter((a) => fs.every((f) => f[2](a))) : list; };
 const chipRow = (defs, set, fn) => `<div class="-mx-4 mb-3 flex gap-2 overflow-x-auto px-4 no-scrollbar">${defs.map(([id, label]) => { const on = id === "all" ? !set.size : set.has(id); return `<button onclick="APP.${fn}('${id}')" class="press shrink-0 rounded-full px-3.5 py-2 text-xs font-bold ${on ? "bg-slate-900 text-white" : "bg-white text-slate-600 shadow-sm"}">${on && id !== "all" ? "✓ " : ""}${label}</button>`; }).join("")}</div>`;
@@ -779,9 +847,9 @@ function quickHeart(id) { const v = votesOf(id); vibrate(); vote(id, 1); toast(v
 function viewRanking(toVote) {
   const nv = new Set((toVote || []).map((a) => a.id));
   if (!kindActs().length) return card(`<div class="py-6 text-center"><div class="text-5xl">${curKind() === "resto" ? "🍽️" : "🏖️"}</div><p class="mt-2 font-bold">Rien dans la liste commune</p><p class="text-sm text-slate-500">Propose une idée ou pioche dans les idées autour de Mougins.</p><div class="mt-4 grid gap-2">${btn("＋ Proposer", "APP.openPropose()", "bg-orange-500 text-white")}${btn("💡 Voir les idées", "APP.actTab('ideas')", "bg-orange-50 text-orange-700")}</div></div>`);
-  const list = applyFilter(sortedActs().filter((a) => kindOf(a) === curKind()));
+  const all = sortedActs().filter((a) => kindOf(a) === curKind()), list = fApply(curKind(), all);
   ensurePhotos(list);
-  return `${filterChips()}
+  return `${filterBar(curKind(), all, list.length)}
   <div class="space-y-2">${list.map((a, i) => {
     const v = votesOf(a.id);
     const lovers = v.list.filter((x) => x.value > 0).map((x) => fi(fam(x.familyId)));
@@ -839,7 +907,9 @@ async function ideaPhotos() {
   if (ideaBusy) return; ideaBusy = true;
   const todo = ideasList().filter((x) => imgCache[x.title] === undefined);
   await Promise.all([0, 1, 2].map(async (w) => { for (let i = w; i < todo.length; i += 3) { const x = todo[i];
-    try { const d = await api("GET", null, `?name=${encodeURIComponent(x.title.replace(/\s*\(.*\)/, ""))}&ai=0`, "/api/preview"); imgCache[x.title] = d.image || ""; } catch { imgCache[x.title] = ""; }
+    try { let d = await api("GET", null, `?name=${encodeURIComponent(x.title.replace(/\s*\(.*\)/, ""))}&ai=0`, "/api/preview");
+      if (!d.image && x.photoQ) d = await api("GET", null, `?name=${encodeURIComponent(x.photoQ.replace(/ Côte d’Azur$/, ""))}&ai=0`, "/api/preview");
+      imgCache[x.title] = d.image || ""; } catch { imgCache[x.title] = ""; }
     try { localStorage.setItem("vac_imgs", JSON.stringify(imgCache)); } catch {}
     document.querySelectorAll(`[data-idea="${CSS.escape(x.title)}"]`).forEach((el) => { if (imgCache[x.title]) el.innerHTML = `<img src="${esc(imgCache[x.title])}" referrerpolicy="no-referrer" class="h-full w-full object-cover" onerror="this.remove()">`; });
   } }));
@@ -847,15 +917,31 @@ async function ideaPhotos() {
 }
 
 function viewIdeas() {
-  const ideas = remainingIdeas();
+  const allI = remainingIdeas().map((x) => withTravel({ ...x })), ideas = fApply(curKind(), allI);
   setTimeout(ideaPhotos, 300);
-  if (!ideas.length) return card(`<div class="py-6 text-center"><div class="text-5xl">✅</div><p class="mt-2 font-bold">Toutes les idées ont été proposées</p></div>`);
+  if (!allI.length) return card(`<div class="py-6 text-center"><div class="text-5xl">✅</div><p class="mt-2 font-bold">Toutes les idées ont été proposées</p></div>`);
   const R = curKind() === "resto";
-  return `<div class="grid grid-cols-2 gap-3">${ideas.map((x) => `<div class="flex flex-col overflow-hidden rounded-3xl bg-white shadow-sm">
+  return `${filterBar(curKind(), allI, ideas.length)}<div class="grid grid-cols-2 gap-3">${ideas.map((x) => `<div class="flex flex-col overflow-hidden rounded-3xl bg-white shadow-sm">
     <button onclick="APP.openIdea(${x.i})" class="press block text-left"><div data-idea="${esc(x.title)}" class="grid h-28 place-items-center overflow-hidden bg-gradient-to-br ${catBg[x.category] || catBg.Autre} text-5xl">${imgCache[x.title] ? `<img src="${esc(imgCache[x.title])}" referrerpolicy="no-referrer" loading="lazy" class="h-full w-full object-cover" onerror="this.remove()">` : CATS[x.category]}</div>
     <div class="p-3 pb-1"><div class="font-bold leading-tight">${esc(x.title)}</div><div class="mt-1.5">${quickInfo(withTravel({ ...x, visibility: "public" }))}</div></div></button>
     <div class="mt-auto grid grid-cols-2 gap-1 p-3 pt-2"><button onclick="APP.proposeIdea(${x.i},true)" class="press rounded-xl bg-slate-100 py-2 text-xs font-bold">🔒 Perso</button><button onclick="APP.proposeIdea(${x.i})" class="press rounded-xl bg-orange-500 py-2 text-xs font-bold text-white">🌍 Commune</button></div></div>`).join("")}</div>
   ${R ? `<p class="mt-3 px-2 text-xs text-slate-400">👥 = accepte les grands groupes. Infos des offices de tourisme : réservez à l'avance pour ~30 personnes.</p>` : ""}`;
+}
+// Infos pratiques (sélection décembre 2026) : alerte, points forts, durée, âge, réservation, conseils, liens
+function practical(x) {
+  if (!x) return "";
+  const lines = [x.durationTxt && `⏱️ ${esc(x.durationTxt)}`, x.driveTxt && `🚦 ${esc(x.driveTxt)} de route selon le trafic`, x.minAge && `👶 Dès ${x.minAge} ans`, x.minHeight && `📏 Taille min. ${x.minHeight} cm`,
+    x.adults && `🥂 Plutôt pour les adultes`, x.booking && `📞 Réservation : ${esc(x.booking)}`, x.contact && `☎️ ${esc(x.contact)}`].filter(Boolean);
+  const btn = (u, l) => (safeUrl(u) ? `<a href="${esc(safeUrl(u))}" target="_blank" rel="noopener" class="press rounded-2xl bg-white py-2.5 text-center text-sm font-bold text-slate-700 shadow-sm ring-1 ring-slate-100">${l}</a>` : "");
+  const links = [btn(x.ticket, "🎟️ Billetterie"), btn(x.maps, "🗺️ Google Maps")].filter(Boolean);
+  if (!lines.length && !x.tips && !x.alert && !(x.highlights || []).length && !links.length) return "";
+  return `${x.alert ? `<div class="mt-3 rounded-2xl bg-amber-50 p-3 text-sm font-bold text-amber-800">⚠️ ${esc(x.alert)}</div>` : ""}
+    ${(x.highlights || []).length ? `<div class="mt-3 flex flex-wrap gap-1.5">${x.highlights.map((h) => `<span class="rounded-full bg-sky-50 px-2.5 py-1 text-xs font-bold text-sky-800">${esc(h)}</span>`).join("")}</div>` : ""}
+    ${lines.length ? `<div class="mt-3 space-y-1 rounded-2xl bg-slate-50 p-3 text-sm text-slate-700">${lines.map((l) => `<div>${l}</div>`).join("")}</div>` : ""}
+    ${x.tips && x.tips !== x.alert ? `<div class="mt-2 rounded-2xl bg-emerald-50 p-3 text-sm text-emerald-900"><b>💡 Bon à savoir</b><br>${esc(x.tips)}</div>` : ""}
+    ${(x.steps || []).length ? `<div class="mt-2 rounded-2xl bg-white p-3 text-sm ring-1 ring-slate-100"><b>🚶 Itinéraire conseillé</b><ol class="mt-1 list-decimal space-y-0.5 pl-5 text-slate-700">${x.steps.map((t) => `<li>${esc(t)}</li>`).join("")}</ol></div>` : ""}
+    ${links.length ? `<div class="mt-2 grid ${links.length > 1 ? "grid-cols-2" : "grid-cols-1"} gap-2">${links.join("")}</div>` : ""}
+    ${x.src ? `<p class="mt-2 text-[11px] text-slate-400">Infos relevées en décembre 2026 : prix, horaires et accès 2027 à reconfirmer.</p>` : ""}`;
 }
 function openIdea(i) {
   const x = ideasList()[i];
@@ -863,6 +949,7 @@ function openIdea(i) {
     <div class="text-xs font-bold text-slate-500">${esc(x.category)}${x.kids ? " · 👶 enfants" : ""}</div><h2 class="text-2xl font-black leading-tight">${esc(x.title)}</h2>
     <div class="mt-2 space-y-1 text-sm text-slate-600"><div>📍 ${esc(x.place)}</div>${x.lat ? `<div>🚗 ~${withTravel({ ...x }).driveMin} min · ${withTravel({ ...x }).driveKm} km depuis la villa</div>` : ""}${x.price ? `<div>💶 ${esc(x.price)}</div>` : ""}${x.priceLevel ? `<div>💶 ${x.priceLevel}</div>` : ""}${x.groups ? `<div>👥 Accepte les grands groupes</div>` : ""}</div>
     <p class="mt-3 text-[15px] text-slate-700">${esc(x.description)}</p>
+    ${practical(x)}
     ${x.url ? `<a href="${esc(x.url)}" target="_blank" class="mt-3 block text-sm font-bold text-sky-700">🔗 Site officiel ↗</a>` : ""}
     <div class="mt-5 grid grid-cols-2 gap-2"><button onclick="APP.closeSheet();APP.proposeIdea(${i},true)" class="press rounded-2xl bg-slate-100 py-4 font-bold">🔒 Liste perso</button><button onclick="APP.closeSheet();APP.proposeIdea(${i})" class="press rounded-2xl bg-orange-500 py-4 font-bold text-white">🌍 Liste commune</button></div>`);
 }
@@ -1141,6 +1228,7 @@ function openAct(id) {
     ${infoTiles(a)}
     ${costBlock(a)}
     ${a.description ? `<p class="mt-3 whitespace-pre-line text-[15px] text-slate-700">${esc(a.description)}</p>` : ""}
+    ${practical(a)}
     <div class="mt-4 grid grid-cols-2 gap-2">
       ${safeUrl(a.url) ? `<a href="${esc(safeUrl(a.url))}" target="_blank" rel="noopener" class="press rounded-2xl bg-slate-900 py-3 text-center text-sm font-bold text-white">🔗 Ouvrir le lien</a>` : `<a href="https://www.google.com/search?q=${encodeURIComponent(a.title + " " + (a.place || ""))}" target="_blank" class="press rounded-2xl bg-slate-900 py-3 text-center text-sm font-bold text-white">🔎 Rechercher</a>`}
       ${!a.lat && a.place ? `<a href="${mapsUrl(a.place)}" target="_blank" class="press rounded-2xl bg-sky-50 py-3 text-center text-sm font-bold text-sky-700">🗺️ Carte</a>` : ""}
@@ -2268,21 +2356,20 @@ const mapF = () => ((S.mapFk ||= {})[curKind()] ||= new Set([curKind()]));
 const isPerso = (a) => a.by === S.me && !isPublic(a);
 // Idées du guide transformées en points de carte
 const ideaPoints = () => remainingIdeas().filter((x) => x.lat && x.lon).map((x) => ({ ...x, id: "idea-" + x.i, isIdea: true, kind: curKind() === "resto" ? "resto" : "activity", image: imgCache[x.title] || x.image }));
-const mapList = () => {
+const mapBase = () => {
   const src = S.src || "pub", day = S.mapDay;
-  if (src === "ideas") { const attrs = MAPF.filter((x) => x[2] === "a" && mapF().has(x[0])); return ideaPoints().filter((a) => attrs.every((x) => x[3](a))); }
-  const f = mapF(), kinds = MAPF.filter((x) => x[2] === "k" && f.has(x[0])).map((x) => x[0]), srcs = MAPF.filter((x) => x[2] === "s" && f.has(x[0])).map((x) => x[0]), attrs = MAPF.filter((x) => x[2] === "a" && f.has(x[0]));
-  return S.data.activities.filter((a) => a.lat && (src === "mine" ? isPerso(a) : isPublic(a))
-    && (!day || (day === "none" ? !a.date : a.date === day))
-    && (!kinds.length || kinds.includes(kindOf(a)))
-    && attrs.every((x) => x[3](a))).sort((a, b) => score(b) - score(a));
+  if (src === "ideas") return ideaPoints().map((x) => withTravel({ ...x }));
+  const kinds = MAPF.filter((x) => x[2] === "k" && mapF().has(x[0])).map((x) => x[0]);
+  return S.data.activities.filter((a) => a.lat && (src === "mine" ? isPerso(a) : isPublic(a)) && (!day || (day === "none" ? !a.date : a.date === day)) && (!kinds.length || kinds.includes(kindOf(a)))).sort((a, b) => score(b) - score(a));
 };
+const mapList = () => fApply(curKind(), mapBase());
 function viewMap() {
+  S.fBase = S.fBase || {}; S.fBase[curKind()] = mapBase();
   const list = mapList(), f = mapF(), missing = S.data.activities.filter((a) => !a.lat && (isPublic(a) || isPerso(a))).length;
   const seg = ([id, l]) => `<button onclick="APP.mapKind('${id}')" class="press shrink-0 rounded-full px-3 py-1.5 text-xs font-black shadow ${f.has(id) ? "bg-slate-900 text-white" : "bg-white/95 text-slate-700"}">${f.has(id) ? "✓ " : ""}${l}</button>`;
   return `<div class="relative -mx-4 overflow-hidden bg-slate-200" style="height:calc(100dvh - 235px);min-height:380px">
     <div id="map" class="absolute inset-0"></div>
-    <div class="absolute inset-x-0 top-3 z-[500] flex gap-1.5 overflow-x-auto px-3 pr-16 no-scrollbar">${MAPF.filter((x) => (S.src || "pub") !== "ideas" || x[2] === "a").map(seg).join("")}</div>
+    <div class="absolute inset-x-0 top-3 z-[500] flex gap-1.5 overflow-x-auto px-3 pr-16 no-scrollbar"><button onclick="APP.filterSheet('${curKind()}')" class="press flex shrink-0 items-center gap-1 rounded-full px-3 py-1.5 text-xs font-black shadow ${fCount(curKind()) ? "bg-orange-500 text-white" : "bg-white/95 text-slate-800"}">⚙️ Filtres${fCount(curKind()) ? ` · ${fCount(curKind())}` : ""}</button>${(S.src || "pub") !== "ideas" ? MAPF.filter((x) => x[2] === "k").map(seg).join("") : ""}${fCount(curKind()) ? `<button onclick="APP.fClear('${curKind()}')" class="press shrink-0 rounded-full bg-white/95 px-3 py-1.5 text-xs font-bold text-rose-600 shadow">✕</button>` : ""}</div>
     ${(S.src || "pub") !== "ideas" ? `<div class="absolute inset-x-0 top-[46px] z-[500] flex gap-1.5 overflow-x-auto px-3 pr-16 no-scrollbar">${[["", "📅 Tous les jours"], ...DAYS.map((d) => [d, new Date(d + "T12:00").toLocaleDateString("fr-CH", { weekday: "short", day: "numeric" })]), ["none", "Pas encore planifié"]].map(([d, l]) => `<button onclick="APP.mapDay('${d}')" class="press shrink-0 rounded-full px-3 py-1.5 text-xs font-black shadow ${(S.mapDay || "") === d ? "bg-orange-500 text-white" : "bg-white/95 text-slate-700"}">${l}</button>`).join("")}</div>` : ""}
     <div class="absolute left-3 ${(S.src || "pub") !== "ideas" ? "top-[88px]" : "top-12"} z-[500] rounded-full bg-black/60 px-2.5 py-1 text-[11px] font-bold text-white">${{ pub: "🌍 Groupe", mine: "🔒 Ma liste", ideas: "💡 Idées" }[S.src || "pub"]} · ${list.length} lieu${list.length > 1 ? "x" : ""}</div>
     <div class="absolute right-3 top-[92px] z-[500] grid gap-2"><button onclick="APP.mapVilla()" class="press grid h-10 w-10 place-items-center rounded-xl bg-white text-lg shadow-lg" aria-label="Villa">🏡</button><button onclick="APP.mapMe()" class="press grid h-10 w-10 place-items-center rounded-xl bg-white text-lg shadow-lg" aria-label="Ma position">📍</button><button id="mapStyleBtn" onclick="APP.mapStyle()" class="press flex w-10 flex-col items-center rounded-xl bg-white py-1.5 text-lg leading-none shadow-lg [&>span]:mt-0.5 [&>span]:text-[8px] [&>span]:font-black">${mapStyle() === "sat" ? "🗺️<span>Plan</span>" : "🛰️<span>Satellite</span>"}</button></div>
@@ -3265,8 +3352,8 @@ function beachChips(b, c) {
 }
 function viewBeaches() {
   beachConditions();
-  const sort = S.bSort || "best", bf = (S.bF ||= new Set()), fs = BFILTERS.filter((x) => x[2] && bf.has(x[0]));
-  let list = BL().filter((b) => fs.every((f) => f[2](b)));
+  const sort = S.bSort || "best";
+  let list = fApply("beach", BL());
   const sc = (b) => { const v = votesOf(b.id); return v.up - v.down; };
   if (sort === "best") list = list.sort((a, b) => sc(b) - sc(a) || a.foule - b.foule || beachTravel(a).driveMin - beachTravel(b).driveMin);
   if (sort === "near") list = list.sort((a, b) => (a.boat ? 99 : beachTravel(a).driveMin) - (b.boat ? 99 : beachTravel(b).driveMin));
@@ -3281,7 +3368,7 @@ function viewBeaches() {
   <div class="-mt-2">${viewSwitch(bv, "bView", toVoteB.length)}</div>
   ${calm ? `<button onclick="APP.openBeach('${calm.id}')" class="press mb-3 flex w-full items-center gap-3 rounded-2xl bg-gradient-to-r from-sky-500 to-cyan-400 p-3 text-left text-white shadow-sm"><span class="text-3xl">🏆</span><span class="min-w-0 flex-1"><span class="block text-[11px] font-bold uppercase text-white/80">La plus calme en ce moment</span><span class="block truncate font-black">${esc(calm.name)}</span></span><span class="text-sm font-bold">${S.beachCond[calm.id].wave != null ? `🌊 ${S.beachCond[calm.id].wave.toFixed(1)} m` : ""} 💨 ${Math.round(S.beachCond[calm.id].wind || 0)}</span></button>` : ""}
   <div class="mb-3 flex gap-1 rounded-2xl bg-slate-200/70 p-1">${seg("best", "🏆 Meilleures")}${seg("near", "🚗 Plus proches")}${seg("calm", "🌊 Plus calmes")}</div>
-  ${chipRow(BFILTERS, (S.bF ||= new Set()), "bFilter")}
+  ${filterBar("beach", BL(), list.length)}
   ${S.bMap ? `<div class="relative -mx-4 overflow-hidden bg-slate-200" style="height:calc(100dvh - 330px);min-height:360px"><div id="bmap" class="absolute inset-0"></div><div class="absolute bottom-3 right-3 z-[500]">${styleBtn()}</div></div>` : `<div class="space-y-2">${list.map((b, i) => { const c = (S.beachCond || {})[b.id], v = votesOf(b.id); const lovers = v.list.filter((x) => x.value > 0).map((x) => fi(fam(x.familyId)));
     return `<div onclick="APP.openBeach('${b.id}')" class="press flex cursor-pointer items-center gap-3 rounded-2xl bg-white p-2.5 shadow-sm">
       <div class="relative h-16 w-16 shrink-0 overflow-hidden rounded-xl bg-gradient-to-br from-sky-400 to-cyan-300" data-bimg="${b.id}">${imgCache["plage:" + b.id] ? `<img src="${esc(imgCache["plage:" + b.id])}" referrerpolicy="no-referrer" loading="lazy" class="h-full w-full object-cover" onerror="this.remove()">` : `<div class="grid h-full place-items-center text-3xl">🏖️</div>`}${sort === "best" ? `<span class="absolute left-1 top-1 grid h-5 min-w-5 place-items-center rounded-full ${i < 3 ? "bg-amber-400 text-slate-900" : "bg-black/60 text-white"} px-1 text-[11px] font-black">${i + 1}</span>` : ""}</div>
@@ -3320,7 +3407,7 @@ async function initBeachMap() {
   let map; try { map = await makeMap(el, "beach", v.lat, v.lon, 11); } catch { return mapFail(el); }
   map.add(v.lat, v.lon, villaPin(), null, 1000);
   const pts = [[v.lat, v.lon]];
-  BL().forEach((b) => { const up = votesOf(b.id).up; map.add(b.lat, b.lon, `<div style="transform:translate(-50%,-100%)" class="flex flex-col items-center"><div class="whitespace-nowrap rounded-full bg-white px-2 py-1 text-[11px] font-black shadow-lg ${S.calmest === b.id ? "ring-2 ring-sky-500" : ""}">🏖️ ${esc(b.name.replace(/^Plages? (de la |du |des |de )?/, ""))}${up ? ` ❤️${up}` : ""}</div><div class="-mt-1 h-2.5 w-2.5 rotate-45 bg-white"></div></div>`, () => openBeach(b.id)); pts.push([b.lat, b.lon]); });
+  fApply("beach", BL()).forEach((b) => { const up = votesOf(b.id).up; map.add(b.lat, b.lon, `<div style="transform:translate(-50%,-100%)" class="flex flex-col items-center"><div class="whitespace-nowrap rounded-full bg-white px-2 py-1 text-[11px] font-black shadow-lg ${S.calmest === b.id ? "ring-2 ring-sky-500" : ""}">🏖️ ${esc(b.name.replace(/^Plages? (de la |du |des |de )?/, ""))}${up ? ` ❤️${up}` : ""}</div><div class="-mt-1 h-2.5 w-2.5 rotate-45 bg-white"></div></div>`, () => openBeach(b.id)); pts.push([b.lat, b.lon]); });
   map.fit(pts, 30);
 }
 function openBeach(id) {
@@ -3331,6 +3418,7 @@ function openBeach(id) {
   sheet(`${img ? `<img src="${esc(img)}" referrerpolicy="no-referrer" class="-mx-5 -mt-5 mb-4 h-48 w-[calc(100%+2.5rem)] max-w-none rounded-t-[28px] object-cover" onerror="this.remove()">` : `<div class="-mx-5 -mt-5 mb-4 grid h-28 place-items-center rounded-t-[28px] bg-gradient-to-br from-sky-400 to-cyan-300 text-6xl">🏖️</div>`}
     <div class="text-xs font-bold text-slate-500">📍 ${esc(b.town)}</div><h2 class="text-2xl font-black leading-tight">${esc(b.name)}</h2>
     <p class="mt-2 text-[15px] text-slate-700">${esc(b.note)}</p>
+    ${practical({ ...b, maps: null, driveTxt: null })}${safeUrl(b.url) ? `<a href="${esc(safeUrl(b.url))}" target="_blank" rel="noopener" class="mt-2 block text-sm font-bold text-sky-700">🔗 Site officiel ↗</a>` : ""}
     ${S.calmest === id ? `<div class="mt-2 rounded-xl bg-sky-50 p-2 text-center text-sm font-bold text-sky-800">🏆 La plage la plus calme en ce moment</div>` : ""}
     ${j.length ? `<div class="mt-2 rounded-xl bg-rose-50 p-2 text-center text-sm font-bold text-rose-700">🪼 Méduses signalées ${geoAgo(j[0].at)} par ${esc(whoName2(j[0].by))}</div>` : ""}
     <div class="mt-3 grid grid-cols-4 gap-2 text-center">${[["🚗", b.boat ? "Bateau" : `${t.driveMin} min`, b.boat ? "depuis Cannes" : `${t.driveKm} km`], ["🌊", c.wave != null ? `${c.wave.toFixed(1)} m` : "–", "vagues"], ["🌡️", c.sea != null ? `${Math.round(c.sea)}°` : "–", "eau"], ["💨", c.wind != null ? `${Math.round(c.wind)}` : "–", "km/h"]].map(([i, a, s2]) => `<div class="rounded-2xl bg-slate-50 p-2"><div>${i}</div><div class="font-black">${a}</div><div class="text-[10px] text-slate-500">${s2}</div></div>`).join("")}</div>
@@ -3816,7 +3904,7 @@ const installCard = () => isStandalone() || ls.get("vac_install_dismiss") ? "" :
   <div class="mt-3 grid grid-cols-3 gap-2"><button onclick="APP.installTip()" class="press col-span-2 rounded-xl bg-orange-500 py-2.5 text-sm font-bold">Comment faire ?</button><button onclick="localStorage.setItem('vac_install_dismiss','1');APP.go('home')" class="rounded-xl bg-white/10 py-2.5 text-xs font-bold">C'est fait</button></div></div>`;
 
 // ---------- Démarrage ----------
-window.APP = { actSrc: (v) => { S.src = v; S.mapDay = ""; const m = $("#map"); renderView(); }, mapDay: (d) => { S.mapDay = d; renderView(); }, connSet, openSettle, settleSet, settlePhoto, settleSave, viewSettle, settleTo, settleConfirm, settleDel, newSpont, spontSet, spontSend, spontJoin, spontNeed, spontNudge, spontEnd, famLogo, famLogoDel, listVote, voteMode: (v) => { S.voteList = v; try { localStorage.setItem('vac_votelist', v ? '1' : ''); } catch {} renderView(); }, setLive, simReset, expPickAct, expActInfo, whenOk, slotAll, slotFam, pickWhen, doShare, slotSheet, slotGo, simStart, simStop, simAs, simBackToMe, simPanel, clubDown: clubPressStart, clubUp: clubPressEnd, clubStart, clubOrder, clubHelp, clubClose, clubToggle, openBeach, reportJelly, beachToPlan, parkTip, bSort: (k) => { S.bSort = k; renderView(); }, bFilter: (k) => { toggleIn((S.bF ||= new Set()), k); renderView(); }, bMap: () => { S.bView = S.bView === "map" ? "list" : "map"; renderView(); }, bView: (v) => { S.bView = v; renderView(); window.scrollTo({ top: 0 }); }, bDeck, bUnskip: () => { S.bSkip = []; renderView(); }, rxAdd, rxUndo, rxAnalyze, rxReset, openReceipt, rxZoom, rxSearch: (v) => { S.rxq = v; clearTimeout(S._rxt); S._rxt = setTimeout(() => { renderView(); const i = document.querySelector('input[oninput*=rxSearch]'); if (i) { i.focus(); i.setSelectionRange(v.length, v.length); } }, 300); }, mapStyle: () => CUR_MAP && CUR_MAP.style(), roundFor: (rid, pid) => { S.roundFor = pid; openRound(rid); }, rsvpToggle, rsvpAll, copyAdminLink, remindFam, remindAll, refreshStatus: () => { S.status = null; renderView(); }, mapVilla, mapMe, mapKind: (k) => { const f = mapF(); f.has(k) ? f.delete(k) : f.add(k); renderView(); }, planOuting, saveOuting, rsvpNo, copyBooking, searchAny, quickHeart, guideOS: setGuideOS, nativeInstall, testNotif, geoToggle, geoRefresh, newRound, startRound, openRound, orderDrink, helpRound, serveRound, addSelf, onbStep, famType, famPick, installTip, famTab: (t) => { S.famTab = t; renderView(); }, addFamItem, fillPacking, toggleFamItem, buyFamItem, saveBuy, assignFamItem, setFamWho, resetPacking, newBet, saveBet, addBetIdea, answerBet, saveAnswer, revealBet, saveResult, setKind: (k) => { S.kind = k; S.actTab = null; S.actF = new Set(); renderView(); }, toggleShare, pickVis, pickLvl, shareInvite, expenseFromAct, enableNotifs, disableNotifs, sendMsg, delMsg, restore, adminSheet, adminLogin, delFamily, autoChores, takeChore, startOnboarding, onbNext, onbAdd, onbDel, onbMe, onbBack, onbCancel, onbFinish, onbDone, pickPersonScreen, pickPerson, shopType, shopSubmit, addShopItem, lpStart, lpEnd, tileTap, editShop, saveShopSpec, pickDur, editMeal, saveMeal, autoMeals, choreDay: (d) => { S.choreDay = d; renderView(); }, toggleChore, swapChore, setChore, editTrip, saveTrip, addPayment, savePayment, editVillaPrice, saveVillaPrice, newPoll, savePoll, votePoll, delPoll, newDefi, addDefi, givePoints, savePoints, planMode: (m) => { S.planMode = m; renderView(); }, actTab: (t) => { S.tab = "acts"; S.actTab = t; renderView(); window.scrollTo({ top: 0 }); }, deckVote, deckSkip, unskip, openIdea, showDetails, pickCat, pasteLink, go, login, pick, switchFam, filter: (f) => { toggleIn(actF(), f); renderView(); }, vote, openPropose, fetchPreview, calcRoute, submitAct, proposeIdea,
+window.APP = { fT: fToggle, fClear, filterSheet, actSrc: (v) => { S.src = v; S.mapDay = ""; const m = $("#map"); renderView(); }, mapDay: (d) => { S.mapDay = d; renderView(); }, connSet, openSettle, settleSet, settlePhoto, settleSave, viewSettle, settleTo, settleConfirm, settleDel, newSpont, spontSet, spontSend, spontJoin, spontNeed, spontNudge, spontEnd, famLogo, famLogoDel, listVote, voteMode: (v) => { S.voteList = v; try { localStorage.setItem('vac_votelist', v ? '1' : ''); } catch {} renderView(); }, setLive, simReset, expPickAct, expActInfo, whenOk, slotAll, slotFam, pickWhen, doShare, slotSheet, slotGo, simStart, simStop, simAs, simBackToMe, simPanel, clubDown: clubPressStart, clubUp: clubPressEnd, clubStart, clubOrder, clubHelp, clubClose, clubToggle, openBeach, reportJelly, beachToPlan, parkTip, bSort: (k) => { S.bSort = k; renderView(); }, bFilter: (k) => { toggleIn((S.bF ||= new Set()), k); renderView(); }, bMap: () => { S.bView = S.bView === "map" ? "list" : "map"; renderView(); }, bView: (v) => { S.bView = v; renderView(); window.scrollTo({ top: 0 }); }, bDeck, bUnskip: () => { S.bSkip = []; renderView(); }, rxAdd, rxUndo, rxAnalyze, rxReset, openReceipt, rxZoom, rxSearch: (v) => { S.rxq = v; clearTimeout(S._rxt); S._rxt = setTimeout(() => { renderView(); const i = document.querySelector('input[oninput*=rxSearch]'); if (i) { i.focus(); i.setSelectionRange(v.length, v.length); } }, 300); }, mapStyle: () => CUR_MAP && CUR_MAP.style(), roundFor: (rid, pid) => { S.roundFor = pid; openRound(rid); }, rsvpToggle, rsvpAll, copyAdminLink, remindFam, remindAll, refreshStatus: () => { S.status = null; renderView(); }, mapVilla, mapMe, mapKind: (k) => { const f = mapF(); f.has(k) ? f.delete(k) : f.add(k); renderView(); }, planOuting, saveOuting, rsvpNo, copyBooking, searchAny, quickHeart, guideOS: setGuideOS, nativeInstall, testNotif, geoToggle, geoRefresh, newRound, startRound, openRound, orderDrink, helpRound, serveRound, addSelf, onbStep, famType, famPick, installTip, famTab: (t) => { S.famTab = t; renderView(); }, addFamItem, fillPacking, toggleFamItem, buyFamItem, saveBuy, assignFamItem, setFamWho, resetPacking, newBet, saveBet, addBetIdea, answerBet, saveAnswer, revealBet, saveResult, setKind: (k) => { S.kind = k; S.actTab = null; S.actF = new Set(); renderView(); }, toggleShare, pickVis, pickLvl, shareInvite, expenseFromAct, enableNotifs, disableNotifs, sendMsg, delMsg, restore, adminSheet, adminLogin, delFamily, autoChores, takeChore, startOnboarding, onbNext, onbAdd, onbDel, onbMe, onbBack, onbCancel, onbFinish, onbDone, pickPersonScreen, pickPerson, shopType, shopSubmit, addShopItem, lpStart, lpEnd, tileTap, editShop, saveShopSpec, pickDur, editMeal, saveMeal, autoMeals, choreDay: (d) => { S.choreDay = d; renderView(); }, toggleChore, swapChore, setChore, editTrip, saveTrip, addPayment, savePayment, editVillaPrice, saveVillaPrice, newPoll, savePoll, votePoll, delPoll, newDefi, addDefi, givePoints, savePoints, planMode: (m) => { S.planMode = m; renderView(); }, actTab: (t) => { S.tab = "acts"; S.actTab = t; renderView(); window.scrollTo({ top: 0 }); }, deckVote, deckSkip, unskip, openIdea, showDetails, pickCat, pasteLink, go, login, pick, switchFam, filter: (f) => { toggleIn(actF(), f); renderView(); }, vote, openPropose, fetchPreview, calcRoute, submitAct, proposeIdea,
   openAct, editAct, delAct, rsvp, addCom, delCom, openSchedule, unschedule, pickForSlot, exportIcs, openExpense, submitExpense,
   toggleShop, clearShop, editVilla, saveVilla, editFam, saveFam, editMember, saveMember, delMember, uploadPhotos, viewPhoto, closeViewer, setCover, delPhoto, viewUrl, fetchListingPhotos, closeSheet, remove, installTip };
 
