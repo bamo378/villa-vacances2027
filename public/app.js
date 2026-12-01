@@ -107,6 +107,7 @@ async function load(force) {
     if (first) setTimeout(pingSeen, 2000);
     if (first && navigator.serviceWorker) navigator.serviceWorker.addEventListener("message", (ev) => { if (ev.data && ev.data.open === "/#club") openClub(false); });
     if (first && location.hash === "#club") { history.replaceState(null, "", location.pathname); setTimeout(() => openClub(false), 800); }
+    if (first && ls.get("vac_admin")) adminVerify();
     if (first && pushSupported() && Notification.permission === "granted") enableNotifs(true); // réabonne en silence (aussi si le stockage a été perdu)
     if (first) setTimeout(notifAsk, 2500);
     if (first || !$("#view")) return render();
@@ -3241,6 +3242,11 @@ function adminSheet() {
   sheet(`<h2 class="text-xl font-black">🔐 Mode admin</h2><p class="mt-1 text-sm text-slate-500">Réservé à l'organisateur : prix de la villa, suppression d'une famille ou d'un paiement.</p>
     <form onsubmit="APP.adminLogin(event)" class="mt-4 space-y-3"><input name="pin" inputmode="numeric" autocomplete="off" placeholder="Code admin" class="w-full rounded-2xl bg-slate-100 px-4 py-4 text-center text-2xl font-black tracking-widest">
     <button class="press w-full rounded-2xl bg-slate-900 py-4 font-bold text-white">Valider</button></form>`);
+}
+// Le mode admin (suivi des familles, connexions…) n'est gardé que si le serveur confirme le code admin
+async function adminVerify() {
+  try { const r = await api("GET", null, "", "/api/admin/check"); if (r && r.admin === false) throw new Error("403"); }
+  catch (e) { if (String(e.message) === "403" || String(e.message) === "http 401" || e.message === "admin") { ls.del("vac_admin"); if (["suivi", "admin"].includes(S.sub)) go("more"); else render(); } }
 }
 async function adminLogin(e) {
   e.preventDefault(); const pin = e.target.pin.value.trim();
