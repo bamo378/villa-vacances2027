@@ -2685,13 +2685,13 @@ function autoMeals() {
 
 // ---------- Tâches : chacun s'annonce, on peut être plusieurs sur une tâche ----------
 const CHORES = [
-  { id: "petitdej-prep", label: "Préparer le petit-déjeuner", icon: "🥐", need: 2 },
-  { id: "petitdej-range", label: "Ranger le petit-déjeuner", icon: "☕", need: 2 },
-  { id: "vaisselle-midi", label: "Vaisselle de midi", icon: "🍽️", need: 2 },
-  { id: "vaisselle-soir", label: "Vaisselle du soir", icon: "🧽", need: 2 },
-  { id: "table", label: "Mettre & débarrasser la table", icon: "🍴", need: 2 },
-  { id: "poubelles", label: "Poubelles & tri", icon: "🗑️", need: 1 },
-  { id: "piscine", label: "Terrasse & piscine rangées", icon: "🏊", need: 1 },
+  { id: "petitdej-prep", label: "Préparer le petit-déjeuner", icon: "🥐" },
+  { id: "petitdej-range", label: "Ranger le petit-déjeuner", icon: "☕" },
+  { id: "vaisselle-midi", label: "Vaisselle de midi", icon: "🍽️" },
+  { id: "vaisselle-soir", label: "Vaisselle du soir", icon: "🧽" },
+  { id: "table", label: "Mettre & débarrasser la table", icon: "🍴" },
+  { id: "poubelles", label: "Poubelles & tri", icon: "🗑️" },
+  { id: "piscine", label: "Terrasse & piscine rangées", icon: "🏊" },
 ];
 const choreDays = () => DAYS.slice(1, -1);
 const people = () => fams().flatMap((f) => (f.members || []).map((m) => ({ ...m, fam: f.id })));
@@ -2704,7 +2704,6 @@ const chorePeople = (d, c) => {
   return [...new Set([...legacy.filter((p) => !(o.out || []).includes(p)), ...own])].filter((pid) => person(pid));
 };
 const choreWho = (d, c) => chorePeople(d, c)[0] || null;
-const choreNeed = (c) => (CHORES.find((x) => x.id === c) || {}).need || 1;
 const choreDone = (d, c) => !!choreRec(d, c)?.done;
 const meP = () => (S.mePerson && S.mePerson !== "skip" && person(S.mePerson) ? S.mePerson : null);
 const isMine = (pid) => (meP() ? pid === meP() : person(pid)?.fam === S.me);
@@ -2728,7 +2727,7 @@ function choreToggle(d, c, pid) {
   if ($("#modal").innerHTML && S.choreOpen && S.choreOpen[0] === d && S.choreOpen[1] === c) choreSheet(d, c, true);
 }
 function toggleChore(d, c) { vibrate(); if (!chorePeople(d, c).length) return toast("Inscris d'abord quelqu'un sur cette tâche"); const o = choreRec(d, c) || {}; choreSet(d, c, { done: !o.done, doneBy: meWho() }); if (!o.done) toast("✅ Bravo, merci !"); }
-const chorePerDay = (d) => { const t = CHORES.length, miss = CHORES.filter((c) => chorePeople(d, c.id).length < c.need).length, nobody = CHORES.filter((c) => !chorePeople(d, c.id).length).length, dn = CHORES.filter((c) => choreDone(d, c.id)).length; return { t, free: miss, nobody, done: dn }; };
+const chorePerDay = (d) => { const t = CHORES.length, miss = CHORES.filter((c) => !chorePeople(d, c.id).length).length, nobody = CHORES.filter((c) => !chorePeople(d, c.id).length).length, dn = CHORES.filter((c) => choreDone(d, c.id)).length; return { t, free: miss, nobody, done: dn }; };
 function viewChores() {
   const today = localDate();
   if (!people().length) return `${back("Tâches", "Chacun donne un coup de main")}${card(`<div class="py-6 text-center"><div class="text-4xl">👨‍👩‍👧‍👦</div><p class="mt-2 font-bold">Ajoutez d'abord les membres des familles</p><div class="mt-4">${btn("Les familles", "APP.go('more','fams')")}</div></div>`)}`;
@@ -2736,7 +2735,7 @@ function viewChores() {
   const myAll = choreDays().flatMap((d) => CHORES.filter((c) => choreMine(d, c.id)).map((c) => ({ d, c })));
   const missAll = choreDays().reduce((n, d) => n + chorePerDay(d).free, 0);
   const seg = (id, l) => `<button onclick="APP.choreMode('${id}')" class="press rounded-xl py-2.5 text-sm font-black ${mode === id ? "bg-white shadow" : "text-slate-500"}">${l}</button>`;
-  const head = `${back("Tâches", missAll ? `Il manque du monde sur ${missAll} tâche${missAll > 1 ? "s" : ""} cette semaine` : "Toutes les tâches sont couvertes 🙌")}
+  const head = `${back("Tâches", missAll ? `${missAll} tâche${missAll > 1 ? "s" : ""} sans personne cette semaine` : "Chaque tâche a son équipe 🙌")}
   <div class="-mt-2 mb-3 grid grid-cols-2 gap-1 rounded-2xl bg-slate-200/70 p-1">${seg("day", "📋 Par jour")}${seg("mine", `🙋 ${meP() ? "Mes tâches" : "Ma famille"} · ${myAll.length}`)}</div>`;
   if (mode === "mine") {
     const byDay = choreDays().map((d) => [d, myAll.filter((x) => x.d === d)]).filter(([, l]) => l.length);
@@ -2744,18 +2743,18 @@ function viewChores() {
     ${byDay.length ? byDay.map(([d, l]) => `<div class="mb-3"><div class="mb-1.5 flex items-center justify-between px-1"><div class="font-black capitalize">${dayLabel(d, true)}${d === today ? ` <span class="rounded-full bg-orange-500 px-2 py-0.5 text-[10px] text-white">aujourd'hui</span>` : ""}</div><div class="text-xs font-bold text-slate-400">${l.filter((x) => choreDone(d, x.c.id)).length}/${l.length} faite${l.length > 1 ? "s" : ""}</div></div>
       <div class="space-y-2">${l.map(({ c }) => choreCard(d, c)).join("")}</div></div>`).join("")
       : card(`<div class="py-6 text-center"><div class="text-5xl">🙋</div><p class="mt-2 font-bold">Tu n'es inscrit sur aucune tâche</p><p class="text-sm text-slate-500">Choisis un jour et touche « 🙋 Je m'annonce ».</p></div>`)}
-    ${missAll ? `<button onclick="APP.choreMode('day')" class="press mt-1 w-full rounded-2xl bg-orange-500 py-3.5 font-black text-white shadow">🙋 Voir où il manque du monde</button>` : ""}`;
+    ${missAll ? `<button onclick="APP.choreMode('day')" class="press mt-1 w-full rounded-2xl bg-orange-500 py-3.5 font-black text-white shadow">🙋 Voir les tâches sans personne</button>` : ""}`;
   }
   const st = chorePerDay(day), pct = Math.round((st.done / st.t) * 100);
   const counts = {}; choreDays().forEach((d) => CHORES.forEach((c) => chorePeople(d, c.id).forEach((p) => { counts[p] = (counts[p] || 0) + 1; })));
   const el = choreEligible(), mx = Math.max(1, ...el.map((p) => counts[p.id] || 0)), minC = Math.min(...el.map((p) => counts[p.id] || 0));
   setTimeout(() => { const t = document.querySelector("[data-choreon]"); t && t.scrollIntoView({ inline: "center", block: "nearest" }); }, 50);
   return `${head}
-  <div class="-mx-4 mb-3 flex gap-2 overflow-x-auto px-4 pb-1 no-scrollbar">${choreDays().map((d) => { const x = chorePerDay(d), on = d === day; return `<button ${on ? "data-choreon" : ""} onclick="APP.choreDay('${d}')" class="press shrink-0 rounded-2xl px-3 py-2 text-center ${on ? "bg-slate-900 text-white shadow" : "bg-white shadow-sm"}"><div class="text-xs font-black capitalize">${dayLabel(d)}${d === today ? " •" : ""}</div><div class="text-[10px] font-bold ${on ? "text-white/70" : x.free ? "text-orange-600" : "text-emerald-600"}">${x.done === x.t ? "✓ tout fait" : x.free ? `${x.free} à compléter` : "✓ couvert"}</div></button>`; }).join("")}</div>
+  <div class="-mx-4 mb-3 flex gap-2 overflow-x-auto px-4 pb-1 no-scrollbar">${choreDays().map((d) => { const x = chorePerDay(d), on = d === day; return `<button ${on ? "data-choreon" : ""} onclick="APP.choreDay('${d}')" class="press shrink-0 rounded-2xl px-3 py-2 text-center ${on ? "bg-slate-900 text-white shadow" : "bg-white shadow-sm"}"><div class="text-xs font-black capitalize">${dayLabel(d)}${d === today ? " •" : ""}</div><div class="text-[10px] font-bold ${on ? "text-white/70" : x.free ? "text-orange-600" : "text-emerald-600"}">${x.done === x.t ? "✓ tout fait" : x.free ? `${x.free} sans personne` : "✓ couvert"}</div></button>`; }).join("")}</div>
   <div class="mb-3 rounded-3xl bg-white p-4 shadow-sm">
     <div class="flex items-baseline justify-between"><div class="text-lg font-black capitalize">${dayLabel(day, true)}</div><div class="text-xs font-bold text-slate-500">${st.done}/${st.t} faites</div></div>
     <div class="mt-2 h-2 overflow-hidden rounded-full bg-slate-100"><div class="h-2 rounded-full bg-emerald-500 transition-all" style="width:${pct}%"></div></div>
-    <div class="mt-2 text-sm font-bold ${st.free ? "text-orange-700" : "text-emerald-700"}">${st.free ? `🙋 Il manque du monde sur ${st.free} tâche${st.free > 1 ? "s" : ""}` : "🙌 Toutes les tâches ont leur équipe"}</div>
+    <div class="mt-2 text-sm font-bold ${st.free ? "text-orange-700" : "text-emerald-700"}">${st.free ? `🙋 ${st.free} tâche${st.free > 1 ? "s" : ""} sans personne` : "🙌 Toutes les tâches ont leur équipe"}</div>
   </div>
   <div class="space-y-2">${CHORES.map((c) => choreCard(day, c)).join("")}</div>
   <div class="mt-4 rounded-3xl bg-white p-4 shadow-sm"><div class="mb-2 font-black">⚖️ Qui en fait combien cette semaine</div>
@@ -2763,12 +2762,12 @@ function viewChores() {
     <p class="mt-2 text-xs text-slate-500">En orange : ceux qui en ont le moins pour l'instant.</p></div>`;
 }
 function choreCard(d, c) {
-  const ps = chorePeople(d, c.id), done = choreDone(d, c.id), mine = ps.includes(meP()) || (!meP() && choreMine(d, c.id)), miss = Math.max(0, c.need - ps.length);
+  const ps = chorePeople(d, c.id), done = choreDone(d, c.id), mine = ps.includes(meP()) || (!meP() && choreMine(d, c.id)), miss = !ps.length;
   return `<div class="rounded-3xl bg-white p-3 shadow-sm ${done ? "opacity-70" : miss ? "ring-2 ring-orange-200" : ""}">
     <div class="flex items-center gap-3">
       <button onclick="APP.toggleChore('${d}','${c.id}')" class="press grid h-12 w-12 shrink-0 place-items-center rounded-2xl text-2xl ${done ? "bg-emerald-500 text-white" : "bg-slate-100"}" aria-label="Fait">${done ? "✓" : c.icon}</button>
       <button onclick="APP.choreSheet('${d}','${c.id}')" class="min-w-0 flex-1 text-left"><div class="font-black leading-tight ${done ? "text-slate-400 line-through" : ""}">${c.label}</div>
-        <div class="text-xs font-bold ${done ? "text-emerald-600" : miss ? "text-orange-600" : "text-emerald-600"}">${done ? "✓ Fait" : miss ? (ps.length ? `Il manque ${miss} personne${miss > 1 ? "s" : ""}` : `Personne · ${c.need} idéalement`) : `✓ ${ps.length} inscrit${ps.length > 1 ? "s" : ""}${ps.length > c.need ? " · merci !" : ""}`}</div></button>
+        <div class="text-xs font-bold ${done ? "text-emerald-600" : miss ? "text-orange-600" : "text-emerald-600"}">${done ? "✓ Fait" : miss ? "Personne pour l'instant" : `✓ ${ps.length} inscrit${ps.length > 1 ? "s" : ""}`}</div></button>
       ${ps.length ? `<div class="flex shrink-0 -space-x-2">${ps.slice(0, 4).map((pid) => { const f = fam(person(pid).fam); return `<span class="grid h-8 w-8 place-items-center rounded-full border-2 border-white text-sm" style="background:${f.color}33">${fi(f)}</span>`; }).join("")}${ps.length > 4 ? `<span class="grid h-8 w-8 place-items-center rounded-full border-2 border-white bg-slate-200 text-[11px] font-black">+${ps.length - 4}</span>` : ""}</div>` : ""}
     </div>
     ${ps.length ? `<div class="mt-2 flex flex-wrap gap-1.5">${ps.map((pid) => personChip(pid, (isMine(pid) || person(pid)?.fam === S.me || isAdminMode()) ? `'${d}','${c.id}','${pid}'` : "")).join("")}</div>` : ""}
@@ -2789,7 +2788,7 @@ function choreSheet(d, c, keep) {
   S.choreOpen = [d, c];
   const ch = CHORES.find((x) => x.id === c), ps = chorePeople(d, c), done = choreDone(d, c), me = meP();
   const myFamFirst = [...fams().filter((f) => f.id === S.me), ...fams().filter((f) => f.id !== S.me)].filter((f) => (f.members || []).length);
-  sheet(`<div class="text-center"><div class="text-5xl">${ch.icon}</div><h2 class="mt-1 text-xl font-black">${ch.label}</h2><p class="text-sm text-slate-500"><span class="capitalize">${dayLabel(d, true)}</span> · ${ch.need} personne${ch.need > 1 ? "s" : ""} idéalement</p></div>
+  sheet(`<div class="text-center"><div class="text-5xl">${ch.icon}</div><h2 class="mt-1 text-xl font-black">${ch.label}</h2><p class="text-sm text-slate-500"><span class="capitalize">${dayLabel(d, true)}</span> · autant de monde que vous voulez</p></div>
     <div class="mt-3 rounded-2xl bg-slate-50 p-3"><div class="mb-1.5 text-xs font-black uppercase tracking-wide text-slate-500">Inscrits (${ps.length})</div>
       ${ps.length ? `<div class="flex flex-wrap gap-1.5">${ps.map((pid) => personChip(pid, `'${d}','${c}','${pid}'`)).join("")}</div>` : `<p class="text-sm text-slate-400">Personne pour l'instant</p>`}</div>
     <div class="mt-3 grid ${me ? "grid-cols-2" : "grid-cols-1"} gap-2">${me ? `<button onclick="APP.choreToggle('${d}','${c}')" class="press rounded-2xl ${ps.includes(me) ? "bg-emerald-50 text-emerald-700" : "bg-orange-500 text-white"} py-3.5 text-sm font-black">${ps.includes(me) ? "✓ Inscrit · me retirer" : "🙋 Je m'annonce"}</button>` : ""}
