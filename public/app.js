@@ -347,7 +347,9 @@ function render() {
       <div class="mx-auto grid max-w-xl ${isKid() ? "grid-cols-6" : "grid-cols-7"}">
         ${navBtn("home", "🏠", "Accueil")}${navBtn("acts", "🎯", "Activités")}${navBtn("restos", "🍽️", "Restos")}${navBtn("beach", "🏖️", "Plages")}${navBtn("plan", "📅", "Planning")}${isKid() ? "" : navBtn("money", "💶", "Dépenses")}${navBtn("more", "☰", "Plus")}
       </div>
-    </nav>`;
+    </nav>
+    <button id="askFab" onclick="APP.ask()" aria-label="Poser une question" class="press fixed right-4 z-40 flex items-center gap-2 rounded-full bg-gradient-to-br from-violet-600 to-fuchsia-500 p-1 pr-1 text-white shadow-xl shadow-violet-600/30" style="bottom:calc(74px + env(safe-area-inset-bottom))">
+      ${ls.get("vac_ask_seen") ? "" : `<span class="pl-3 text-sm font-black">Une question ?</span>`}<span class="grid h-12 w-12 place-items-center rounded-full bg-white/15 text-2xl">💬</span></button>`;
   renderView();
 }
 const navActive = (id) => id === "restos" ? S.tab === "acts" && curKind() === "resto" : id === "acts" ? S.tab === "acts" && curKind() !== "resto" : S.tab === id;
@@ -363,6 +365,7 @@ function renderView() {
   if (isKid() && S.tab === "money") S.tab = "home";
   const views = { home: viewHome, acts: viewActs, beach: viewBeaches, plan: viewPlan, money: viewMoney, more: viewMore };
   v.innerHTML = simBar() + views[S.tab]();
+  { const fab = $("#askFab"); if (fab) fab.style.display = (S.tab === "acts" && S.actTab === "map") || (S.tab === "beach" && S.bMap) || (S.tab === "more" && S.sub === "geo") ? "none" : ""; }
   if (S.tab === "home") loadWeather();
   if (S.tab === "plan" && !S.weather) fetchWeather().then(() => { if (S.tab === "plan" && S.weather) renderView(); });
   if (S.tab === "more" && S.sub === "geo") initGeoMap();
@@ -1941,6 +1944,7 @@ function viewMore() {
   const nMsg = S.data.messages.length;
   return `${header("Plus", "")}
   <div class="space-y-3">
+    <button onclick="APP.ask('help')" class="press flex w-full items-center gap-4 rounded-3xl bg-gradient-to-br from-violet-600 to-fuchsia-500 p-4 text-left text-white shadow-md"><span class="text-3xl">💬</span><span class="min-w-0 flex-1"><span class="block font-black">Aide & questions</span><span class="text-sm text-white/85">Comment faire ? Qui fait quoi ? Combien je dois ?</span></span><span class="text-white/70">›</span></button>
     ${famSpaceCard()}
     ${isAdminMode() ? item("suivi", "📋", "Suivi des familles", "Qui est inscrit, installé, notifié · relances") : ""}
     ${inviteCard()}
@@ -3852,6 +3856,88 @@ const whoName2 = (w) => person(w)?.name || fam(w)?.name || "?";
 const drinkEmoji = (d) => (DRINKS.find((x) => x[1] === d) || ["🥂"])[0];
 async function myEndpoint() { try { const reg = await navigator.serviceWorker.ready; const sub = await reg.pushManager.getSubscription(); return sub ? sub.endpoint : null; } catch { return null; } }
 
+
+// ---------- « Demande à l'appli » : assistant + aide ----------
+const ASK_SUG = {
+  home: ["Qu'est-ce qu'on fait demain ?", "Qui mange avec nous ce soir ?", "Il reste quoi à voter ?"],
+  acts: ["Que faire s'il pleut ?", "Une idée sympa avec les enfants ?", "Comment proposer une activité ?"],
+  restos: ["Un resto pour tout le groupe avec enfants ?", "Comment organiser une sortie resto ?"],
+  beach: ["Quelle plage pour les petits ?", "Quelle plage aujourd'hui ?"],
+  plan: ["Qu'est-ce qui est prévu cette semaine ?", "Quel jour est encore libre ?"],
+  money: ["Combien on doit et à qui ?", "Comment scanner un ticket ?", "Comment rembourser par Twint ?"],
+  more: ["Qui fait la vaisselle demain ?", "Comment ajouter un membre à ma famille ?", "Comment proposer un menu ?"],
+};
+const ASK_HELP = ["Comment installer l'appli sur mon téléphone ?", "Je ne reçois pas les notifications", "C'est quoi la version d'essai ?"];
+function askCtx() {
+  const L = [], t = localDate(), me = person(meWho()), pl = (a) => (a.part ? partOf(a.part).label : ""), V = window.VILLA_INFO || {};
+  L.push(`Aujourd'hui : ${t} (${dayLabel(t, true)}). Séjour : du 2027-08-07 au 2027-08-14.`);
+  L.push(`Qui demande : ${me ? `${me.name} (${me.type === "enfant" ? "enfant" : "adulte"})` : "?"}, ${myFam().name}${isAdminMode() ? ", admin" : ""}${SIM.on ? ". Il est en VERSION D'ESSAI (ses essais ne sont visibles que par sa famille)" : ""}.`);
+  L.push(`Villa : ${V.name || "La Californian"}, ${V.town || "Mougins"}. ${V.checkin || ""} ; ${V.checkout || ""}. ${(V.facts || []).join(" ; ")}`);
+  L.push("Familles : " + fams().map((f) => `${f.name} = ${(f.members || []).map((m) => m.name + (m.type === "enfant" ? " (enfant)" : "")).join(", ")}`).join(" | "));
+  const acts = [...pubActs()].sort((a, b) => score(b) - score(a)).slice(0, 45);
+  if (acts.length) { L.push("ACTIVITÉS ET RESTOS DE LA LISTE COMMUNE (classés par votes) :"); acts.forEach((a) => { const v = votesOf(a.id), g = goers(a.id).map((x) => x.name).filter(Boolean);
+    L.push(`- [${isResto(a) ? "Resto" : "Activité"}${a.category ? " · " + a.category : ""}] ${a.title} | votes +${v.up}/-${v.down} | ${a.date ? `prévu ${a.date} ${pl(a)}${a.time ? " " + a.time : ""}` : "pas planifié"}${a.place ? " | " + a.place : ""}${a.driveMin != null ? ` | ${a.driveMin} min de route` : ""}${a.price ? " | " + String(a.price).slice(0, 60) : ""}${a.kids ? " | ok enfants" : ""}${isIndoor(a) ? " | à l'abri" : ""}${g.length ? " | inscrits : " + g.join(", ") : ""}`); }); }
+  else L.push("Liste commune : vide pour l'instant.");
+  const mine = myList().filter((a) => !isPublic(a)); if (mine.length) L.push("Liste perso de sa famille : " + mine.map((a) => a.title).join(", "));
+  L.push("Idées disponibles (à proposer) : " + (window.IDEAS || []).map((x) => `${x.title} (${x.category}${x.kids ? ", enfants" : ""}${x.indoor ? ", à l'abri" : ""})`).slice(0, 36).join(" ; "));
+  const menus = S.data.menus || []; if (menus.length) { L.push("REPAS PROPOSÉS :"); menus.forEach((m) => { const v = votesOf(m.id); L.push(`- ${m.date} ${slotOf(m)} : ${m.title}${m.type === "picnic" ? " (pique-nique)" : ""} | votes +${v.up}/-${v.down}${m.chosen ? " | RETENU" : ""}${m.cook ? " | cuisine : " + (m.cook === "tous" ? "tous" : fam(m.cook).name) : ""}`); }); }
+  const rd = [t, new Date(Date.now() + 86400000).toLocaleDateString("sv-SE")].filter((d) => DAYS.includes(d));
+  (rd.length ? rd : DAYS.slice(0, 2)).forEach((d) => { ["midi", "soir"].filter((sl) => dinDays(sl).includes(d)).forEach((sl) => { const c = dinCount(d, sl), abs = people().filter((p) => !dinIn(d, p.id, sl)).map((p) => p.name); L.push(`Repas ${d} ${sl} : ${c.adults} adultes + ${c.kids} enfants présents${abs.length ? " ; absents : " + abs.join(", ") : ""}.`); }); });
+  const cd = (rd.length ? rd : choreDays().slice(0, 2)).filter((d) => choreDays().includes(d));
+  cd.forEach((d) => L.push(`Tâches du ${d} : ` + CHORES.map((c) => `${c.label} → ${chorePeople(d, c.id).map((p) => person(p).name).join(", ") || "personne"}${choreDone(d, c.id) ? " (fait)" : ""}`).join(" ; ")));
+  const myCh = choreDays().flatMap((d) => CHORES.filter((c) => chorePeople(d, c.id).includes(meWho())).map((c) => `${d} ${c.label}`)); if (myCh.length) L.push("Ses tâches : " + myCh.join(", "));
+  if (!isKid()) { const b = balances(); Object.entries(b).forEach(([cur, x]) => { L.push(`DÉPENSES en ${cur} : total ${Math.round(x.total)} ${cur}. Soldes (positif = on lui doit) : ` + fams().map((f) => `${f.name} ${Math.round((x.bal[f.id] || 0) * 100) / 100}`).join(", ") + ". Pour équilibrer : " + (x.transfers.map((tr) => `${fam(tr.from).name} → ${fam(tr.to).name} ${tr.amount.toFixed(2)} ${cur}`).join(" ; ") || "rien à faire")); });
+    if (S.fx && S.fx.rate) L.push(`Taux : 1 EUR = ${S.fx.rate.toFixed(4)} CHF.`); }
+  const shop = S.data.shopping.filter((x) => !x.done); if (shop.length) { const by = {}; shop.forEach((x) => (by[x.date || "quand on veut"] ||= []).push(x.text)); L.push("COURSES à acheter : " + Object.entries(by).map(([d, l]) => `${d} : ${l.slice(0, 15).join(", ")}`).join(" | ")); }
+  const sp = (typeof spontLive === "function" ? spontLive() : []); if (sp.length) L.push("Activités spontanées en cours : " + sp.map((x) => `${x.title} (${spontWhen(x.when)})`).join(", "));
+  const w = S.weather && S.weather.daily; if (w && w.time) L.push("Météo prévue : " + w.time.slice(0, 4).map((d, i) => `${d} ${Math.round(w.temperature_2m_max[i])}°C ${wIcon(w.weather_code[i])}`).join(", "));
+  const bs = BL().map((b) => [b, votesOf(b.id).up]).sort((a, b) => b[1] - a[1]).slice(0, 8); L.push("Plages : " + bs.map(([b, n]) => `${b.name} (${b.town}${b.kids && b.pente ? ", petits" : ""}${b.mns ? ", surveillée" : ""}${n ? `, ${n} votes` : ""})`).join(" ; "));
+  return L.join("\n");
+}
+const askSave = () => { try { localStorage.setItem("vac_chat", JSON.stringify((S.chat || []).slice(-20))); } catch {} };
+function ask(mode) {
+  if (!S.chat) { try { S.chat = JSON.parse(localStorage.getItem("vac_chat") || "[]"); } catch { S.chat = []; } }
+  if (!ls.get("vac_ask_seen")) { ls.set("vac_ask_seen", "1"); const f = $("#askFab span.pl-3"); f && f.remove(); }
+  S.askMode = mode || S.askMode || "";
+  askRender();
+}
+function askMsg(m) {
+  if (m.role === "user") return `<div class="flex justify-end"><div class="max-w-[85%] rounded-2xl rounded-br-md bg-slate-900 px-3.5 py-2 text-[15px] text-white">${esc(m.content)}</div></div>`;
+  const acts = [], txt = String(m.content).replace(/\[\[aller:([a-z/]+)\|([^\]]{1,40})\]\]/g, (_, t, l) => { acts.push([t, l]); return ""; }).trim();
+  const html = esc(txt).replace(/\*\*(.+?)\*\*/g, "<b>$1</b>").replace(/\n/g, "<br>");
+  return `<div class="flex gap-2"><span class="mt-1 grid h-7 w-7 shrink-0 place-items-center rounded-full bg-gradient-to-br from-violet-600 to-fuchsia-500 text-sm">💬</span><div class="max-w-[85%]"><div class="rounded-2xl rounded-tl-md bg-slate-100 px-3.5 py-2 text-[15px] leading-snug text-slate-800 ${m.err ? "bg-rose-50 text-rose-700" : ""}">${html}</div>
+    ${acts.length ? `<div class="mt-1.5 flex flex-wrap gap-1.5">${acts.map(([t, l]) => `<button onclick="APP.askGo('${t}')" class="press rounded-full bg-violet-100 px-3 py-1.5 text-xs font-black text-violet-800">${esc(l)} ›</button>`).join("")}</div>` : ""}</div></div>`;
+}
+function askRender() {
+  const chat = S.chat || [], tab = S.tab === "acts" && curKind() === "resto" ? "restos" : S.tab, sug = S.askMode === "help" ? ASK_HELP : [...(ASK_SUG[tab] || ASK_SUG.home), ...ASK_HELP.slice(0, 1)];
+  const chip = (q) => `<button onclick="APP.askSend(${JSON.stringify(q).replace(/"/g, "&quot;")})" class="press rounded-full bg-violet-50 px-3 py-2 text-left text-sm font-bold text-violet-800">${esc(q)}</button>`;
+  sheet(`<div class="flex items-start justify-between gap-2"><div><h2 class="text-2xl font-black">💬 Demande à l'appli</h2><p class="text-sm text-slate-500">Une question sur le séjour ou sur l'appli ? Je réponds avec vos infos.</p></div></div>
+    <div id="askList" class="mt-4 space-y-3">${chat.length ? chat.map(askMsg).join("") : `<div class="rounded-3xl bg-gradient-to-br from-violet-50 to-fuchsia-50 p-4"><div class="text-sm font-black text-violet-900">Essaie par exemple :</div><div class="mt-2 flex flex-col items-start gap-1.5">${sug.map(chip).join("")}</div>
+      ${S.askMode !== "help" ? `<div class="mt-3 text-xs font-black uppercase tracking-wide text-violet-400">Aide sur l'appli</div><div class="mt-1.5 flex flex-col items-start gap-1.5">${ASK_HELP.slice(1).map(chip).join("")}</div>` : ""}</div>`}
+      ${S.askBusy ? `<div class="flex gap-2"><span class="grid h-7 w-7 place-items-center rounded-full bg-gradient-to-br from-violet-600 to-fuchsia-500 text-sm">💬</span><div class="rounded-2xl rounded-tl-md bg-slate-100 px-4 py-3"><span class="inline-flex gap-1"><span class="h-2 w-2 animate-bounce rounded-full bg-slate-400"></span><span class="h-2 w-2 animate-bounce rounded-full bg-slate-400 [animation-delay:.15s]"></span><span class="h-2 w-2 animate-bounce rounded-full bg-slate-400 [animation-delay:.3s]"></span></span></div></div>` : ""}</div>
+    ${chat.length && !S.askBusy ? `<div class="mt-3 flex gap-1.5 overflow-x-auto no-scrollbar">${sug.slice(0, 3).map((q) => `<button onclick="APP.askSend(${JSON.stringify(q).replace(/"/g, "&quot;")})" class="press shrink-0 rounded-full bg-violet-50 px-3 py-1.5 text-xs font-bold text-violet-800">${esc(q)}</button>`).join("")}</div>` : ""}
+    <form onsubmit="event.preventDefault();APP.askSend(this.q.value)" class="sticky bottom-0 -mx-5 -mb-5 mt-3 flex gap-2 bg-white/95 px-5 pb-5 pt-3 backdrop-blur">
+      <input name="q" id="askIn" autocomplete="off" enterkeyhint="send" maxlength="400" placeholder="Pose ta question…" class="min-w-0 flex-1 rounded-2xl bg-slate-100 px-4 py-3.5 text-[16px] outline-none focus:ring-2 focus:ring-violet-300" ${S.askBusy ? "disabled" : ""}>
+      <button ${S.askBusy ? "disabled" : ""} class="press grid h-[52px] w-[52px] shrink-0 place-items-center rounded-2xl bg-gradient-to-br from-violet-600 to-fuchsia-500 text-xl text-white disabled:opacity-50" aria-label="Envoyer">➤</button></form>
+    ${chat.length ? `<button onclick="APP.askClear()" class="mt-1 w-full py-1 text-xs font-bold text-slate-400">Nouvelle conversation</button>` : ""}`);
+  const box = $("#modal .overflow-y-auto"); if (box) { box.classList.remove("sheet-enter"); box.scrollTop = box.scrollHeight; }
+}
+async function askSend(q) {
+  q = String(q || "").trim(); if (!q || S.askBusy) return;
+  (S.chat ||= []).push({ role: "user", content: q }); S.askBusy = true; askRender();
+  try {
+    const r = await api("POST", { q, ctx: askCtx(), history: S.chat.slice(-7, -1) }, "", "/api/ask");
+    S.chat.push({ role: "assistant", content: r.answer });
+  } catch (e) { S.chat.push({ role: "assistant", content: "Oups, je n'arrive pas à répondre pour l'instant. Réessaie dans un instant 🙏", err: true }); }
+  S.askBusy = false; askSave(); if ($("#askList")) askRender(); else toast("💬 Réponse prête : touche la bulle");
+  const i = $("#askIn"); i && i.focus();
+}
+function askGo(t) {
+  closeSheet(); const [a, b] = t.split("/");
+  if (t === "install") return installTip(); if (t === "propose") { go("acts"); return setTimeout(() => openPropose(), 50); }
+  go(a, b || undefined);
+}
+
 // ---------- Activités spontanées (pétanque, tennis, courses…) ----------
 const SPONT = [["apero","🥂","Apéro"],["autre","✨","Autre"],["petanque","🎯","Pétanque"],["tennis","🎾","Tennis"],["courses","🛒","Courses"],["piscine","🏊","Piscine"],["plage","🏖️","Plage"],["balade","🚶","Balade"],["velo","🚲","Vélo"],["footing","🏃","Footing"],["foot","⚽","Foot"],["glace","🍦","Glace"],["cafe","☕","Café"],["marche","🧺","Marché"],["jeux","🃏","Jeux"]];
 const spontK = (k) => SPONT.find((x) => x[0] === k) || SPONT[1];
@@ -4144,7 +4230,7 @@ const installCard = () => isStandalone() || ls.get("vac_install_dismiss") ? "" :
   <div class="mt-3 grid grid-cols-3 gap-2"><button onclick="APP.installTip()" class="press col-span-2 rounded-xl bg-orange-500 py-2.5 text-sm font-bold">Comment faire ?</button><button onclick="localStorage.setItem('vac_install_dismiss','1');APP.go('home')" class="rounded-xl bg-white/10 py-2.5 text-xs font-bold">C'est fait</button></div></div>`;
 
 // ---------- Démarrage ----------
-window.APP = { choreSheet, choreToggle, choreFam, choreMode: (m) => { S.choreMode = m; renderView(); }, shopDay: (d) => { S.shopDay = d; if (S.sub !== 'shop') go('more', 'shop'); else renderView(); }, proposeMenu, saveMenu, openMenu, dinToggle, menuPpl, menuAI, menuScale, menuItem, menuSend, menuChoose, menuDel, menuDay: (d, sl) => { S.menuDay = d; if (sl) S.menuSlot = sl; go('more', 'meals'); window.scrollTo({ top: 0 }); }, menuSlot: (sl, nav) => { S.menuSlot = sl; if (nav || S.sub !== 'meals') go('more', 'meals'); else renderView(); }, fT: fToggle, fClear, filterSheet, actSrc: (v) => { S.src = v; S.mapDay = ""; const m = $("#map"); renderView(); }, mapDay: (d) => { S.mapDay = d; renderView(); }, connSet, openSettle, settleSet, settlePhoto, settleSave, viewSettle, settleTo, settleConfirm, settleDel, newSpont, spontSet, spontSend, spontJoin, spontNeed, spontNudge, spontEnd, famLogo, famLogoDel, listVote, voteMode: (v) => { S.voteList = v; try { localStorage.setItem('vac_votelist', v ? '1' : ''); } catch {} renderView(); }, setLive, simReset, expPickAct, expActInfo, whenOk, slotAll, slotFam, pickWhen, doShare, slotSheet, slotGo, simStart, simStop, simAs, simBackToMe, simPanel, clubDown: clubPressStart, clubUp: clubPressEnd, clubStart, clubOrder, clubHelp, clubClose, clubToggle, openBeach, reportJelly, beachToPlan, parkTip, bSort: (k) => { S.bSort = k; renderView(); }, bFilter: (k) => { toggleIn((S.bF ||= new Set()), k); renderView(); }, bMap: () => { S.bView = S.bView === "map" ? "list" : "map"; renderView(); }, bView: (v) => { S.bView = v; renderView(); window.scrollTo({ top: 0 }); }, bDeck, bUnskip: () => { S.bSkip = []; renderView(); }, rxAdd, rxUndo, rxAnalyze, rxReset, openReceipt, rxZoom, rxSearch: (v) => { S.rxq = v; clearTimeout(S._rxt); S._rxt = setTimeout(() => { renderView(); const i = document.querySelector('input[oninput*=rxSearch]'); if (i) { i.focus(); i.setSelectionRange(v.length, v.length); } }, 300); }, mapStyle: () => CUR_MAP && CUR_MAP.style(), roundFor: (rid, pid) => { S.roundFor = pid; openRound(rid); }, rsvpToggle, rsvpAll, copyAdminLink, remindFam, remindAll, refreshStatus: () => { S.status = null; renderView(); }, mapVilla, mapMe, mapKind: (k) => { const f = mapF(); f.has(k) ? f.delete(k) : f.add(k); renderView(); }, planOuting, saveOuting, rsvpNo, copyBooking, searchAny, quickHeart, guideOS: setGuideOS, nativeInstall, testNotif, geoToggle, geoRefresh, newRound, startRound, openRound, orderDrink, helpRound, serveRound, addSelf, onbStep, famType, famPick, installTip, famTab: (t) => { S.famTab = t; renderView(); }, addFamItem, fillPacking, toggleFamItem, buyFamItem, saveBuy, assignFamItem, setFamWho, resetPacking, newBet, saveBet, addBetIdea, answerBet, saveAnswer, revealBet, saveResult, setKind: (k) => { S.kind = k; S.actTab = null; S.actF = new Set(); renderView(); }, toggleShare, pickVis, pickLvl, shareInvite, expenseFromAct, enableNotifs, disableNotifs, sendMsg, delMsg, restore, adminSheet, adminLogin, delFamily, startOnboarding, onbNext, onbAdd, onbDel, onbMe, onbBack, onbCancel, onbFinish, onbDone, pickPersonScreen, pickPerson, shopType, shopSubmit, addShopItem, lpStart, lpEnd, tileTap, editShop, saveShopSpec, pickDur, editMeal, saveMeal, autoMeals, choreDay: (d) => { S.choreDay = d; renderView(); }, toggleChore, editTrip, saveTrip, addPayment, savePayment, editVillaPrice, saveVillaPrice, newPoll, savePoll, votePoll, delPoll, newDefi, addDefi, givePoints, savePoints, planMode: (m) => { S.planMode = m; renderView(); }, actTab: (t) => { S.tab = "acts"; S.actTab = t; renderView(); window.scrollTo({ top: 0 }); }, deckVote, deckSkip, unskip, openIdea, showDetails, pickCat, pasteLink, go, login, pick, switchFam, filter: (f) => { toggleIn(actF(), f); renderView(); }, vote, openPropose, fetchPreview, calcRoute, submitAct, proposeIdea,
+window.APP = { ask, askSend, askGo, askClear: () => { S.chat = []; askSave(); askRender(); }, choreSheet, choreToggle, choreFam, choreMode: (m) => { S.choreMode = m; renderView(); }, shopDay: (d) => { S.shopDay = d; if (S.sub !== 'shop') go('more', 'shop'); else renderView(); }, proposeMenu, saveMenu, openMenu, dinToggle, menuPpl, menuAI, menuScale, menuItem, menuSend, menuChoose, menuDel, menuDay: (d, sl) => { S.menuDay = d; if (sl) S.menuSlot = sl; go('more', 'meals'); window.scrollTo({ top: 0 }); }, menuSlot: (sl, nav) => { S.menuSlot = sl; if (nav || S.sub !== 'meals') go('more', 'meals'); else renderView(); }, fT: fToggle, fClear, filterSheet, actSrc: (v) => { S.src = v; S.mapDay = ""; const m = $("#map"); renderView(); }, mapDay: (d) => { S.mapDay = d; renderView(); }, connSet, openSettle, settleSet, settlePhoto, settleSave, viewSettle, settleTo, settleConfirm, settleDel, newSpont, spontSet, spontSend, spontJoin, spontNeed, spontNudge, spontEnd, famLogo, famLogoDel, listVote, voteMode: (v) => { S.voteList = v; try { localStorage.setItem('vac_votelist', v ? '1' : ''); } catch {} renderView(); }, setLive, simReset, expPickAct, expActInfo, whenOk, slotAll, slotFam, pickWhen, doShare, slotSheet, slotGo, simStart, simStop, simAs, simBackToMe, simPanel, clubDown: clubPressStart, clubUp: clubPressEnd, clubStart, clubOrder, clubHelp, clubClose, clubToggle, openBeach, reportJelly, beachToPlan, parkTip, bSort: (k) => { S.bSort = k; renderView(); }, bFilter: (k) => { toggleIn((S.bF ||= new Set()), k); renderView(); }, bMap: () => { S.bView = S.bView === "map" ? "list" : "map"; renderView(); }, bView: (v) => { S.bView = v; renderView(); window.scrollTo({ top: 0 }); }, bDeck, bUnskip: () => { S.bSkip = []; renderView(); }, rxAdd, rxUndo, rxAnalyze, rxReset, openReceipt, rxZoom, rxSearch: (v) => { S.rxq = v; clearTimeout(S._rxt); S._rxt = setTimeout(() => { renderView(); const i = document.querySelector('input[oninput*=rxSearch]'); if (i) { i.focus(); i.setSelectionRange(v.length, v.length); } }, 300); }, mapStyle: () => CUR_MAP && CUR_MAP.style(), roundFor: (rid, pid) => { S.roundFor = pid; openRound(rid); }, rsvpToggle, rsvpAll, copyAdminLink, remindFam, remindAll, refreshStatus: () => { S.status = null; renderView(); }, mapVilla, mapMe, mapKind: (k) => { const f = mapF(); f.has(k) ? f.delete(k) : f.add(k); renderView(); }, planOuting, saveOuting, rsvpNo, copyBooking, searchAny, quickHeart, guideOS: setGuideOS, nativeInstall, testNotif, geoToggle, geoRefresh, newRound, startRound, openRound, orderDrink, helpRound, serveRound, addSelf, onbStep, famType, famPick, installTip, famTab: (t) => { S.famTab = t; renderView(); }, addFamItem, fillPacking, toggleFamItem, buyFamItem, saveBuy, assignFamItem, setFamWho, resetPacking, newBet, saveBet, addBetIdea, answerBet, saveAnswer, revealBet, saveResult, setKind: (k) => { S.kind = k; S.actTab = null; S.actF = new Set(); renderView(); }, toggleShare, pickVis, pickLvl, shareInvite, expenseFromAct, enableNotifs, disableNotifs, sendMsg, delMsg, restore, adminSheet, adminLogin, delFamily, startOnboarding, onbNext, onbAdd, onbDel, onbMe, onbBack, onbCancel, onbFinish, onbDone, pickPersonScreen, pickPerson, shopType, shopSubmit, addShopItem, lpStart, lpEnd, tileTap, editShop, saveShopSpec, pickDur, editMeal, saveMeal, autoMeals, choreDay: (d) => { S.choreDay = d; renderView(); }, toggleChore, editTrip, saveTrip, addPayment, savePayment, editVillaPrice, saveVillaPrice, newPoll, savePoll, votePoll, delPoll, newDefi, addDefi, givePoints, savePoints, planMode: (m) => { S.planMode = m; renderView(); }, actTab: (t) => { S.tab = "acts"; S.actTab = t; renderView(); window.scrollTo({ top: 0 }); }, deckVote, deckSkip, unskip, openIdea, showDetails, pickCat, pasteLink, go, login, pick, switchFam, filter: (f) => { toggleIn(actF(), f); renderView(); }, vote, openPropose, fetchPreview, calcRoute, submitAct, proposeIdea,
   openAct, editAct, delAct, rsvp, addCom, delCom, openSchedule, unschedule, pickForSlot, exportIcs, openExpense, submitExpense,
   toggleShop, clearShop, editVilla, saveVilla, editFam, saveFam, editMember, saveMember, delMember, uploadPhotos, viewPhoto, closeViewer, setCover, delPhoto, viewUrl, fetchListingPhotos, closeSheet, remove, installTip };
 
