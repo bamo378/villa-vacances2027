@@ -2683,89 +2683,101 @@ function autoMeals() {
   toast("Soirs répartis 🎲 (modifiables)");
 }
 
-// ---------- Tâches en tournus ----------
+// ---------- Tâches : chacun s'annonce, on peut être plusieurs sur une tâche ----------
 const CHORES = [
-  { id: "petitdej-prep", label: "Préparer le petit-déjeuner", icon: "🥐" },
-  { id: "petitdej-range", label: "Ranger le petit-déjeuner", icon: "☕" },
-  { id: "vaisselle-midi", label: "Vaisselle de midi", icon: "🍽️" },
-  { id: "vaisselle-soir", label: "Vaisselle du soir", icon: "🧽" },
-  { id: "table", label: "Mettre & débarrasser la table", icon: "🍴" },
-  { id: "poubelles", label: "Poubelles & tri", icon: "🗑️" },
-  { id: "piscine", label: "Terrasse & piscine rangées", icon: "🏊" },
+  { id: "petitdej-prep", label: "Préparer le petit-déjeuner", icon: "🥐", need: 2 },
+  { id: "petitdej-range", label: "Ranger le petit-déjeuner", icon: "☕", need: 2 },
+  { id: "vaisselle-midi", label: "Vaisselle de midi", icon: "🍽️", need: 2 },
+  { id: "vaisselle-soir", label: "Vaisselle du soir", icon: "🧽", need: 2 },
+  { id: "table", label: "Mettre & débarrasser la table", icon: "🍴", need: 2 },
+  { id: "poubelles", label: "Poubelles & tri", icon: "🗑️", need: 1 },
+  { id: "piscine", label: "Terrasse & piscine rangées", icon: "🏊", need: 1 },
 ];
 const choreDays = () => DAYS.slice(1, -1);
 const people = () => fams().flatMap((f) => (f.members || []).map((m) => ({ ...m, fam: f.id })));
 const person = (pid) => people().find((p) => p.id === pid);
-const choreEligible = () => people().filter((p) => { const a = ageAt(p.birth); return a == null ? true : a >= 8; });
-const personChip = (pid) => { const p = person(pid); if (!p) return `<span class="text-xs font-semibold text-slate-400">Personne pour l'instant</span>`; const f = fam(p.fam); return `<span class="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[12px] font-bold" style="background:${f.color}22;color:${f.color}">${fi(f)} ${esc(p.name)}</span>`; };
-function choreWho(d, c) {
-  const o = S.data.chores.find((x) => x.id === `${d}__${c}`);
-  return o && o.person && person(o.person) ? o.person : null;
+const choreEligible = () => people().filter((p) => { const a = ageAt(p.birth); return a == null ? true : a >= 6; });
+const choreRec = (d, c) => S.data.chores.find((x) => x.id === `${d}__${c}`);
+const chorePeople = (d, c) => { const o = choreRec(d, c); if (!o) return []; return (o.people || (o.person ? [o.person] : [])).filter((pid) => person(pid)); };
+const choreWho = (d, c) => chorePeople(d, c)[0] || null;
+const choreNeed = (c) => (CHORES.find((x) => x.id === c) || {}).need || 1;
+const choreDone = (d, c) => !!choreRec(d, c)?.done;
+const meP = () => (S.mePerson && S.mePerson !== "skip" && person(S.mePerson) ? S.mePerson : null);
+const isMine = (pid) => (meP() ? pid === meP() : person(pid)?.fam === S.me);
+const choreMine = (d, c) => chorePeople(d, c).some(isMine);
+const personChip = (pid, rm) => { const p = person(pid); if (!p) return ""; const f = fam(p.fam), me = pid === meP();
+  return `<span class="inline-flex items-center gap-1 rounded-full py-1 pl-2 ${rm ? "pr-1" : "pr-2.5"} text-[12px] font-bold ${me ? "bg-orange-500 text-white" : ""}" ${me ? "" : `style="background:${f.color}22;color:${f.color}"`}>${fi(f)} ${esc(p.name)}${me ? " (moi)" : ""}${rm ? `<button onclick="event.stopPropagation();APP.choreToggle(${rm})" class="ml-0.5 grid h-5 w-5 place-items-center rounded-full ${me ? "bg-white/25" : "bg-black/10"} text-[11px]">✕</button>` : ""}</span>`; };
+function choreSet(d, c, list, extra = {}) { const id = `${d}__${c}`, o = choreRec(d, c) || { id }; const { person: _p, ...rest } = o; save("chores", { ...rest, people: [...new Set(list)], ...extra }, true); }
+// Ajouter / retirer quelqu'un (moi par défaut)
+function choreToggle(d, c, pid) {
+  pid = pid || meP(); if (!pid) return choreSheet(d, c);
+  vibrate(); const cur = chorePeople(d, c), on = cur.includes(pid), p = person(pid);
+  choreSet(d, c, on ? cur.filter((x) => x !== pid) : [...cur, pid], on && cur.length === 1 ? { done: false } : {});
+  toast(on ? `${p.name} retiré${p.type === "enfant" ? "" : ""}` : pid === meP() ? "🙋 C'est noté, merci !" : `➕ ${p.name} ajouté`);
+  if ($("#modal").innerHTML && S.choreOpen) choreSheet(...S.choreOpen);
 }
-function takeChore(d, c) { if (!S.mePerson || S.mePerson === "skip") return choreSheet(d, c); const id = `${d}__${c}`; const o = S.data.chores.find((x) => x.id === id) || { id }; vibrate(); save("chores", { ...o, person: S.mePerson }, true); toast("C'est noté, merci 🙌"); }
-const choreDone = (d, c) => !!S.data.chores.find((x) => x.id === `${d}__${c}`)?.done;
-const isMine = (pid) => (S.mePerson && S.mePerson !== "skip" ? pid === S.mePerson : person(pid)?.fam === S.me);
-const chorePerDay = (d) => { const t = CHORES.length, f = CHORES.filter((c) => !choreWho(d, c.id)).length, dn = CHORES.filter((c) => choreDone(d, c.id)).length; return { t, free: f, done: dn }; };
+function toggleChore(d, c) { vibrate(); if (!chorePeople(d, c).length) return toast("Personne n'est inscrit sur cette tâche"); const o = choreRec(d, c); choreSet(d, c, chorePeople(d, c), { done: !o.done }); if (!o.done) toast("✅ Bravo !"); }
+const chorePerDay = (d) => { const t = CHORES.length, miss = CHORES.filter((c) => chorePeople(d, c.id).length < c.need).length, nobody = CHORES.filter((c) => !chorePeople(d, c.id).length).length, dn = CHORES.filter((c) => choreDone(d, c.id)).length; return { t, free: miss, nobody, done: dn }; };
 function viewChores() {
   const today = localDate();
   if (!people().length) return `${back("Tâches", "Chacun donne un coup de main")}${card(`<div class="py-6 text-center"><div class="text-4xl">👨‍👩‍👧‍👦</div><p class="mt-2 font-bold">Ajoutez d'abord les membres des familles</p><div class="mt-4">${btn("Les familles", "APP.go('more','fams')")}</div></div>`)}`;
   const day = S.choreDay || (choreDays().includes(today) ? today : choreDays()[0]), mode = S.choreMode || "day";
-  const hasMe = S.mePerson && S.mePerson !== "skip" && person(S.mePerson);
-  const myAll = choreDays().flatMap((d) => CHORES.filter((c) => isMine(choreWho(d, c.id))).map((c) => ({ d, c })));
-  const freeAll = choreDays().reduce((n, d) => n + chorePerDay(d).free, 0);
+  const myAll = choreDays().flatMap((d) => CHORES.filter((c) => choreMine(d, c.id)).map((c) => ({ d, c })));
+  const missAll = choreDays().reduce((n, d) => n + chorePerDay(d).free, 0);
   const seg = (id, l) => `<button onclick="APP.choreMode('${id}')" class="press rounded-xl py-2.5 text-sm font-black ${mode === id ? "bg-white shadow" : "text-slate-500"}">${l}</button>`;
-  const head = `${back("Tâches", freeAll ? `${freeAll} tâche${freeAll > 1 ? "s" : ""} encore libre${freeAll > 1 ? "s" : ""} cette semaine` : "Toutes les tâches ont quelqu'un 🙌")}
-  <div class="-mt-2 mb-3 grid grid-cols-2 gap-1 rounded-2xl bg-slate-200/70 p-1">${seg("day", "📋 Par jour")}${seg("mine", `🙋 ${hasMe ? "Mes tâches" : "Ma famille"} · ${myAll.length}`)}</div>`;
+  const head = `${back("Tâches", missAll ? `Il manque du monde sur ${missAll} tâche${missAll > 1 ? "s" : ""} cette semaine` : "Toutes les tâches sont couvertes 🙌")}
+  <div class="-mt-2 mb-3 grid grid-cols-2 gap-1 rounded-2xl bg-slate-200/70 p-1">${seg("day", "📋 Par jour")}${seg("mine", `🙋 ${meP() ? "Mes tâches" : "Ma famille"} · ${myAll.length}`)}</div>`;
   if (mode === "mine") {
     const byDay = choreDays().map((d) => [d, myAll.filter((x) => x.d === d)]).filter(([, l]) => l.length);
     return `${head}
-    ${byDay.length ? byDay.map(([d, l]) => `<div class="mb-3 rounded-3xl bg-white p-4 shadow-sm"><div class="mb-2 flex items-center justify-between"><div class="font-black capitalize">${dayLabel(d, true)}${d === today ? ` <span class="rounded-full bg-orange-500 px-2 py-0.5 text-[10px] text-white">aujourd'hui</span>` : ""}</div><div class="text-xs font-bold text-slate-400">${l.filter((x) => choreDone(d, x.c.id)).length}/${l.length} faite${l.length > 1 ? "s" : ""}</div></div>
-      ${l.map(({ c }) => choreRow(d, c, true)).join("")}</div>`).join("")
-      : card(`<div class="py-6 text-center"><div class="text-5xl">🙋</div><p class="mt-2 font-bold">Tu n'as encore rien pris</p><p class="text-sm text-slate-500">Va dans « Par jour » et touche « Je prends » sur une tâche libre.</p></div>`)}
-    ${freeAll ? `<button onclick="APP.choreMode('day')" class="press w-full rounded-2xl bg-orange-500 py-3.5 font-black text-white shadow">🙋 Voir les ${freeAll} tâches libres</button>` : ""}`;
+    ${byDay.length ? byDay.map(([d, l]) => `<div class="mb-3"><div class="mb-1.5 flex items-center justify-between px-1"><div class="font-black capitalize">${dayLabel(d, true)}${d === today ? ` <span class="rounded-full bg-orange-500 px-2 py-0.5 text-[10px] text-white">aujourd'hui</span>` : ""}</div><div class="text-xs font-bold text-slate-400">${l.filter((x) => choreDone(d, x.c.id)).length}/${l.length} faite${l.length > 1 ? "s" : ""}</div></div>
+      <div class="space-y-2">${l.map(({ c }) => choreCard(d, c)).join("")}</div></div>`).join("")
+      : card(`<div class="py-6 text-center"><div class="text-5xl">🙋</div><p class="mt-2 font-bold">Tu n'es inscrit sur aucune tâche</p><p class="text-sm text-slate-500">Choisis un jour et touche « 🙋 Je m'annonce ».</p></div>`)}
+    ${missAll ? `<button onclick="APP.choreMode('day')" class="press mt-1 w-full rounded-2xl bg-orange-500 py-3.5 font-black text-white shadow">🙋 Voir où il manque du monde</button>` : ""}`;
   }
   const st = chorePerDay(day), pct = Math.round((st.done / st.t) * 100);
-  const counts = {}; choreDays().forEach((d) => CHORES.forEach((c) => { const p = choreWho(d, c.id); if (p) counts[p] = (counts[p] || 0) + 1; }));
+  const counts = {}; choreDays().forEach((d) => CHORES.forEach((c) => chorePeople(d, c.id).forEach((p) => { counts[p] = (counts[p] || 0) + 1; })));
   const el = choreEligible(), mx = Math.max(1, ...el.map((p) => counts[p.id] || 0)), minC = Math.min(...el.map((p) => counts[p.id] || 0));
+  setTimeout(() => { const t = document.querySelector("[data-choreon]"); t && t.scrollIntoView({ inline: "center", block: "nearest" }); }, 50);
   return `${head}
-  <div class="-mx-4 mb-3 flex gap-2 overflow-x-auto px-4 pb-1 no-scrollbar">${choreDays().map((d) => { const x = chorePerDay(d), on = d === day; return `<button ${on ? "data-choreon" : ""} onclick="APP.choreDay('${d}')" class="press shrink-0 rounded-2xl px-3 py-2 text-center ${on ? "bg-slate-900 text-white shadow" : "bg-white shadow-sm"}"><div class="text-xs font-black capitalize">${dayLabel(d)}${d === today ? " •" : ""}</div><div class="text-[10px] font-bold ${on ? "text-white/70" : x.free ? "text-orange-600" : "text-emerald-600"}">${x.free ? `${x.free} libre${x.free > 1 ? "s" : ""}` : x.done === x.t ? "✓ tout fait" : "✓ complet"}</div></button>`; }).join("")}</div>
-  <div class="rounded-3xl bg-white p-4 shadow-sm">
+  <div class="-mx-4 mb-3 flex gap-2 overflow-x-auto px-4 pb-1 no-scrollbar">${choreDays().map((d) => { const x = chorePerDay(d), on = d === day; return `<button ${on ? "data-choreon" : ""} onclick="APP.choreDay('${d}')" class="press shrink-0 rounded-2xl px-3 py-2 text-center ${on ? "bg-slate-900 text-white shadow" : "bg-white shadow-sm"}"><div class="text-xs font-black capitalize">${dayLabel(d)}${d === today ? " •" : ""}</div><div class="text-[10px] font-bold ${on ? "text-white/70" : x.free ? "text-orange-600" : "text-emerald-600"}">${x.done === x.t ? "✓ tout fait" : x.free ? `${x.free} à compléter` : "✓ couvert"}</div></button>`; }).join("")}</div>
+  <div class="mb-3 rounded-3xl bg-white p-4 shadow-sm">
     <div class="flex items-baseline justify-between"><div class="text-lg font-black capitalize">${dayLabel(day, true)}</div><div class="text-xs font-bold text-slate-500">${st.done}/${st.t} faites</div></div>
     <div class="mt-2 h-2 overflow-hidden rounded-full bg-slate-100"><div class="h-2 rounded-full bg-emerald-500 transition-all" style="width:${pct}%"></div></div>
-    ${st.free ? `<div class="mt-3 rounded-2xl bg-orange-50 px-3 py-2 text-sm font-bold text-orange-800">🙋 ${st.free} tâche${st.free > 1 ? "s" : ""} à prendre ce jour-là</div>` : ""}
-    <div class="mt-2">${CHORES.map((c) => choreRow(day, c)).join("")}</div>
+    <div class="mt-2 text-sm font-bold ${st.free ? "text-orange-700" : "text-emerald-700"}">${st.free ? `🙋 Il manque du monde sur ${st.free} tâche${st.free > 1 ? "s" : ""}` : "🙌 Toutes les tâches ont leur équipe"}</div>
   </div>
-  <div class="mt-3 rounded-3xl bg-white p-4 shadow-sm"><div class="mb-2 font-black">⚖️ Qui en fait combien cette semaine</div>
-    <div class="space-y-1.5">${el.map((p) => [p, counts[p.id] || 0]).sort((a, b) => b[1] - a[1]).map(([p, n]) => `<div class="flex items-center gap-2 text-sm"><span class="w-24 shrink-0 truncate font-bold">${fi(fam(p.fam))} ${esc(p.name)}</span><span class="h-2.5 flex-1 overflow-hidden rounded-full bg-slate-100"><span class="block h-2.5 rounded-full ${n === minC && freeAll ? "bg-orange-400" : "bg-sky-500"}" style="width:${(n / mx) * 100}%"></span></span><span class="w-6 text-right font-black">${n}</span></div>`).join("")}</div>
-    ${freeAll ? `<p class="mt-2 text-xs text-slate-500">En orange : ceux qui ont le moins de tâches pour l'instant.</p>` : ""}</div>
-  <p class="mt-2 px-2 text-center text-xs text-slate-400">Touche une tâche pour la prendre, la donner à quelqu'un ou l'échanger · ✓ quand c'est fait</p>`;
+  <div class="space-y-2">${CHORES.map((c) => choreCard(day, c)).join("")}</div>
+  <div class="mt-4 rounded-3xl bg-white p-4 shadow-sm"><div class="mb-2 font-black">⚖️ Qui en fait combien cette semaine</div>
+    <div class="space-y-1.5">${el.map((p) => [p, counts[p.id] || 0]).sort((a, b) => b[1] - a[1]).map(([p, n]) => `<div class="flex items-center gap-2 text-sm"><span class="w-28 shrink-0 truncate font-bold">${fi(fam(p.fam))} ${esc(p.name)}</span><span class="h-2.5 flex-1 overflow-hidden rounded-full bg-slate-100"><span class="block h-2.5 rounded-full ${n === minC ? "bg-orange-400" : "bg-sky-500"}" style="width:${Math.max(3, (n / mx) * 100)}%"></span></span><span class="w-6 text-right font-black">${n}</span></div>`).join("")}</div>
+    <p class="mt-2 text-xs text-slate-500">En orange : ceux qui en ont le moins pour l'instant.</p></div>`;
 }
-function choreRow(d, c, compact) {
-  const pid = choreWho(d, c.id), done = choreDone(d, c.id), mine = isMine(pid);
-  return `<div class="flex items-center gap-3 border-t border-slate-100 py-2.5 first:border-0 ${!pid ? "-mx-2 rounded-2xl border-0 bg-orange-50/60 px-2" : ""}">
-    <button onclick="APP.toggleChore('${d}','${c.id}')" ${pid ? "" : "disabled"} class="press grid h-11 w-11 shrink-0 place-items-center rounded-2xl border-2 ${done ? "border-emerald-500 bg-emerald-500 text-white" : pid ? "border-slate-200 bg-white text-xl" : "border-transparent bg-white text-xl"}" aria-label="Fait">${done ? "✓" : c.icon}</button>
-    <button onclick="APP.choreSheet('${d}','${c.id}')" class="min-w-0 flex-1 text-left"><div class="font-bold leading-tight ${done ? "text-slate-400 line-through" : ""}">${c.label}</div><div class="mt-0.5">${pid ? personChip(pid) : `<span class="text-xs font-bold text-orange-600">Personne pour l'instant</span>`}${mine && !compact ? ` <span class="text-[11px] font-black text-orange-600">← ${S.mePerson && S.mePerson !== "skip" ? "toi" : "ta famille"}</span>` : ""}</div></button>
-    ${!pid ? `<button onclick="APP.takeChore('${d}','${c.id}')" class="press shrink-0 rounded-2xl bg-orange-500 px-3 py-2.5 text-xs font-black text-white shadow">${S.mePerson && S.mePerson !== "skip" ? "🙋 Je prends" : "Attribuer"}</button>` : done ? "" : mine ? `<button onclick="APP.toggleChore('${d}','${c.id}')" class="press shrink-0 rounded-2xl bg-emerald-50 px-3 py-2.5 text-xs font-black text-emerald-700">✓ Fait</button>` : ""}</div>`;
+function choreCard(d, c) {
+  const ps = chorePeople(d, c.id), done = choreDone(d, c.id), mine = ps.includes(meP()) || (!meP() && choreMine(d, c.id)), miss = Math.max(0, c.need - ps.length);
+  return `<div class="rounded-3xl bg-white p-3 shadow-sm ${done ? "opacity-70" : miss ? "ring-2 ring-orange-200" : ""}">
+    <div class="flex items-center gap-3">
+      <button onclick="APP.toggleChore('${d}','${c.id}')" class="press grid h-12 w-12 shrink-0 place-items-center rounded-2xl text-2xl ${done ? "bg-emerald-500 text-white" : "bg-slate-100"}" aria-label="Fait">${done ? "✓" : c.icon}</button>
+      <button onclick="APP.choreSheet('${d}','${c.id}')" class="min-w-0 flex-1 text-left"><div class="font-black leading-tight ${done ? "text-slate-400 line-through" : ""}">${c.label}</div>
+        <div class="text-xs font-bold ${done ? "text-emerald-600" : miss ? "text-orange-600" : "text-emerald-600"}">${done ? "✓ Fait" : miss ? (ps.length ? `Il manque ${miss} personne${miss > 1 ? "s" : ""}` : `Personne · ${c.need} idéalement`) : `✓ ${ps.length} inscrit${ps.length > 1 ? "s" : ""}`}</div></button>
+    </div>
+    ${ps.length ? `<div class="mt-2 flex flex-wrap gap-1.5">${ps.map((pid) => personChip(pid, (isMine(pid) || person(pid)?.fam === S.me || isAdminMode()) ? `'${d}','${c.id}','${pid}'` : "")).join("")}</div>` : ""}
+    <div class="mt-2 grid grid-cols-2 gap-2">
+      ${meP() ? (mine && ps.includes(meP()) ? `<button onclick="APP.choreToggle('${d}','${c.id}')" class="press rounded-2xl bg-emerald-50 py-2.5 text-sm font-black text-emerald-700">✓ Inscrit · me retirer</button>` : `<button onclick="APP.choreToggle('${d}','${c.id}')" class="press rounded-2xl bg-orange-500 py-2.5 text-sm font-black text-white shadow">🙋 Je m'annonce</button>`) : `<button onclick="APP.choreSheet('${d}','${c.id}')" class="press rounded-2xl bg-orange-500 py-2.5 text-sm font-black text-white">🙋 Inscrire quelqu'un</button>`}
+      <button onclick="APP.choreSheet('${d}','${c.id}')" class="press rounded-2xl bg-slate-100 py-2.5 text-sm font-bold text-slate-700">＋ Ajouter quelqu'un</button>
+    </div></div>`;
 }
 function choreSheet(d, c) {
-  const ch = CHORES.find((x) => x.id === c), pid = choreWho(d, c), done = choreDone(d, c), me = S.mePerson && S.mePerson !== "skip" ? S.mePerson : null;
-  sheet(`<div class="text-center"><div class="text-5xl">${ch.icon}</div><h2 class="mt-1 text-xl font-black">${ch.label}</h2><p class="text-sm capitalize text-slate-500">${dayLabel(d, true)}</p><div class="mt-2">${pid ? personChip(pid) : `<span class="text-sm font-bold text-orange-600">Personne pour l'instant</span>`}${done ? ` <span class="text-sm font-bold text-emerald-600">· ✓ fait</span>` : ""}</div></div>
-    <div class="mt-4 grid gap-2">
-      ${me && pid !== me ? `<button onclick="APP.setChore('${d}','${c}','${me}')" class="press rounded-2xl bg-orange-500 py-3.5 font-black text-white">🙋 ${pid ? "Je la prends à sa place" : "Je prends"}</button>` : ""}
-      ${pid ? `<button onclick="APP.closeSheet();APP.toggleChore('${d}','${c}')" class="press rounded-2xl ${done ? "bg-slate-100" : "bg-emerald-500 text-white"} py-3.5 font-black">${done ? "↺ Pas encore fait" : "✓ C'est fait"}</button>` : ""}
-      ${pid ? `<button onclick="APP.setChore('${d}','${c}','')" class="press rounded-2xl bg-slate-100 py-3 text-sm font-bold text-slate-600">Libérer cette tâche</button>` : ""}
-    </div>
-    <div class="mt-4 text-xs font-black uppercase tracking-wider text-slate-400">Ou la confier à…</div>
-    ${fams().filter((f) => (f.members || []).length).map((f) => `<div class="mt-2 mb-1 text-[11px] font-bold text-slate-500">${fi(f)} ${esc(f.name)}</div><div class="flex flex-wrap gap-1.5">${f.members.map((m) => `<button onclick="APP.setChore('${d}','${c}','${m.id}')" class="press rounded-full px-3 py-2 text-sm font-bold ${m.id === pid ? "bg-slate-900 text-white" : "bg-slate-100"}">${m.type === "enfant" ? "🧒" : "🧑"} ${esc(m.name)}</button>`).join("")}</div>`).join("")}`);
+  S.choreOpen = [d, c];
+  const ch = CHORES.find((x) => x.id === c), ps = chorePeople(d, c), done = choreDone(d, c), me = meP();
+  const myFamFirst = [...fams().filter((f) => f.id === S.me), ...fams().filter((f) => f.id !== S.me)].filter((f) => (f.members || []).length);
+  sheet(`<div class="text-center"><div class="text-5xl">${ch.icon}</div><h2 class="mt-1 text-xl font-black">${ch.label}</h2><p class="text-sm text-slate-500"><span class="capitalize">${dayLabel(d, true)}</span> · ${ch.need} personne${ch.need > 1 ? "s" : ""} idéalement</p></div>
+    <div class="mt-3 rounded-2xl bg-slate-50 p-3"><div class="mb-1.5 text-xs font-black uppercase tracking-wide text-slate-500">Inscrits (${ps.length})</div>
+      ${ps.length ? `<div class="flex flex-wrap gap-1.5">${ps.map((pid) => personChip(pid, `'${d}','${c}','${pid}'`)).join("")}</div>` : `<p class="text-sm text-slate-400">Personne pour l'instant</p>`}</div>
+    ${me ? `<button onclick="APP.choreToggle('${d}','${c}')" class="press mt-3 w-full rounded-2xl ${ps.includes(me) ? "bg-emerald-50 text-emerald-700" : "bg-orange-500 text-white"} py-3.5 font-black">${ps.includes(me) ? "✓ Je suis inscrit · me retirer" : "🙋 Je m'annonce"}</button>` : ""}
+    <div class="mt-4 text-xs font-black uppercase tracking-wider text-slate-400">Touche pour ajouter ou retirer</div>
+    ${myFamFirst.map((f) => `<div class="mt-2 mb-1 text-[11px] font-bold text-slate-500">${fi(f)} ${esc(f.name)}</div><div class="flex flex-wrap gap-1.5">${f.members.map((m) => { const on = ps.includes(m.id); return `<button onclick="APP.choreToggle('${d}','${c}','${m.id}')" class="press rounded-full px-3 py-2 text-sm font-bold ${on ? "bg-slate-900 text-white" : "bg-slate-100"}">${on ? "✓ " : ""}${m.type === "enfant" ? "🧒" : "🧑"} ${esc(m.name)}</button>`; }).join("")}</div>`).join("")}
+    ${ps.length ? `<button onclick="APP.closeSheet();APP.toggleChore('${d}','${c}')" class="press mt-4 w-full rounded-2xl ${done ? "bg-slate-100" : "bg-emerald-500 text-white"} py-3.5 font-black">${done ? "↺ Pas encore fait" : "✅ C'est fait"}</button>` : ""}`);
 }
-function toggleChore(d, c) { vibrate(); const id = `${d}__${c}`; const o = S.data.chores.find((x) => x.id === id) || { id }; save("chores", { ...o, person: o.person || choreWho(d, c), done: !o.done }, true); }
-function swapChore(d, c) {
-  const cur = choreWho(d, c);
-  sheet(`<h2 class="text-xl font-black">Qui s'en occupe ?</h2><p class="text-sm text-slate-500">${CHORES.find((x) => x.id === c).label} · ${dayLabel(d, true)}</p>
-    ${fams().map((f) => (f.members || []).length ? `<div class="mt-4 mb-2 text-xs font-black uppercase tracking-wider text-slate-400">${fi(f)} ${esc(f.name)}</div><div class="grid grid-cols-2 gap-2">${f.members.map((m) => `<button onclick="APP.setChore('${d}','${c}','${m.id}')" class="press rounded-2xl bg-slate-100 p-3 text-left font-bold ${cur === m.id ? "ring-2 ring-orange-400" : ""}">${m.type === "enfant" ? "🧒" : "🧑"} ${esc(m.name)}</button>`).join("")}</div>` : "").join("")}`);
-}
-function setChore(d, c, pid) { const id = `${d}__${c}`; const o = S.data.chores.find((x) => x.id === id) || { id }; closeSheet(); vibrate(); save("chores", { ...o, person: pid, done: pid ? o.done : false }, true); toast(pid ? `${CHORES.find((x) => x.id === c).icon} Confié à ${person(pid)?.name || ""}` : "Tâche libérée"); }
-function myChoresToday() { const t = localDate(); if (!choreDays().includes(t)) return []; return CHORES.filter((c) => isMine(choreWho(t, c.id))).map((c) => ({ ...c, done: choreDone(t, c.id), day: t, who: choreWho(t, c.id) })); }
+function myChoresToday() { const t = localDate(); if (!choreDays().includes(t)) return []; return CHORES.filter((c) => choreMine(t, c.id)).map((c) => ({ ...c, done: choreDone(t, c.id), day: t, who: choreWho(t, c.id) })); }
 
 // ---------- Trajet aller ----------
 function viewTrips() {
@@ -4110,7 +4122,7 @@ const installCard = () => isStandalone() || ls.get("vac_install_dismiss") ? "" :
   <div class="mt-3 grid grid-cols-3 gap-2"><button onclick="APP.installTip()" class="press col-span-2 rounded-xl bg-orange-500 py-2.5 text-sm font-bold">Comment faire ?</button><button onclick="localStorage.setItem('vac_install_dismiss','1');APP.go('home')" class="rounded-xl bg-white/10 py-2.5 text-xs font-bold">C'est fait</button></div></div>`;
 
 // ---------- Démarrage ----------
-window.APP = { choreSheet, choreMode: (m) => { S.choreMode = m; renderView(); }, shopDay: (d) => { S.shopDay = d; if (S.sub !== 'shop') go('more', 'shop'); else renderView(); }, proposeMenu, saveMenu, openMenu, dinToggle, menuPpl, menuAI, menuScale, menuItem, menuSend, menuChoose, menuDel, menuDay: (d, sl) => { S.menuDay = d; if (sl) S.menuSlot = sl; go('more', 'meals'); window.scrollTo({ top: 0 }); }, menuSlot: (sl, nav) => { S.menuSlot = sl; if (nav || S.sub !== 'meals') go('more', 'meals'); else renderView(); }, fT: fToggle, fClear, filterSheet, actSrc: (v) => { S.src = v; S.mapDay = ""; const m = $("#map"); renderView(); }, mapDay: (d) => { S.mapDay = d; renderView(); }, connSet, openSettle, settleSet, settlePhoto, settleSave, viewSettle, settleTo, settleConfirm, settleDel, newSpont, spontSet, spontSend, spontJoin, spontNeed, spontNudge, spontEnd, famLogo, famLogoDel, listVote, voteMode: (v) => { S.voteList = v; try { localStorage.setItem('vac_votelist', v ? '1' : ''); } catch {} renderView(); }, setLive, simReset, expPickAct, expActInfo, whenOk, slotAll, slotFam, pickWhen, doShare, slotSheet, slotGo, simStart, simStop, simAs, simBackToMe, simPanel, clubDown: clubPressStart, clubUp: clubPressEnd, clubStart, clubOrder, clubHelp, clubClose, clubToggle, openBeach, reportJelly, beachToPlan, parkTip, bSort: (k) => { S.bSort = k; renderView(); }, bFilter: (k) => { toggleIn((S.bF ||= new Set()), k); renderView(); }, bMap: () => { S.bView = S.bView === "map" ? "list" : "map"; renderView(); }, bView: (v) => { S.bView = v; renderView(); window.scrollTo({ top: 0 }); }, bDeck, bUnskip: () => { S.bSkip = []; renderView(); }, rxAdd, rxUndo, rxAnalyze, rxReset, openReceipt, rxZoom, rxSearch: (v) => { S.rxq = v; clearTimeout(S._rxt); S._rxt = setTimeout(() => { renderView(); const i = document.querySelector('input[oninput*=rxSearch]'); if (i) { i.focus(); i.setSelectionRange(v.length, v.length); } }, 300); }, mapStyle: () => CUR_MAP && CUR_MAP.style(), roundFor: (rid, pid) => { S.roundFor = pid; openRound(rid); }, rsvpToggle, rsvpAll, copyAdminLink, remindFam, remindAll, refreshStatus: () => { S.status = null; renderView(); }, mapVilla, mapMe, mapKind: (k) => { const f = mapF(); f.has(k) ? f.delete(k) : f.add(k); renderView(); }, planOuting, saveOuting, rsvpNo, copyBooking, searchAny, quickHeart, guideOS: setGuideOS, nativeInstall, testNotif, geoToggle, geoRefresh, newRound, startRound, openRound, orderDrink, helpRound, serveRound, addSelf, onbStep, famType, famPick, installTip, famTab: (t) => { S.famTab = t; renderView(); }, addFamItem, fillPacking, toggleFamItem, buyFamItem, saveBuy, assignFamItem, setFamWho, resetPacking, newBet, saveBet, addBetIdea, answerBet, saveAnswer, revealBet, saveResult, setKind: (k) => { S.kind = k; S.actTab = null; S.actF = new Set(); renderView(); }, toggleShare, pickVis, pickLvl, shareInvite, expenseFromAct, enableNotifs, disableNotifs, sendMsg, delMsg, restore, adminSheet, adminLogin, delFamily, takeChore, startOnboarding, onbNext, onbAdd, onbDel, onbMe, onbBack, onbCancel, onbFinish, onbDone, pickPersonScreen, pickPerson, shopType, shopSubmit, addShopItem, lpStart, lpEnd, tileTap, editShop, saveShopSpec, pickDur, editMeal, saveMeal, autoMeals, choreDay: (d) => { S.choreDay = d; renderView(); }, toggleChore, swapChore, setChore, editTrip, saveTrip, addPayment, savePayment, editVillaPrice, saveVillaPrice, newPoll, savePoll, votePoll, delPoll, newDefi, addDefi, givePoints, savePoints, planMode: (m) => { S.planMode = m; renderView(); }, actTab: (t) => { S.tab = "acts"; S.actTab = t; renderView(); window.scrollTo({ top: 0 }); }, deckVote, deckSkip, unskip, openIdea, showDetails, pickCat, pasteLink, go, login, pick, switchFam, filter: (f) => { toggleIn(actF(), f); renderView(); }, vote, openPropose, fetchPreview, calcRoute, submitAct, proposeIdea,
+window.APP = { choreSheet, choreToggle, choreMode: (m) => { S.choreMode = m; renderView(); }, shopDay: (d) => { S.shopDay = d; if (S.sub !== 'shop') go('more', 'shop'); else renderView(); }, proposeMenu, saveMenu, openMenu, dinToggle, menuPpl, menuAI, menuScale, menuItem, menuSend, menuChoose, menuDel, menuDay: (d, sl) => { S.menuDay = d; if (sl) S.menuSlot = sl; go('more', 'meals'); window.scrollTo({ top: 0 }); }, menuSlot: (sl, nav) => { S.menuSlot = sl; if (nav || S.sub !== 'meals') go('more', 'meals'); else renderView(); }, fT: fToggle, fClear, filterSheet, actSrc: (v) => { S.src = v; S.mapDay = ""; const m = $("#map"); renderView(); }, mapDay: (d) => { S.mapDay = d; renderView(); }, connSet, openSettle, settleSet, settlePhoto, settleSave, viewSettle, settleTo, settleConfirm, settleDel, newSpont, spontSet, spontSend, spontJoin, spontNeed, spontNudge, spontEnd, famLogo, famLogoDel, listVote, voteMode: (v) => { S.voteList = v; try { localStorage.setItem('vac_votelist', v ? '1' : ''); } catch {} renderView(); }, setLive, simReset, expPickAct, expActInfo, whenOk, slotAll, slotFam, pickWhen, doShare, slotSheet, slotGo, simStart, simStop, simAs, simBackToMe, simPanel, clubDown: clubPressStart, clubUp: clubPressEnd, clubStart, clubOrder, clubHelp, clubClose, clubToggle, openBeach, reportJelly, beachToPlan, parkTip, bSort: (k) => { S.bSort = k; renderView(); }, bFilter: (k) => { toggleIn((S.bF ||= new Set()), k); renderView(); }, bMap: () => { S.bView = S.bView === "map" ? "list" : "map"; renderView(); }, bView: (v) => { S.bView = v; renderView(); window.scrollTo({ top: 0 }); }, bDeck, bUnskip: () => { S.bSkip = []; renderView(); }, rxAdd, rxUndo, rxAnalyze, rxReset, openReceipt, rxZoom, rxSearch: (v) => { S.rxq = v; clearTimeout(S._rxt); S._rxt = setTimeout(() => { renderView(); const i = document.querySelector('input[oninput*=rxSearch]'); if (i) { i.focus(); i.setSelectionRange(v.length, v.length); } }, 300); }, mapStyle: () => CUR_MAP && CUR_MAP.style(), roundFor: (rid, pid) => { S.roundFor = pid; openRound(rid); }, rsvpToggle, rsvpAll, copyAdminLink, remindFam, remindAll, refreshStatus: () => { S.status = null; renderView(); }, mapVilla, mapMe, mapKind: (k) => { const f = mapF(); f.has(k) ? f.delete(k) : f.add(k); renderView(); }, planOuting, saveOuting, rsvpNo, copyBooking, searchAny, quickHeart, guideOS: setGuideOS, nativeInstall, testNotif, geoToggle, geoRefresh, newRound, startRound, openRound, orderDrink, helpRound, serveRound, addSelf, onbStep, famType, famPick, installTip, famTab: (t) => { S.famTab = t; renderView(); }, addFamItem, fillPacking, toggleFamItem, buyFamItem, saveBuy, assignFamItem, setFamWho, resetPacking, newBet, saveBet, addBetIdea, answerBet, saveAnswer, revealBet, saveResult, setKind: (k) => { S.kind = k; S.actTab = null; S.actF = new Set(); renderView(); }, toggleShare, pickVis, pickLvl, shareInvite, expenseFromAct, enableNotifs, disableNotifs, sendMsg, delMsg, restore, adminSheet, adminLogin, delFamily, startOnboarding, onbNext, onbAdd, onbDel, onbMe, onbBack, onbCancel, onbFinish, onbDone, pickPersonScreen, pickPerson, shopType, shopSubmit, addShopItem, lpStart, lpEnd, tileTap, editShop, saveShopSpec, pickDur, editMeal, saveMeal, autoMeals, choreDay: (d) => { S.choreDay = d; renderView(); }, toggleChore, editTrip, saveTrip, addPayment, savePayment, editVillaPrice, saveVillaPrice, newPoll, savePoll, votePoll, delPoll, newDefi, addDefi, givePoints, savePoints, planMode: (m) => { S.planMode = m; renderView(); }, actTab: (t) => { S.tab = "acts"; S.actTab = t; renderView(); window.scrollTo({ top: 0 }); }, deckVote, deckSkip, unskip, openIdea, showDetails, pickCat, pasteLink, go, login, pick, switchFam, filter: (f) => { toggleIn(actF(), f); renderView(); }, vote, openPropose, fetchPreview, calcRoute, submitAct, proposeIdea,
   openAct, editAct, delAct, rsvp, addCom, delCom, openSchedule, unschedule, pickForSlot, exportIcs, openExpense, submitExpense,
   toggleShop, clearShop, editVilla, saveVilla, editFam, saveFam, editMember, saveMember, delMember, uploadPhotos, viewPhoto, closeViewer, setCover, delPhoto, viewUrl, fetchListingPhotos, closeSheet, remove, installTip };
 
