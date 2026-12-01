@@ -224,18 +224,7 @@ export default {
             return json({ ok: true, at });
           }
         }
-        if (pathname === "/api/fx") {
-          // Taux EUR → CHF du jour (BCE via Frankfurter), mis en cache 6 h
-          const row = await env.DB.prepare("SELECT v FROM config WHERE k = 'fx'").first();
-          let fx = row ? JSON.parse(row.v) : null;
-          if (!fx || Date.now() - fx.at > 6 * 3600000) {
-            const tries = [["https://api.frankfurter.dev/v1/latest?base=EUR&symbols=CHF", (d) => [d.rates?.CHF, d.date, "BCE"]], ["https://open.er-api.com/v6/latest/EUR", (d) => [d.rates?.CHF, (d.time_last_update_utc ? new Date(d.time_last_update_utc).toISOString().slice(0, 10) : null), "ExchangeRate-API"]]];
-            for (const [u, pick] of tries) {
-              try { const r = await fetch(u, { cf: { cacheTtl: 3600 } }); if (!r.ok) continue; const [rate, date, src] = pick(await r.json()); if (rate > 0.5 && rate < 2) { fx = { rate, date, src, at: Date.now() }; await env.DB.prepare("INSERT OR REPLACE INTO config (k, v) VALUES ('fx', ?1)").bind(JSON.stringify(fx)).run(); break; } } catch {}
-            }
-          }
-          return json(fx || { rate: null });
-        }
+        if (pathname === "/api/fx") return json((await refreshFx(env, false)) || { rate: null });
         if (pathname === "/api/maps") {
           // Clé Google Maps servie avec un plafond journalier (300 chargements de carte/jour) : au-delà, l'appli repasse sur la carte gratuite
           const key = (await env.DB.prepare("SELECT v FROM config WHERE k = 'gmaps_key'").first())?.v;
@@ -303,5 +292,25 @@ export default {
   },
   async scheduled(event, env, ctx) {
     ctx.waitUntil(scheduled(env, event.cron));
+    if (event.cron === "30 5 * * *") ctx.waitUntil(refreshFx(env, true)); // taux du jour, chaque matin
   },
 };
+
+// Taux EUR → CHF du jour (BCE via Frankfurter, secours ExchangeRate-API) : rafraîchi chaque matin par le cron,
+// et à la demande s'il date d'un autre jour ou de plus de 6 h
+async function refreshFx(env, force) {
+  const row = await env.DB.prepare("SELECT v FROM config WHERE k = 'fx'").first();
+  let fx = row ? JSON.parse(row.v) : null;
+  const today = new Date().toLocaleDateString("sv-SE", { timeZone: "Europe/Zurich" });
+  const stale = !fx || Date.now() - fx.at > 6 * 3600000 || new Date(fx.at).toLocaleDateString("sv-SE", { timeZone: "Europe/Zurich" }) !== today;
+  if (!force && !stale) return fx;
+  const tries = [["https://api.frankfurter.dev/v1/latest?base=EUR&symbols=CHF", (d) => [d.rates?.CHF, d.date]], ["https://open.er-api.com/v6/latest/EUR", (d) => [d.rates?.CHF, d.time_last_update_utc ? new Date(d.time_last_update_utc).toISOString().slice(0, 10) : null]]];
+  for (const [u, pick] of tries) {
+    try {
+      const r = await fetch(u, { cf: { cacheTtl: 0 } }); if (!r.ok) continue;
+      const [rate, date] = pick(await r.json());
+      if (rate > 0.5 && rate < 2) { fx = { rate, date, src: u.includes("frankfurter") ? "BCE" : "ExchangeRate-API", at: Date.now() }; await env.DB.prepare("INSERT OR REPLACE INTO config (k, v) VALUES ('fx', ?1)").bind(JSON.stringify(fx)).run(); break; }
+    } catch {}
+  }
+  return fx;
+}

@@ -77,7 +77,7 @@ async function api(method, body, qs = "", path = "/api/data") {
 // ---------- Taux EUR → CHF du jour ----------
 S.fx = (() => { try { return JSON.parse(localStorage.getItem("vac_fx") || "null"); } catch { return null; } })();
 async function loadFx() {
-  if (S.fx && Date.now() - (S.fx.got || 0) < 3 * 3600000) return;
+  if (S.fx && Date.now() - (S.fx.got || 0) < 3 * 3600000 && new Date(S.fx.got).toDateString() === new Date().toDateString()) return; // nouveau taux chaque jour
   try { const r = await api("GET", null, "", "/api/fx"); if (r && r.rate) { S.fx = { ...r, got: Date.now() }; try { localStorage.setItem("vac_fx", JSON.stringify(S.fx)); } catch {} renderView(); } } catch {}
 }
 const toChf = (n, cur) => (cur === "CHF" ? n : S.fx && S.fx.rate ? n * S.fx.rate : null);
