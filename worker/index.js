@@ -186,7 +186,7 @@ export default {
     if (pathname.startsWith("/api/")) {
       try {
         // Le service worker lit la notification sans code de groupe : l'adresse d'abonnement (secrète) suffit
-        if (pathname === "/api/push/latest" && url.searchParams.get("endpoint")) return await handlePush(req, env, json, ctx, isAdmin);
+        if ((pathname === "/api/push/latest" || pathname === "/api/push/ack") && url.searchParams.get("endpoint")) return await handlePush(req, env, json, ctx, isAdmin);
         if (!(await authed(req, env))) return json({ error: "Code de groupe incorrect" }, 401);
         if (pathname === "/api/data") return await handleData(req, env, ctx);
         if (pathname === "/api/photo") return await handlePhoto(req, env, ctx);

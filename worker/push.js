@@ -43,6 +43,11 @@ export async function handlePush(req, env, json, ctx, isAdmin) {
   const url = new URL(req.url);
   const p = url.pathname;
   if (p === "/api/push/key") return json({ key: await cfg(env, "vapid_pub") });
+  if (p === "/api/push/ack") {
+    const ep = url.searchParams.get("endpoint"), step = String(url.searchParams.get("step") || "").slice(0, 20), err = String(url.searchParams.get("err") || "").slice(0, 80);
+    if (ep) await env.DB.prepare("UPDATE push_subs SET status = ?1 WHERE endpoint = ?2").bind(`${step}${err ? ":" + err : ""}@${Date.now()}`, ep).run();
+    return json({ ok: true });
+  }
   if (p === "/api/push/latest") {
     const ep = url.searchParams.get("endpoint");
     if (ep) { const r = await env.DB.prepare("SELECT last FROM push_subs WHERE endpoint = ?1").bind(ep).first(); if (r && r.last) return json(JSON.parse(r.last)); }

@@ -1,5 +1,5 @@
 // Service worker : mode hors-ligne + notifications
-const CACHE = "mougins-v3";
+const CACHE = "mougins-v4";
 
 self.addEventListener("install", () => self.skipWaiting());
 self.addEventListener("activate", (e) => e.waitUntil(self.clients.claim()));
@@ -47,8 +47,13 @@ self.addEventListener("fetch", (e) => {
   })());
 });
 
+// Accusé de réception (diagnostic) : le serveur sait si la notification est arrivée sur le téléphone et si elle a été affichée
+async function ack(step, err) {
+  try { const sub = await self.registration.pushManager.getSubscription(); if (sub) await fetch("/api/push/ack?endpoint=" + encodeURIComponent(sub.endpoint) + "&step=" + step + (err ? "&err=" + encodeURIComponent(String(err).slice(0, 80)) : "")); } catch {}
+}
 self.addEventListener("push", (e) => {
   e.waitUntil((async () => {
+    ack("recu");
     let m = { title: "Mougins 2027", body: "Du nouveau dans l'appli !" };
     try {
       const code = await getCode(); const sub = await self.registration.pushManager.getSubscription();
@@ -56,7 +61,12 @@ self.addEventListener("push", (e) => {
       if (r.ok) m = await r.json();
     } catch {}
     // Chaque notification a sa propre étiquette (sinon Android remplace la précédente sans sonner)
-    await self.registration.showNotification(m.title, { body: m.body, icon: "/icon-192.png", badge: "/badge-96.png", data: { url: m.url || "/" }, tag: "mougins-" + (m.at || Date.now()), renotify: true, silent: false, requireInteraction: true, vibrate: [200, 100, 200, 100, 200], timestamp: m.at || Date.now() });
+    const opts = { body: m.body, icon: "/icon-192.png", badge: "/badge-96.png", data: { url: m.url || "/" }, tag: "mougins-" + (m.at || Date.now()), renotify: true, silent: false, requireInteraction: true, vibrate: [200, 100, 200, 100, 200], timestamp: m.at || Date.now() };
+    try { await self.registration.showNotification(m.title, opts); ack("affiche"); }
+    catch (err) { // certains navigateurs (Firefox Android…) refusent une option : on réessaie avec le strict minimum
+      ack("erreur", err && err.message);
+      await self.registration.showNotification(m.title, { body: m.body, icon: "/icon-192.png", data: opts.data, tag: opts.tag }); ack("affiche-simple");
+    }
     // Mémorise qu'au moins une notification est arrivée sur ce téléphone (lu par l'appli au prochain lancement)
     try { await (await caches.open("cfg")).put("/__pushok", new Response(String(Date.now()))); } catch {}
     // Prévient l'appli ouverte que la notification est bien arrivée (pour le test)
