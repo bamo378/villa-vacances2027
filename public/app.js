@@ -110,6 +110,7 @@ async function load(force) {
     if (first && ls.get("vac_admin")) adminVerify();
     if (first && pushSupported() && Notification.permission === "granted") enableNotifs(true); // réabonne en silence (aussi si le stockage a été perdu)
     if (first) setTimeout(notifAsk, 2500);
+    if (first) setTimeout(notifCheck, 6000);
     if (first || !$("#view")) return render();
     const active = document.activeElement;
     const typing = active && /INPUT|TEXTAREA|SELECT/.test(active.tagName) && !$("#modal").contains(active);
@@ -3185,6 +3186,25 @@ async function testNotif() {
     clearTimeout(S.notifTest); S.notifTest = setTimeout(() => { S.notifTest = null; if (document.visibilityState === "visible") notifHelp("late"); }, 25000);
   } catch { notifHelp("server"); }
 }
+// À l'ouverture : si ce téléphone n'a encore jamais reçu de notification (ou les a bloquées), on lui dit quoi faire
+function notifCheck(tries = 0) {
+  try {
+    if (!S.data || !pushSupported() || !S.mePerson || S.mePerson === "skip" || ls.get("vac_push_ok")) return;
+    if (isIOS() && !isStandalone()) return;
+    const perm = Notification.permission; if (perm === "default") return; // la demande d'activation s'en occupe
+    if (Date.now() - Number(ls.get("vac_notif_check") || 0) < 12 * 3600000) return;
+    if ($("#modal").innerHTML) { if (tries < 30) setTimeout(() => notifCheck(tries + 1), 5000); return; }
+    ls.set("vac_notif_check", String(Date.now()));
+    if (perm === "denied") return notifHelp("denied");
+    const ff = /Firefox/i.test(navigator.userAgent) && /Android/i.test(navigator.userAgent);
+    sheet(`<div class="text-center"><div class="text-5xl">🔔</div><h2 class="mt-2 text-xl font-black">Une petite action pour tes notifications</h2>
+      <p class="mt-1 text-[15px] text-slate-600">Ton téléphone n'a encore reçu aucune notification de l'appli. On vérifie ensemble en 10 secondes ?</p></div>
+      ${ff ? `<div class="mt-3 rounded-2xl bg-amber-50 p-3 text-sm text-amber-900">🦊 Tu utilises <b>Firefox</b> : les notifications y sont moins fiables sur Android. Si le test échoue, installe l'appli avec <b>Chrome</b>.</div>` : ""}
+      <button onclick="APP.closeSheet();APP.testNotif()" class="press mt-5 w-full rounded-2xl bg-orange-500 py-4 text-lg font-black text-white shadow">📨 Faire le test</button>
+      <button onclick="APP.closeSheet();APP.notifSetup()" class="mt-2 w-full rounded-2xl bg-slate-100 py-3 text-sm font-bold text-slate-700">⚙️ Voir les réglages à faire</button>
+      <button onclick="APP.closeSheet()" class="mt-1 w-full py-2 text-sm font-bold text-slate-400">Plus tard</button>`);
+  } catch {}
+}
 // Juste après l'activation : régler le téléphone pour que les notifications sonnent et restent affichées (pas en silencieux)
 function notifSetup(fresh) {
   const ua = navigator.userAgent, and = /Android/i.test(ua), ios = isIOS(), br = /SamsungBrowser/i.test(ua) ? "Samsung Internet" : /Firefox/i.test(ua) ? "Firefox" : "Chrome";
@@ -4322,7 +4342,7 @@ window.APP = { notifSetup, notifHelp, notifRepair, ask, askSend, askGo, askClear
 (() => { try { const q = new URLSearchParams(location.search); const c = q.get("c"); if (c) { const code = c.replace(/\s+/g, "").toLowerCase(); if (code !== S.code) { S.code = code; ls.set("vac_code", code); } if (q.get("admin")) { S.tab = "more"; S.sub = "admin"; }
 const f = q.get("f"), pp = q.get("p"); if (f && !(q.get("boot") && S.me)) { S.me = f; ls.set("vac_family", f); S.mePerson = pp || ""; if (pp) ls.set("vac_person", pp); else ls.del("vac_person"); } history.replaceState(null, "", location.pathname); } } catch {} })();
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js", { updateViaCache: "none" }).then((r) => { if (S.code) storeCodeForSW(); r.update().catch(() => {}); }).catch(() => {});
-if ("serviceWorker" in navigator) navigator.serviceWorker.addEventListener("message", (ev) => { if (ev.data && ev.data.pushOk && S.notifTest) { clearTimeout(S.notifTest); S.notifTest = null; closeSheet(); toast("✅ Notification bien reçue : tout fonctionne !"); } });
+if ("serviceWorker" in navigator) navigator.serviceWorker.addEventListener("message", (ev) => { if (ev.data && ev.data.pushOk) ls.set("vac_push_ok", String(Date.now())); if (ev.data && ev.data.pushOk && S.notifTest) { clearTimeout(S.notifTest); S.notifTest = null; closeSheet(); toast("✅ Notification bien reçue : tout fonctionne !"); } });
 render();
 setInterval(() => { if (document.visibilityState === "visible") load(); }, 15000);
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") load(); });
