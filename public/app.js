@@ -111,6 +111,7 @@ async function load(force) {
     if (first && pushSupported() && Notification.permission === "granted") enableNotifs(true); // réabonne en silence (aussi si le stockage a été perdu)
     if (first) setTimeout(notifAsk, 2500);
     if (first) setTimeout(notifCheck, 6000);
+    if (first) (async () => { try { const r = await (await caches.open("cfg")).match("/__pushok"); if (r || ls.get("vac_push_ok")) { S.pushOk = true; if (r) ls.set("vac_push_ok", await r.text()); renderView(); } } catch {} })();
     if (first || !$("#view")) return render();
     const active = document.activeElement;
     const typing = active && /INPUT|TEXTAREA|SELECT/.test(active.tagName) && !$("#modal").contains(active);
@@ -463,6 +464,7 @@ function viewHome() {
     ${lastMsgCard()}
     ${new Date() < END ? famSpaceCard() : ""}
     ${betsTodo() ? `<button onclick="APP.go('more','bets')" class="press flex w-full items-center gap-3 rounded-3xl bg-violet-100 p-4 text-left shadow-sm"><span class="text-3xl">🔮</span><span class="flex-1"><span class="block font-black">${betsTodo()} pronostic${betsTodo() > 1 ? "s" : ""} à faire</span><span class="text-sm text-violet-800">On vérifie à la fin des vacances !</span></span><span class="text-xl">›</span></button>` : ""}
+    ${notifTestCard()}
     ${notifCard()}
     ${fams().length < 4 && new Date() < START ? inviteCard() : ""}
     ${birthdaysInHoliday().map((b) => `<div class="flex items-center gap-3 rounded-3xl bg-pink-100 p-4 shadow-sm"><span class="text-3xl">🎂</span><div><div class="font-black">${esc(b.m.name)} fête ses ${b.age} ans</div><div class="text-sm text-pink-800">${dayLabel(b.day, true)} · ${fi(b.f)} ${esc(b.f.name)}</div></div></div>`).join("")}
@@ -2954,7 +2956,7 @@ function pingSeen(secs) {
   S.lastPing = Date.now(); S.pingedFor = who; if (!S.lastBeat) S.lastBeat = Date.now();
   const os = isIOS() ? "iPhone" : /SamsungBrowser/i.test(navigator.userAgent) ? "Samsung" : /android/i.test(navigator.userAgent) ? "Android" : "Ordinateur";
   api("POST", { person: who, fam: S.me, standalone: isStandalone(), os, notif: window.Notification ? Notification.permission : "na", secs: typeof secs === "number" ? secs : 0 }, "", "/api/seen")
-    .then((r) => { if (r && r.retest && !S.retestShown) { S.retestShown = true; ls.del("vac_push_ok"); ls.del("vac_notif_check"); setTimeout(() => notifCheck(0, true), 1500); } }).catch(() => {});
+    .then((r) => { if (r && r.retest && !S.retestShown) { S.retestShown = true; S.retest = true; S.pushOk = false; if (S.tab === "home") renderView(); ls.del("vac_push_ok"); ls.del("vac_notif_check"); setTimeout(() => notifCheck(0, true), 1500); } }).catch(() => {});
 }
 async function loadStatus() {
   try { S.status = await api("GET", null, "", "/api/admin/status"); } catch { S.status = { error: true }; }
@@ -3261,6 +3263,15 @@ async function disableNotifs() {
 }
 const notifsOn = () => ls.get("vac_push") === "1" && pushSupported() && Notification.permission === "granted";
 function notify(title, body) { if (SIM.on) return simNotify(title, body); api("POST", { title, body, fam: S.me }, "", "/api/push/notify").catch(() => {}); }
+const notifTestCard = () => {
+  try {
+    if (!pushSupported() || (isIOS() && !isStandalone()) || Notification.permission === "default") return "";
+    if (S.pushOk && !S.retest) return "";
+    const denied = Notification.permission === "denied";
+    return `<div class="rounded-3xl bg-gradient-to-br from-sky-600 to-indigo-600 p-4 text-white shadow-md"><div class="flex items-center gap-3"><span class="text-4xl">${denied ? "🔕" : "🔔"}</span><span class="flex-1"><span class="block text-lg font-black">${denied ? "Notifications bloquées" : "Vérifie tes notifications"}</span><span class="text-sm text-white/85">${denied ? "Tu ne reçois rien de l'appli. On débloque en 1 minute ?" : "Ton téléphone n'a encore reçu aucune notification. Fais le test (10 s)."}</span></span></div>
+      <div class="mt-3 grid ${denied ? "grid-cols-1" : "grid-cols-2"} gap-2">${denied ? `<button onclick="APP.notifHelp('denied')" class="press rounded-2xl bg-white py-3 font-black text-indigo-700">🔓 Débloquer</button>` : `<button onclick="APP.testNotif()" class="press rounded-2xl bg-white py-3 font-black text-indigo-700">📨 Tester</button><button onclick="APP.notifHelp()" class="press rounded-2xl bg-white/15 py-3 text-sm font-bold">🔕 Problème ?</button>`}</div></div>`;
+  } catch { return ""; }
+};
 const notifCard = () => notifsOn() || ls.get("vac_push_dismiss") || (isIOS() && !isStandalone()) ? "" : `<div class="flex items-center gap-3 rounded-3xl bg-sky-50 p-4 shadow-sm"><span class="text-3xl">🔔</span><span class="flex-1"><span class="block font-black">Recevoir les notifications</span><span class="text-sm text-sky-800">Nouveaux sondages, messages, programme du lendemain</span></span>
   <span class="flex flex-col gap-1"><button onclick="APP.enableNotifs()" class="press rounded-xl bg-sky-600 px-3 py-2 text-xs font-bold text-white">Activer</button><button onclick="localStorage.setItem('vac_push_dismiss','1');APP.go('home')" class="text-[11px] font-bold text-sky-700">Plus tard</button></span></div>`;
 
@@ -4344,7 +4355,7 @@ window.APP = { notifSetup, notifHelp, notifRepair, ask, askSend, askGo, askClear
 (() => { try { const q = new URLSearchParams(location.search); const c = q.get("c"); if (c) { const code = c.replace(/\s+/g, "").toLowerCase(); if (code !== S.code) { S.code = code; ls.set("vac_code", code); } if (q.get("admin")) { S.tab = "more"; S.sub = "admin"; }
 const f = q.get("f"), pp = q.get("p"); if (f && !(q.get("boot") && S.me)) { S.me = f; ls.set("vac_family", f); S.mePerson = pp || ""; if (pp) ls.set("vac_person", pp); else ls.del("vac_person"); } history.replaceState(null, "", location.pathname); } } catch {} })();
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js", { updateViaCache: "none" }).then((r) => { if (S.code) storeCodeForSW(); r.update().catch(() => {}); }).catch(() => {});
-if ("serviceWorker" in navigator) navigator.serviceWorker.addEventListener("message", (ev) => { if (ev.data && ev.data.pushOk) ls.set("vac_push_ok", String(Date.now())); if (ev.data && ev.data.pushOk && S.notifTest) { clearTimeout(S.notifTest); S.notifTest = null; closeSheet(); toast("✅ Notification bien reçue : tout fonctionne !"); } });
+if ("serviceWorker" in navigator) navigator.serviceWorker.addEventListener("message", (ev) => { if (ev.data && ev.data.pushOk) { ls.set("vac_push_ok", String(Date.now())); S.pushOk = true; S.retest = false; if (S.tab === "home") renderView(); } if (ev.data && ev.data.pushOk && S.notifTest) { clearTimeout(S.notifTest); S.notifTest = null; closeSheet(); toast("✅ Notification bien reçue : tout fonctionne !"); } });
 render();
 setInterval(() => { if (document.visibilityState === "visible") load(); }, 15000);
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") load(); });
