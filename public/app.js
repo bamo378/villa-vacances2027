@@ -3187,8 +3187,9 @@ async function testNotif() {
   } catch { notifHelp("server"); }
 }
 // À l'ouverture : si ce téléphone n'a encore jamais reçu de notification (ou les a bloquées), on lui dit quoi faire
-function notifCheck(tries = 0) {
+async function notifCheck(tries = 0) {
   try {
+    if (!ls.get("vac_push_ok")) { try { const r = await (await caches.open("cfg")).match("/__pushok"); if (r) ls.set("vac_push_ok", await r.text()); } catch {} }
     if (!S.data || !pushSupported() || !S.mePerson || S.mePerson === "skip" || ls.get("vac_push_ok")) return;
     if (isIOS() && !isStandalone()) return;
     const perm = Notification.permission; if (perm === "default") return; // la demande d'activation s'en occupe

@@ -57,6 +57,8 @@ self.addEventListener("push", (e) => {
     } catch {}
     // Chaque notification a sa propre étiquette (sinon Android remplace la précédente sans sonner)
     await self.registration.showNotification(m.title, { body: m.body, icon: "/icon-192.png", badge: "/badge-96.png", data: { url: m.url || "/" }, tag: "mougins-" + (m.at || Date.now()), renotify: true, silent: false, requireInteraction: true, vibrate: [200, 100, 200, 100, 200], timestamp: m.at || Date.now() });
+    // Mémorise qu'au moins une notification est arrivée sur ce téléphone (lu par l'appli au prochain lancement)
+    try { await (await caches.open("cfg")).put("/__pushok", new Response(String(Date.now()))); } catch {}
     // Prévient l'appli ouverte que la notification est bien arrivée (pour le test)
     try { (await self.clients.matchAll({ type: "window", includeUncontrolled: true })).forEach((c) => c.postMessage({ pushOk: m.at || Date.now() })); } catch {}
   })());
