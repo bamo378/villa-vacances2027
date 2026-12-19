@@ -2953,7 +2953,8 @@ function pingSeen(secs) {
   const who = meWho(); if (!who || who === S.me || !person(who)) return;
   S.lastPing = Date.now(); S.pingedFor = who; if (!S.lastBeat) S.lastBeat = Date.now();
   const os = isIOS() ? "iPhone" : /SamsungBrowser/i.test(navigator.userAgent) ? "Samsung" : /android/i.test(navigator.userAgent) ? "Android" : "Ordinateur";
-  api("POST", { person: who, fam: S.me, standalone: isStandalone(), os, notif: window.Notification ? Notification.permission : "na", secs: typeof secs === "number" ? secs : 0 }, "", "/api/seen").catch(() => {});
+  api("POST", { person: who, fam: S.me, standalone: isStandalone(), os, notif: window.Notification ? Notification.permission : "na", secs: typeof secs === "number" ? secs : 0 }, "", "/api/seen")
+    .then((r) => { if (r && r.retest && !S.retestShown) { S.retestShown = true; ls.del("vac_push_ok"); ls.del("vac_notif_check"); setTimeout(() => notifCheck(0, true), 1500); } }).catch(() => {});
 }
 async function loadStatus() {
   try { S.status = await api("GET", null, "", "/api/admin/status"); } catch { S.status = { error: true }; }
@@ -3187,14 +3188,14 @@ async function testNotif() {
   } catch { notifHelp("server"); }
 }
 // À l'ouverture : si ce téléphone n'a encore jamais reçu de notification (ou les a bloquées), on lui dit quoi faire
-async function notifCheck(tries = 0) {
+async function notifCheck(tries = 0, force) {
   try {
-    if (!ls.get("vac_push_ok")) { try { const r = await (await caches.open("cfg")).match("/__pushok"); if (r) ls.set("vac_push_ok", await r.text()); } catch {} }
+    if (!force && !ls.get("vac_push_ok")) { try { const r = await (await caches.open("cfg")).match("/__pushok"); if (r) ls.set("vac_push_ok", await r.text()); } catch {} }
     if (!S.data || !pushSupported() || !S.mePerson || S.mePerson === "skip" || ls.get("vac_push_ok")) return;
     if (isIOS() && !isStandalone()) return;
     const perm = Notification.permission; if (perm === "default") return; // la demande d'activation s'en occupe
     if (Date.now() - Number(ls.get("vac_notif_check") || 0) < 12 * 3600000) return;
-    if ($("#modal").innerHTML) { if (tries < 30) setTimeout(() => notifCheck(tries + 1), 5000); return; }
+    if ($("#modal").innerHTML) { if (tries < 30) setTimeout(() => notifCheck(tries + 1, force), 5000); return; }
     ls.set("vac_notif_check", String(Date.now()));
     if (perm === "denied") return notifHelp("denied");
     const ff = /Firefox/i.test(navigator.userAgent) && /Android/i.test(navigator.userAgent);

@@ -273,7 +273,9 @@ export default {
             await env.DB.prepare("INSERT INTO visits (person, fam, day, n) VALUES (?1, ?2, ?3, 1) ON CONFLICT(person, day) DO UPDATE SET n = n + 1").bind(String(b.person), String(b.fam || ""), day).run();
           }
           await env.DB.prepare("INSERT OR REPLACE INTO seen (person, fam, standalone, os, notif, at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)").bind(String(b.person), String(b.fam || ""), b.standalone ? 1 : 0, String(b.os || "").slice(0, 20), String(b.notif || "").slice(0, 20), Date.now()).run();
-          return json({ ok: true });
+          // Demande au téléphone de refaire le test des notifications (posé par l'admin, retiré dès qu'une notification s'affiche)
+          const rt = await env.DB.prepare("SELECT v FROM config WHERE k = 'notif_retest'").first();
+          return json({ ok: true, retest: rt ? JSON.parse(rt.v).includes(String(b.person)) : false });
         }
         if (pathname === "/api/admin/status") {
           if (!(await isAdmin(req, env))) return json({ error: "Réservé à l'admin" }, 403);

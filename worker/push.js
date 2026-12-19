@@ -46,6 +46,10 @@ export async function handlePush(req, env, json, ctx, isAdmin) {
   if (p === "/api/push/ack") {
     const ep = url.searchParams.get("endpoint"), step = String(url.searchParams.get("step") || "").slice(0, 20), err = String(url.searchParams.get("err") || "").slice(0, 80);
     if (ep) await env.DB.prepare("UPDATE push_subs SET status = ?1 WHERE endpoint = ?2").bind(`${step}${err ? ":" + err : ""}@${Date.now()}`, ep).run();
+    if (ep && step.startsWith("affiche")) { // test réussi : on n'embête plus la personne
+      const row = await env.DB.prepare("SELECT person FROM push_subs WHERE endpoint = ?1").bind(ep).first(), rt = await env.DB.prepare("SELECT v FROM config WHERE k = 'notif_retest'").first();
+      if (row && rt) await env.DB.prepare("UPDATE config SET v = ?1 WHERE k = 'notif_retest'").bind(JSON.stringify(JSON.parse(rt.v).filter((p) => p !== row.person))).run();
+    }
     return json({ ok: true });
   }
   if (p === "/api/push/latest") {
