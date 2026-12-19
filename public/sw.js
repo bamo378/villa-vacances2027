@@ -1,5 +1,5 @@
 // Service worker : mode hors-ligne + notifications
-const CACHE = "mougins-v2";
+const CACHE = "mougins-v3";
 
 self.addEventListener("install", () => self.skipWaiting());
 self.addEventListener("activate", (e) => e.waitUntil(self.clients.claim()));
@@ -55,7 +55,10 @@ self.addEventListener("push", (e) => {
       const r = await fetch("/api/push/latest?c=" + encodeURIComponent(code) + (sub ? "&endpoint=" + encodeURIComponent(sub.endpoint) : ""));
       if (r.ok) m = await r.json();
     } catch {}
-    await self.registration.showNotification(m.title, { body: m.body, icon: "/icon-192.png", badge: "/icon-192.png", data: { url: m.url || "/" }, tag: "mougins" });
+    // Chaque notification a sa propre étiquette (sinon Android remplace la précédente sans sonner)
+    await self.registration.showNotification(m.title, { body: m.body, icon: "/icon-192.png", badge: "/badge-96.png", data: { url: m.url || "/" }, tag: "mougins-" + (m.at || Date.now()), renotify: true, silent: false, requireInteraction: true, vibrate: [200, 100, 200, 100, 200], timestamp: m.at || Date.now() });
+    // Prévient l'appli ouverte que la notification est bien arrivée (pour le test)
+    try { (await self.clients.matchAll({ type: "window", includeUncontrolled: true })).forEach((c) => c.postMessage({ pushOk: m.at || Date.now() })); } catch {}
   })());
 });
 

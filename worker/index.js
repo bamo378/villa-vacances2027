@@ -185,6 +185,8 @@ export default {
     }
     if (pathname.startsWith("/api/")) {
       try {
+        // Le service worker lit la notification sans code de groupe : l'adresse d'abonnement (secrète) suffit
+        if (pathname === "/api/push/latest" && url.searchParams.get("endpoint")) return await handlePush(req, env, json, ctx, isAdmin);
         if (!(await authed(req, env))) return json({ error: "Code de groupe incorrect" }, 401);
         if (pathname === "/api/data") return await handleData(req, env, ctx);
         if (pathname === "/api/photo") return await handlePhoto(req, env, ctx);
@@ -277,7 +279,7 @@ export default {
           if (!(await isAdmin(req, env))) return json({ error: "Réservé à l'admin" }, 403);
           await env.DB.prepare("CREATE TABLE IF NOT EXISTS seen (person TEXT PRIMARY KEY, fam TEXT, standalone INTEGER, os TEXT, notif TEXT, at INTEGER)").run();
           const seen = (await env.DB.prepare("SELECT person, fam, standalone, os, notif, at FROM seen").all()).results;
-          const subs = (await env.DB.prepare("SELECT fam, person, admin, created FROM push_subs").all()).results;
+          const subs = (await env.DB.prepare("SELECT fam, person, admin, created, status, substr(endpoint, 9, 30) AS host FROM push_subs").all()).results;
           await env.DB.prepare("CREATE TABLE IF NOT EXISTS visits (person TEXT, fam TEXT, day TEXT, n INTEGER, secs INTEGER DEFAULT 0, PRIMARY KEY (person, day))").run();
           const visits = (await env.DB.prepare("SELECT person, fam, day, n, COALESCE(secs, 0) AS secs FROM visits").all()).results;
           return json({ seen, subs, visits });

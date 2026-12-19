@@ -19,19 +19,22 @@ async function vapidHeader(env, endpoint) {
   return `vapid t=${head}.${body}.${b64u(sig)}, k=${pub}`;
 }
 
+let lastStatus = null;
 export async function broadcast(env, msg, exceptFam, adminOnly, onlyFam, exceptEndpoint, onlyEndpoint) {
   msg = { title: String(msg.title || "Mougins 2027").slice(0, 80), body: String(msg.body || "").slice(0, 240), url: msg.url || "/", at: Date.now() };
   const raw = JSON.stringify(msg);
   if (!adminOnly && !onlyFam && !onlyEndpoint) await env.DB.prepare("INSERT OR REPLACE INTO config (k, v) VALUES ('last_notif', ?1)").bind(raw).run();
   const { results } = await env.DB.prepare(adminOnly ? "SELECT endpoint, fam FROM push_subs WHERE admin = 1" : "SELECT endpoint, fam FROM push_subs").all();
-  let sent = 0;
+  let sent = 0; lastStatus = null;
   await Promise.all(results.filter((r) => (!exceptFam || r.fam !== exceptFam) && (!onlyFam || r.fam === onlyFam) && r.endpoint !== exceptEndpoint && (!onlyEndpoint || r.endpoint === onlyEndpoint)).map(async (r) => {
     try {
       await env.DB.prepare("UPDATE push_subs SET last = ?1 WHERE endpoint = ?2").bind(raw, r.endpoint).run();
-      const res = await fetch(r.endpoint, { method: "POST", headers: { TTL: "43200", Urgency: "normal", Authorization: await vapidHeader(env, r.endpoint), "Content-Length": "0" } });
+      // Urgency high : sinon Android (mode économie/Doze) peut retarder la notification de plusieurs heures
+      const res = await fetch(r.endpoint, { method: "POST", headers: { TTL: "43200", Urgency: "high", Authorization: await vapidHeader(env, r.endpoint), "Content-Length": "0" } });
       if (res.status === 404 || res.status === 410) await env.DB.prepare("DELETE FROM push_subs WHERE endpoint = ?1").bind(r.endpoint).run();
-      else if (res.ok) sent++;
-    } catch {}
+      else { if (res.ok) sent++; try { await env.DB.prepare("UPDATE push_subs SET status = ?1 WHERE endpoint = ?2").bind(`${res.status}@${Date.now()}`, r.endpoint).run(); } catch {} }
+      if (onlyEndpoint) lastStatus = res.status;
+    } catch { if (onlyEndpoint) lastStatus = 0; }
   }));
   return sent;
 }
@@ -63,8 +66,10 @@ export async function handlePush(req, env, json, ctx, isAdmin) {
     if (toFam) { ctx.waitUntil(broadcast(env, { title, body }, null, false, String(toFam))); return json({ ok: true }); }
     if (test) {
       if (!endpoint) return json({ error: "Pas d'abonnement" }, 400);
+      const known = await env.DB.prepare("SELECT 1 FROM push_subs WHERE endpoint = ?1").bind(String(endpoint)).first();
+      if (!known) return json({ ok: false, known: false });
       await broadcast(env, title ? { title, body } : { title: "🔔 Test de notification", body: "Ça marche ! Tu recevras les alertes de l'appli Mougins 2027 🎉" }, null, false, null, null, endpoint);
-      return json({ ok: true });
+      return json({ ok: lastStatus >= 200 && lastStatus < 300, known: true, status: lastStatus });
     }
     if (tournee) {
       // Mode démo : jusqu'à 2 jours avant les vacances, seule la famille de l'expéditeur est notifiée
